@@ -12,6 +12,7 @@ import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui
 import { Badge } from "@/components/ui/badge";
 import { SyncDriveButton } from "@/components/sync-drive-button";
 import { PendingPanel } from "./pending-panel";
+import type { AppSettingsRow } from "@/lib/rows";
 
 export const dynamic = "force-dynamic";
 
@@ -66,8 +67,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const processed = sourceCounts.filter((f) => f.status === "PROCESSED").length;
   const failed = sourceCounts.filter((f) => f.status === "FAILED").length;
   const duplicateFiles = sourceCounts.filter((f) => f.status === "DUPLICATE").length;
-  const root = settings.data?.drive_root_folder ?? "ORDER DATA";
-  const lastSync = settings.data?.drive_last_sync_at ?? null;
+  const config = settings.data as AppSettingsRow | null;
+  const root = config?.drive_root_folder ?? "ORDER DATA";
+  const lastSync = config?.drive_last_sync_at ?? null;
 
   return (
     <>
@@ -96,9 +98,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Link>
       )}
 
-      {settings.data?.drive_last_error && (
+      {config?.drive_last_error && (
         <div className="mb-4 rounded-card border border-orange-200 bg-danger-bg px-4 py-3 text-[13px] text-danger">
-          <span className="font-semibold">Last Drive sync reported a problem:</span> {settings.data.drive_last_error}
+          <span className="font-semibold">Last Drive sync reported a problem:</span> {config.drive_last_error}
         </div>
       )}
 

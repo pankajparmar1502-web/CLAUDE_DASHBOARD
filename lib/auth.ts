@@ -9,7 +9,7 @@ export async function getStaff(): Promise<Staff | null> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
   const { data } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
-  const roles = (data ?? []).map((r) => r.role);
+  const roles = ((data ?? []) as { role: "admin" | "reviewer" }[]).map((r) => r.role);
   const role = roles.includes("admin") ? "admin" : roles.includes("reviewer") ? "reviewer" : null;
   return { id: user.id, email: user.email ?? "", role, isAdmin: role === "admin" };
 }

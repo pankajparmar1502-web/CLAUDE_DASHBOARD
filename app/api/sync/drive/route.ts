@@ -17,12 +17,13 @@ export async function POST() {
   // google_oauth is service-role only, so this read never goes through the browser client.
   const admin = createAdminClient();
   const { data } = await admin.from("google_oauth").select("connected_email").eq("id", 1).maybeSingle();
+  const oauth = data as { connected_email: string | null } | null;
 
-  if (!data?.connected_email) {
+  if (!oauth?.connected_email) {
     return NextResponse.json(
       { error: "Google Drive is not connected yet. Open Settings and press Connect Google Drive." },
       { status: 400 },
     );
   }
-  return NextResponse.json({ ok: true, summary: "Connected as " + data.connected_email + ". Reader lands in the next step." });
+  return NextResponse.json({ ok: true, summary: "Connected as " + oauth.connected_email + ". Reader lands in the next step." });
 }
