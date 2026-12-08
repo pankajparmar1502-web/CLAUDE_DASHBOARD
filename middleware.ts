@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = ["/login", "/punch", "/api/google", "/no-access"];
+const PUBLIC = ["/login", "/punch", "/api/google", "/no-access", "/reset-password"];
+
+type CookieRecord = { name: string; value: string; options?: Record<string, unknown> };
+type CookieWriter = { set: (name: string, value: string, options?: Record<string, unknown>) => void };
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -11,17 +14,18 @@ export async function middleware(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll: (list) => {
+        getAll: () => request.cookies.getAll().map(({ name, value }) => ({ name, value })),
+        setAll: (list: CookieRecord[]) => {
           for (const { name, value } of list) request.cookies.set(name, value);
           response = NextResponse.next({ request });
-          for (const { name, value, options } of list) response.cookies.set(name, value, options);
+          const writer = response.cookies as unknown as CookieWriter;
+          for (const { name, value, options } of list) writer.set(name, value, options);
         },
       },
     },
   );
 
-  // Refreshes the auth cookie so Server Components always see a live session.
+  // Refreshes the auth cookie so every Server Component sees a live session.
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC.some((p) => path === p || path.startsWith(p + "/"));
