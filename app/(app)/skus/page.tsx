@@ -1,21 +1,106 @@
-import { PageHeader } from "@/components/page-header";
-import { Card, CardBody } from "@/components/ui/card";
 import { requireStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { readOrdersInRange, readActiveState, readAll } from "@/lib/orders";
+import { masterResolver, normSku, type Mapping } from "@/lib/sku";
+import { listingGaps, type ListingContent } from "@/lib/listing-kit";
+import { resolveRange, type RangeKey } from "@/lib/ist";
+import { SkusView, type MasterRow, type MergedRow } from "./skus-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+type Search = { range?: string; from?: string; to?: string; tab?: string };
+
+export default async function SkusPage({ searchParams }: { searchParams: Promise<Search> }) {
   await requireStaff();
+  const sp = await searchParams;
+  const rangeKey = (sp.range as RangeKey) || "month";
+  const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
+
+  const supabase = await createClient();
+  const [masters, mappings, listings, images, pricing, orders, active] = await Promise.all([
+    readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
+      supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
+    readAll<Mapping>((a, b) =>
+      supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+    readAll<ListingContent>((a, b) =>
+      supabase.from("sku_listings").select("sku,product_title,description,keywords,length_cm,width_cm,height_cm,weight_g").range(a, b)),
+    readAll<{ sku: string; firm: string; status: string }>((a, b) =>
+      supabase.from("listing_images").select("sku,firm,status").eq("status", "active").range(a, b)),
+    readAll<{ sku: string; purchase_cost: number; margin_percent: number }>((a, b) =>
+      supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").range(a, b)),
+    readOrdersInRange(from, to),
+    readActiveState(),
+  ]);
+
+  const toMaster = masterResolver(mappings, masters.map((m) => m.code));
+  const listingBySku = new Map(listings.map((l) => [l.sku, l]));
+  const pricedSkus = new Set(pricing.map((p) => p.sku));
+
+  const photoCount = new Map<string, number>();
+  for (const img of images) photoCount.set(img.sku, (photoCount.get(img.sku) ?? 0) + 1);
+
+  // Orders per Master SKU over the chosen range, cancellations and returns removed.
+  const live = orders.filter((o) => !active.excluded.has(o.id) && !active.returnedOrderIds.has(o.id));
+  const orderCount = new Map<string, number>();
+  const unitCount = new Map<string, number>();
+  for (const o of live) {
+    const master = toMaster(o.sku);
+    if (!master) continue;
+    orderCount.set(master, (orderCount.get(master) ?? 0) + 1);
+    unitCount.set(master, (unitCount.get(master) ?? 0) + Number(o.quantity ?? 0));
+  }
+
+  const mergedByMaster = new Map<string, Mapping[]>();
+  for (const m of mappings) {
+    const list = mergedByMaster.get(m.master_code) ?? [];
+    list.push(m);
+    mergedByMaster.set(m.master_code, list);
+  }
+
+  const masterRows: MasterRow[] = masters.map((m) => ({
+    code: m.code,
+    category: m.category,
+    shopOnly: m.shop_only,
+    orders: orderCount.get(m.code) ?? 0,
+    units: unitCount.get(m.code) ?? 0,
+    merged: (mergedByMaster.get(m.code) ?? []).length,
+    photos: photoCount.get(m.code) ?? 0,
+    priced: pricedSkus.has(m.code),
+    gaps: listingGaps(listingBySku.get(m.code), photoCount.get(m.code) ?? 0),
+  }));
+
+  const mergedRows: MergedRow[] = mappings
+    .map((m) => ({
+      raw: m.raw_sku,
+      master: m.master_code,
+      flipkartMapping: !!m.flipkart_mapping,
+      category: masters.find((x) => x.code === m.master_code)?.category ?? "",
+    }))
+    .sort((a, b) => a.master.localeCompare(b.master) || a.raw.localeCompare(b.raw));
+
+  // A dispatched SKU with no Master SKU and no mapping still needs merging.
+  const known = new Set<string>([...masters.map((m) => normSku(m.code)), ...mappings.map((m) => normSku(m.raw_sku))]);
+  const unmatchedMap = new Map<string, { sku: string; orders: number; platforms: Set<string> }>();
+  for (const o of live) {
+    const key = normSku(o.sku);
+    if (!key || known.has(key)) continue;
+    const e = unmatchedMap.get(key) ?? { sku: o.sku ?? "", orders: 0, platforms: new Set<string>() };
+    e.orders++;
+    if (o.marketplace) e.platforms.add(o.marketplace);
+    unmatchedMap.set(key, e);
+  }
+  const unmatched = [...unmatchedMap.values()]
+    .map((u) => ({ sku: u.sku, orders: u.orders, platforms: [...u.platforms].join(", ") }))
+    .sort((a, b) => b.orders - a.orders);
+
   return (
-    <>
-      <PageHeader title="SKUs" subtitle="Master SKUs, merged listings, pricing and the Listing Kit" />
-      <Card>
-        <CardBody>
-          <p className="py-14 text-center text-sm text-ink-500">
-            This screen is next in the build queue. Your data is already loaded and waiting for it.
-          </p>
-        </CardBody>
-      </Card>
-    </>
+    <SkusView
+      rangeKey={rangeKey} from={from} to={to}
+      initialTab={sp.tab ?? "masters"}
+      masters={masterRows}
+      merged={mergedRows}
+      unmatched={unmatched}
+      masterCodes={masters.map((m) => m.code)}
+    />
   );
 }

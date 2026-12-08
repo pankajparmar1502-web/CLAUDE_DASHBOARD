@@ -1,0 +1,73 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { requireStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { payload } from "@/lib/rows";
+
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"] as const;
+
+export async function setShopOnly(code: string, value: boolean): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.from("master_skus").update(payload({ shop_only: value })).eq("code", code);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/skus");
+  return { ok: true, message: value ? "Hidden from e-commerce pending lists." : "Back in e-commerce lists." };
+}
+
+export async function setFlipkartMapping(rawSku: string, value: boolean): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.from("sku_mappings").update(payload({ flipkart_mapping: value })).eq("raw_sku", rawSku);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/skus");
+  return { ok: true, message: value ? "Benchmarked at the mapping margin." : "Back to the own-listing margin." };
+}
+
+export async function addMasterSku(form: FormData): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const code = String(form.get("code") ?? "").replace(/\s+/g, " ").trim();
+  const category = String(form.get("category") ?? "");
+  if (!code || code.length > 300) return { ok: false, message: "Enter a Master SKU between 1 and 300 characters." };
+  if (!CATEGORIES.includes(category as (typeof CATEGORIES)[number])) return { ok: false, message: "Choose a category." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("master_skus").insert(payload({ code, category }));
+  if (error) {
+    return { ok: false, message: error.code === "23505" ? "That Master SKU already exists." : error.message };
+  }
+  revalidatePath("/skus");
+  return { ok: true, message: `${code} added.` };
+}
+
+/** Renames go through the database RPC so links, recipes and pricing move atomically. */
+export async function renameMasterSku(original: string, code: string, category: string): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("edit_master_sku" as never, {
+    original_code: original, new_code: code.replace(/\s+/g, " ").trim(), new_category: category,
+  } as never);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/skus");
+  return { ok: true, message: "Master SKU updated." };
+}
+
+export async function deleteMasterSku(code: string): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.from("master_skus").delete().eq("code", code);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/skus");
+  return { ok: true, message: `${code} deleted.` };
+}
+
+export async function mapRawSku(rawSku: string, masterCode: string): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.from("sku_mappings").upsert(
+    payload({ raw_sku: rawSku, master_code: masterCode }), { onConflict: "raw_sku" },
+  );
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/skus");
+  return { ok: true, message: `${rawSku} merged into ${masterCode}.` };
+}

@@ -1,0 +1,296 @@
+"use client";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, Search, Trash2 } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { DateRangePicker } from "@/components/date-range";
+import { ExportButtons } from "@/components/export-buttons";
+import { Card, CardBody } from "@/components/ui/card";
+import { TabStrip } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { count } from "@/lib/utils";
+import type { RangeKey } from "@/lib/ist";
+import type { Gap } from "@/lib/listing-kit";
+import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, mapRawSku } from "./actions";
+
+export type MasterRow = {
+  code: string; category: string; shopOnly: boolean; orders: number; units: number;
+  merged: number; photos: number; priced: boolean; gaps: Gap[];
+};
+export type MergedRow = { raw: string; master: string; flipkartMapping: boolean; category: string };
+type Unmatched = { sku: string; orders: number; platforms: string };
+type Tab = "masters" | "unmatched" | "merged";
+
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
+
+export function SkusView(props: {
+  rangeKey: RangeKey; from: string; to: string; initialTab: string;
+  masters: MasterRow[]; merged: MergedRow[]; unmatched: Unmatched[]; masterCodes: string[];
+}) {
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const [tab, setTab] = useState<Tab>((["masters", "unmatched", "merged"].includes(props.initialTab) ? props.initialTab : "masters") as Tab);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const [channel, setChannel] = useState<"" | "ecom" | "shop">("");
+  const [listing, setListing] = useState<"" | "pending" | "complete">("");
+  const [sort, setSort] = useState<"orders" | "code">("orders");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [newCode, setNewCode] = useState("");
+  const [newCategory, setNewCategory] = useState("Seeds");
+
+  const refresh = () => startTransition(() => router.refresh());
+  const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) refresh(); };
+
+  const byCategory = useMemo(() => {
+    const m = new Map<string, { skus: number; orders: number }>();
+    for (const r of props.masters) {
+      const e = m.get(r.category) ?? { skus: 0, orders: 0 };
+      e.skus++; e.orders += r.orders;
+      m.set(r.category, e);
+    }
+    return m;
+  }, [props.masters]);
+
+  const ecomCount = props.masters.filter((m) => !m.shopOnly).length;
+  const shopCount = props.masters.length - ecomCount;
+  const pendingCount = props.masters.filter((m) => !m.shopOnly && m.gaps.length > 0).length;
+
+  const masters = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const out = props.masters.filter((r) => {
+      if (category && r.category !== category) return false;
+      if (channel === "ecom" && r.shopOnly) return false;
+      if (channel === "shop" && !r.shopOnly) return false;
+      if (listing === "pending" && r.gaps.length === 0) return false;
+      if (listing === "complete" && r.gaps.length > 0) return false;
+      return !q || r.code.toLowerCase().includes(q);
+    });
+    out.sort((a, b) => (sort === "orders" ? b.orders - a.orders || a.code.localeCompare(b.code) : a.code.localeCompare(b.code)));
+    return out;
+  }, [props.masters, query, category, channel, listing, sort]);
+
+  const merged = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return props.merged.filter((m) =>
+      (!category || m.category === category) &&
+      (!q || m.raw.toLowerCase().includes(q) || m.master.toLowerCase().includes(q)));
+  }, [props.merged, query, category]);
+
+  const exportTable = () => {
+    if (tab === "merged") {
+      return { title: "Merged SKUs", name: "merged-skus",
+        columns: ["Listed SKU", "Master SKU", "Category", "Flipkart mapping"],
+        rows: merged.map((m) => [m.raw, m.master, m.category, m.flipkartMapping ? "Yes" : "No"]) };
+    }
+    if (tab === "unmatched") {
+      return { title: "Unmatched SKUs", name: "unmatched-skus",
+        columns: ["Dispatched SKU", "Orders", "Platforms"],
+        rows: props.unmatched.map((u) => [u.sku, u.orders, u.platforms]) };
+    }
+    return { title: "Master SKUs", name: "master-skus",
+      columns: ["Master SKU", "Category", "Shop / B2B only", "Orders", "Units", "Merged SKUs", "Photos", "Pricing saved", "Listing data pending"],
+      rows: masters.map((r) => [r.code, r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No", r.gaps.join(", ") || "Complete"]) };
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="SKUs"
+        subtitle="Master SKUs, the listed SKUs merged into them, and what each one still needs"
+        actions={<ExportButtons build={exportTable} />}
+      />
+
+      {note ? (
+        <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>
+          {note.text}
+        </div>
+      ) : null}
+
+      <Card className="mb-4">
+        <CardBody className="space-y-3">
+          <TabStrip value={tab} onChange={setTab} tabs={[
+            { value: "masters", label: "Master SKUs", count: props.masters.length },
+            { value: "unmatched", label: "Unmatched", count: props.unmatched.length },
+            { value: "merged", label: "Merged", count: props.merged.length },
+          ]} />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill active={!category} onClick={() => setCategory("")}>
+              All <span className="opacity-60">({count(props.masters.length)} SKU)</span>
+            </Pill>
+            {CATEGORIES.map((c) => {
+              const e = byCategory.get(c);
+              if (!e) return null;
+              return (
+                <Pill key={c} active={category === c} onClick={() => setCategory(category === c ? "" : c)}>
+                  {c} <span className="opacity-60">({count(e.skus)} SKU &middot; {count(e.orders)} orders)</span>
+                </Pill>
+              );
+            })}
+          </div>
+
+          {tab === "masters" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Pill active={!channel} onClick={() => setChannel("")}>All ({count(props.masters.length)})</Pill>
+              <Pill active={channel === "ecom"} onClick={() => setChannel(channel === "ecom" ? "" : "ecom")}>E-commerce ({count(ecomCount)})</Pill>
+              <Pill active={channel === "shop"} onClick={() => setChannel(channel === "shop" ? "" : "shop")}>Shop / B2B only ({count(shopCount)})</Pill>
+              <span className="mx-1 h-4 w-px bg-ink-200" />
+              <span className="text-[11px] uppercase tracking-wider text-ink-500">Listing data</span>
+              <Pill active={!listing} onClick={() => setListing("")}>All</Pill>
+              <Pill active={listing === "pending"} onClick={() => setListing(listing === "pending" ? "" : "pending")}>Pending ({count(pendingCount)})</Pill>
+              <Pill active={listing === "complete"} onClick={() => setListing(listing === "complete" ? "" : "complete")}>Complete ({count(ecomCount - pendingCount)})</Pill>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-56 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SKU" className="h-8 pl-8 text-[13px]" />
+            </div>
+            <DateRangePicker range={props.rangeKey} from={props.from} to={props.to} showDates={false} />
+            <Select value={sort} onChange={(e) => setSort(e.target.value as "orders" | "code")} className="h-8 w-44 text-[13px]">
+              <option value="orders">Sort: most orders</option>
+              <option value="code">Sort: SKU name</option>
+            </Select>
+          </div>
+        </CardBody>
+      </Card>
+
+      {tab === "masters" && (
+        <>
+          <Card className="mb-3">
+            <CardBody>
+              <form
+                action={async (fd) => after(await addMasterSku(fd))}
+                className="flex flex-wrap items-end gap-2"
+              >
+                <div className="min-w-56 flex-1">
+                  <Input name="code" value={newCode} onChange={(e) => setNewCode(e.target.value)}
+                    placeholder='New Master SKU, for example (T) SICKLE' className="h-9" />
+                </div>
+                <Select name="category" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="w-40">
+                  {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </Select>
+                <Button type="submit" variant="primary"><Plus className="h-4 w-4" strokeWidth={2} /> Add</Button>
+              </form>
+            </CardBody>
+          </Card>
+
+          <TableWrap>
+            <Table>
+              <thead><tr>
+                <Th>Master SKU</Th><Th>Category</Th><Th>Shop / B2B only</Th>
+                <Th className="text-right">Orders</Th><Th className="text-right">Units</Th>
+                <Th className="text-right">Merged</Th><Th className="text-right">Photos</Th>
+                <Th>Listing data</Th><Th />
+              </tr></thead>
+              <tbody>
+                {masters.map((r) => (
+                  <Tr key={r.code}>
+                    <Td><span className="sku font-medium">{r.code}</span></Td>
+                    <Td className="text-ink-600">{r.category}</Td>
+                    <Td>
+                      <Switch checked={r.shopOnly} label={`Shop only: ${r.code}`}
+                        onChange={async (v) => after(await setShopOnly(r.code, v))} />
+                    </Td>
+                    <Td className="tabular text-right">{count(r.orders)}</Td>
+                    <Td className="tabular text-right text-ink-600">{count(r.units)}</Td>
+                    <Td className="tabular text-right text-ink-600">{count(r.merged)}</Td>
+                    <Td className="tabular text-right text-ink-600">{count(r.photos)}</Td>
+                    <Td>
+                      {r.gaps.length === 0
+                        ? <Badge tone="ok">Complete</Badge>
+                        : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
+                    </Td>
+                    <Td className="text-right">
+                      <button
+                        className="text-ink-400 transition-colors hover:text-danger"
+                        title={`Delete ${r.code}`}
+                        onClick={async () => {
+                          if (!window.confirm(`Delete ${r.code}? Its mappings, pricing and packaging go with it.`)) return;
+                          after(await deleteMasterSku(r.code));
+                        }}
+                      ><Trash2 className="h-4 w-4" strokeWidth={1.75} /></button>
+                    </Td>
+                  </Tr>
+                ))}
+                {!masters.length ? <Empty colSpan={9}>No Master SKUs match these filters.</Empty> : null}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </>
+      )}
+
+      {tab === "unmatched" && (
+        <TableWrap>
+          <Table>
+            <thead><tr><Th>Dispatched SKU</Th><Th className="text-right">Orders</Th><Th>Platforms</Th><Th>Merge into Master SKU</Th></tr></thead>
+            <tbody>
+              {props.unmatched.map((u) => (
+                <Tr key={u.sku}>
+                  <Td><span className="sku">{u.sku}</span></Td>
+                  <Td className="tabular text-right">{count(u.orders)}</Td>
+                  <Td className="text-ink-600">{u.platforms}</Td>
+                  <Td>
+                    <Select
+                      defaultValue=""
+                      className="h-8 max-w-xs text-[13px]"
+                      onChange={async (e) => { if (e.target.value) after(await mapRawSku(u.sku, e.target.value)); }}
+                    >
+                      <option value="">Choose a Master SKU&hellip;</option>
+                      {props.masterCodes.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </Select>
+                  </Td>
+                </Tr>
+              ))}
+              {!props.unmatched.length ? <Empty colSpan={4}>Every dispatched SKU in this range is matched.</Empty> : null}
+            </tbody>
+          </Table>
+        </TableWrap>
+      )}
+
+      {tab === "merged" && (
+        <TableWrap>
+          <Table>
+            <thead><tr><Th>Listed SKU</Th><Th>Master SKU</Th><Th>Category</Th><Th>Flipkart mapping</Th></tr></thead>
+            <tbody>
+              {merged.map((m) => (
+                <Tr key={m.raw}>
+                  <Td><span className="sku">{m.raw}</span></Td>
+                  <Td><span className="sku text-ink-600">{m.master}</span></Td>
+                  <Td className="text-ink-600">{m.category || "—"}</Td>
+                  <Td>
+                    <div className="flex items-center gap-2">
+                      <Switch checked={m.flipkartMapping} label={`Flipkart mapping: ${m.raw}`}
+                        onChange={async (v) => after(await setFlipkartMapping(m.raw, v))} />
+                      <span className="text-[11px] text-ink-500">{m.flipkartMapping ? "Mapping margin" : "Own listing"}</span>
+                    </div>
+                  </Td>
+                </Tr>
+              ))}
+              {!merged.length ? <Empty colSpan={4} /> : null}
+            </tbody>
+          </Table>
+        </TableWrap>
+      )}
+    </>
+  );
+}
+
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className={active
+        ? "rounded-md border border-transparent bg-brand-700 px-2.5 py-1 text-[12px] font-medium text-white"
+        : "rounded-md border border-ink-200 bg-white px-2.5 py-1 text-[12px] font-medium text-ink-600 hover:bg-ink-100 hover:text-ink-900"}
+    >
+      {children}
+    </button>
+  );
+}
