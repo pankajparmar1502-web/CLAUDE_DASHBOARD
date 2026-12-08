@@ -1,0 +1,166 @@
+// Pure normalisation and risk scoring. Never declares fraud - it flags patterns
+// for a human to review. Output is advisory only: GREEN / YELLOW / RED.
+export type RiskRules = {
+  yellow: number; red: number;
+  sameAddress: number; sameAddressExtra: number;
+  sameNamePin: number; sameNameElsewhere: number;
+  codPoints: number; codMultiple: number;
+  highQty: number; highQtyThreshold: number;
+  duplicateOrder: number; sameAwb: number; sameSkuAddress: number;
+  incomplete: number; addressSimilarity: number; windowDays: number;
+};
+
+export const DEFAULT_RULES: RiskRules = {
+  yellow: 45, red: 60,
+  sameAddress: 25, sameAddressExtra: 10,
+  sameNamePin: 20, sameNameElsewhere: 10,
+  codPoints: 10, codMultiple: 15,
+  highQty: 15, highQtyThreshold: 3,
+  duplicateOrder: 40, sameAwb: 40, sameSkuAddress: 15,
+  incomplete: 10, addressSimilarity: 0.75, windowDays: 30,
+};
+
+export const RULE_LABELS: Record<keyof RiskRules, string> = {
+  yellow: "Score needed for REVIEW (yellow)",
+  red: "Score needed for HIGH RISK (red)",
+  sameAddress: "Points: another order to the same address",
+  sameAddressExtra: "Points: each further order to the same address",
+  sameNamePin: "Points: same customer name in the same pincode",
+  sameNameElsewhere: "Points: same name at a different address",
+  codPoints: "Points: cash on delivery",
+  codMultiple: "Points: several COD orders to one address",
+  highQty: "Points: high quantity in one order",
+  highQtyThreshold: "Quantity counted as high",
+  duplicateOrder: "Points: same order number seen in several PDFs",
+  sameAwb: "Points: tracking number shared with another order",
+  sameSkuAddress: "Points: same product ordered again to the same address",
+  incomplete: "Points: name or pincode missing from label",
+  addressSimilarity: "Address match strictness (0.5-1.0)",
+  windowDays: "Days of history to compare",
+};
+
+export function mergeRules(r: unknown): RiskRules {
+  return { ...DEFAULT_RULES, ...((r as Partial<RiskRules>) ?? {}) };
+}
+
+const ABBR: Record<string, string> = {
+  rd: "road", "rd.": "road", st: "street", nr: "near", opp: "opposite", apt: "apartment",
+  appt: "apartment", bldg: "building", flr: "floor", no: "", h: "house", hno: "house",
+  ngr: "nagar", colony: "colony", soc: "society",
+};
+const STOP = new Set(["near", "opposite", "behind", "the", "and", "of", "in", "at", "india", "dist", "ta", "po", "ps", "via", "house", "floor", "ground", "lane"]);
+
+export function normName(n: string | null | undefined): string | null {
+  if (!n) return null;
+  const s = n.toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\b(mr|mrs|ms|dr|shri|smt)\b/g, " ").replace(/\s+/g, " ").trim();
+  return s || null;
+}
+
+export function addressTokens(a: string | null | undefined): string[] {
+  if (!a) return [];
+  const words = a.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  const out = new Set<string>();
+  for (const w of words) {
+    const m = ABBR[w] ?? w;
+    if (!m || STOP.has(m) || m.length < 2) continue;
+    out.add(m);
+  }
+  return [...out].sort();
+}
+
+export function normAddress(a: string | null | undefined): string | null {
+  const t = addressTokens(a);
+  return t.length ? t.join(" ") : null;
+}
+
+export function addressKey(a: string | null | undefined, pincode: string | null | undefined): string | null {
+  const n = normAddress(a);
+  if (!n || !pincode) return null;
+  return `${pincode}|${n}`;
+}
+
+function jaccard(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const sb = new Set(b);
+  let inter = 0;
+  for (const x of a) if (sb.has(x)) inter++;
+  return inter / (a.length + b.length - inter);
+}
+
+export type ScoreOrder = {
+  id: string; order_number: string; awb: string | null; payment: string;
+  name_norm: string | null; address_norm: string | null; pincode: string | null;
+  sku: string | null; quantity: number; seen_count: number; customer_name: string | null;
+};
+
+export type ScoreResult = {
+  id: string; order_number: string; risk_score: number;
+  risk_level: "GREEN" | "YELLOW" | "RED"; risk_reasons: string[]; cluster_key: string | null;
+};
+
+export function scoreOrders(orders: ScoreOrder[], rules: RiskRules): { results: ScoreResult[]; clusters: Map<string, string[]> } {
+  const n = orders.length;
+  const parent = orders.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  const union = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; };
+
+  const tokens = orders.map((o) => (o.address_norm ? o.address_norm.split(" ") : []));
+  const sameAddr: number[][] = orders.map(() => []);
+  const byPin = new Map<string, number[]>();
+  orders.forEach((o, i) => { if (o.pincode) { const l = byPin.get(o.pincode) ?? []; l.push(i); byPin.set(o.pincode, l); } });
+  for (const idxs of byPin.values()) {
+    for (let x = 0; x < idxs.length; x++) for (let y = x + 1; y < idxs.length; y++) {
+      const i = idxs[x]!, j = idxs[y]!;
+      if (jaccard(tokens[i]!, tokens[j]!) >= rules.addressSimilarity) { sameAddr[i]!.push(j); sameAddr[j]!.push(i); union(i, j); }
+    }
+  }
+  const byNamePin = new Map<string, number[]>();
+  const byName = new Map<string, number[]>();
+  const byAwb = new Map<string, number[]>();
+  orders.forEach((o, i) => {
+    if (o.name_norm && o.pincode) { const k = `${o.name_norm}|${o.pincode}`; byNamePin.set(k, [...(byNamePin.get(k) ?? []), i]); }
+    if (o.name_norm && o.name_norm.split(" ").length >= 2) byName.set(o.name_norm, [...(byName.get(o.name_norm) ?? []), i]);
+    if (o.awb) byAwb.set(o.awb, [...(byAwb.get(o.awb) ?? []), i]);
+  });
+  for (const l of byNamePin.values()) for (let k = 1; k < l.length; k++) union(l[0]!, l[k]!);
+
+  const results: ScoreResult[] = orders.map((o, i) => {
+    let s = 0;
+    const r: string[] = [];
+    const sa = sameAddr[i]!;
+    if (sa.length > 0) {
+      const pts = rules.sameAddress + Math.max(0, sa.length - 1) * rules.sameAddressExtra;
+      s += pts; r.push(`${sa.length + 1} orders to the same/similar address (+${pts})`);
+      const sameSku = sa.filter((j) => o.sku && orders[j]!.sku === o.sku).length;
+      if (sameSku > 0) { s += rules.sameSkuAddress; r.push(`Same product ordered ${sameSku + 1} times to this address (+${rules.sameSkuAddress})`); }
+      if (o.payment === "COD") {
+        const cod = sa.filter((j) => orders[j]!.payment === "COD").length;
+        if (cod > 0) { s += rules.codMultiple; r.push(`${cod + 1} COD orders to this address (+${rules.codMultiple})`); }
+      }
+    }
+    const np = o.name_norm && o.pincode ? byNamePin.get(`${o.name_norm}|${o.pincode}`) ?? [] : [];
+    const npOther = np.filter((j) => j !== i && !sa.includes(j));
+    if (npOther.length) { s += rules.sameNamePin; r.push(`Same name at ${npOther.length} other address(es) in pincode ${o.pincode} (+${rules.sameNamePin})`); }
+    const nm = o.name_norm ? byName.get(o.name_norm) ?? [] : [];
+    const nmOther = nm.filter((j) => j !== i && orders[j]!.pincode !== o.pincode);
+    if (nmOther.length) { s += rules.sameNameElsewhere; r.push(`Same full name in ${nmOther.length} order(s) at other pincodes (+${rules.sameNameElsewhere})`); }
+    if (o.payment === "COD") { s += rules.codPoints; r.push(`Cash on delivery (+${rules.codPoints})`); }
+    if (o.quantity >= rules.highQtyThreshold) { s += rules.highQty; r.push(`Quantity ${o.quantity} (+${rules.highQty})`); }
+    if (o.seen_count > 1) { s += rules.duplicateOrder; r.push(`Order number appeared in ${o.seen_count} different PDFs (+${rules.duplicateOrder})`); }
+    if (o.awb && (byAwb.get(o.awb)?.length ?? 0) > 1) { s += rules.sameAwb; r.push(`Tracking number shared with another order (+${rules.sameAwb})`); }
+    if (!o.customer_name || !o.pincode) { s += rules.incomplete; r.push(`Name or pincode missing on label (+${rules.incomplete})`); }
+    const level = s >= rules.red ? "RED" : s >= rules.yellow ? "YELLOW" : "GREEN";
+    return { id: o.id, order_number: o.order_number, risk_score: s, risk_level: level as ScoreResult["risk_level"], risk_reasons: r, cluster_key: null };
+  });
+
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) { const g = find(i); groups.set(g, [...(groups.get(g) ?? []), i]); }
+  const clusters = new Map<string, string[]>();
+  for (const idxs of groups.values()) {
+    if (idxs.length < 2) continue;
+    const key = idxs.map((i) => orders[i]!.order_number).sort()[0]!;
+    clusters.set(key, idxs.map((i) => orders[i]!.id));
+    for (const i of idxs) results[i]!.cluster_key = key;
+  }
+  return { results, clusters };
+}

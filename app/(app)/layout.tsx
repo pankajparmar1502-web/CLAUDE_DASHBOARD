@@ -1,0 +1,28 @@
+import { redirect } from "next/navigation";
+import { Sidebar } from "@/components/sidebar";
+import { getStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const staff = await getStaff();
+  if (!staff) redirect("/login");
+  if (!staff.role) redirect("/no-access");
+
+  const supabase = await createClient();
+  const { count } = await supabase
+    .from("orders")
+    .select("id", { count: "exact", head: true })
+    .eq("review_status", "PENDING")
+    .in("risk_level", ["RED", "YELLOW"]);
+
+  return (
+    <div className="min-h-screen">
+      <Sidebar email={staff.email} isAdmin={staff.isAdmin} reviewCount={count ?? 0} />
+      <main className="lg:pl-60">
+        <div className="mx-auto max-w-[1600px] px-4 pb-16 pt-14 sm:px-6 lg:pt-7">{children}</div>
+      </main>
+    </div>
+  );
+}

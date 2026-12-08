@@ -1,0 +1,95 @@
+import { createClient } from "@/lib/supabase/server";
+import { dispatchScope, orderScopeFilter } from "@/lib/dispatch-scope";
+import { dispatchDateFromPath } from "@/lib/ist";
+
+const PAGE = 1000;
+
+/** Supabase caps a response at 1000 rows, so every full read is paged. */
+export async function readAll<T>(
+  build: (from: number, to: number) => PromiseLike<unknown>,
+  cap = 60000,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < cap; from += PAGE) {
+    const res = (await build(from, from + PAGE - 1)) as { data: T[] | null; error: { message: string } | null };
+    if (res.error) throw new Error(res.error.message);
+    const rows = res.data ?? [];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+export const ORDER_COLUMNS =
+  "id,order_number,marketplace,firm,order_date,invoice_date,awb,courier,payment," +
+  "customer_name,address_raw,address_norm,city,state,pincode,sku,product,size,color,hsn," +
+  "quantity,amount,gross_amount,discount,taxable_value,tax_amount,seller_gstin," +
+  "risk_score,risk_level,risk_reasons,cluster_id,review_status,review_note," +
+  "extraction_status,drive_year,drive_month,drive_platform,drive_path,page_number," +
+  "source_pdf,ticket_id,ticket_status,ticket_issue,seen_count,created_at";
+
+export type OrderRow = {
+  id: string; order_number: string; marketplace: string; firm: string | null;
+  order_date: string | null; invoice_date: string | null; awb: string | null;
+  courier: string | null; payment: string; customer_name: string | null;
+  address_raw: string | null; address_norm: string | null; city: string | null;
+  state: string | null; pincode: string | null; sku: string | null; product: string | null;
+  size: string | null; color: string | null; hsn: string | null; quantity: number;
+  amount: number | null; gross_amount: number | null; discount: number | null;
+  taxable_value: number | null; tax_amount: number | null; seller_gstin: string | null;
+  risk_score: number; risk_level: string; risk_reasons: unknown; cluster_id: string | null;
+  review_status: string; review_note: string | null; extraction_status: string;
+  drive_year: string | null; drive_month: string | null; drive_platform: string | null;
+  drive_path: string | null; page_number: number | null; source_pdf: string | null;
+  ticket_id: string | null; ticket_status: string | null; ticket_issue: string | null;
+  seen_count: number; created_at: string;
+};
+
+/**
+ * Orders whose Drive dispatch date falls in the range. The database filter is a
+ * broad prefilter only; the folder date is re-checked in code, which is what
+ * keeps a 26,000-row history fast without changing any total.
+ */
+export async function readOrdersInRange(from: string, to: string): Promise<OrderRow[]> {
+  const supabase = await createClient();
+  const scope = dispatchScope(from, to);
+
+  const rows = scope
+    ? await readAll<OrderRow>((a, b) =>
+        supabase.from("orders").select(ORDER_COLUMNS).or(orderScopeFilter(scope)).range(a, b))
+        .catch(async () => readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b)))
+    : await readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b));
+
+  return rows.filter((o) => {
+    const day = dispatchDateFromPath(o.drive_path);
+    return !!day && day >= from && day <= to;
+  });
+}
+
+export type ActiveState = {
+  excluded: Set<string>;
+  returnedOrderIds: Set<string>;
+  returns: { order_id: string; awb: string | null; restored_at: string | null; return_type: string; returned_at: string; condition: string | null }[];
+};
+
+/** Cancelled and returned parcels are never deleted - they are filtered out of totals. */
+export async function readActiveState(): Promise<ActiveState> {
+  const supabase = await createClient();
+  const [ex, rt] = await Promise.all([
+    readAll<{ order_id: string | null }>((a, b) =>
+      supabase.from("order_exclusions").select("order_id").is("restored_at", null).range(a, b)),
+    readAll<ActiveState["returns"][number]>((a, b) =>
+      supabase.from("order_returns").select("order_id,awb,restored_at,return_type,returned_at,condition").is("restored_at", null).range(a, b)),
+  ]);
+  return {
+    excluded: new Set(ex.map((r) => r.order_id).filter((v): v is string => !!v)),
+    returnedOrderIds: new Set(rt.map((r) => r.order_id)),
+    returns: rt,
+  };
+}
+
+export async function readParcelLabels(): Promise<{ order_number: string; awb: string; platform: string; drive_path: string | null }[]> {
+  const supabase = await createClient();
+  return readAll((a, b) =>
+    supabase.from("order_parcel_labels").select("order_number,awb,platform,drive_path").range(a, b));
+}

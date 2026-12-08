@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  /* Brand — forest green, cleaner and slightly cooler than the old olive */
+  --color-brand-50:  #eef7f1;
+  --color-brand-100: #d6ebdf;
+  --color-brand-200: #aed7bf;
+  --color-brand-300: #7dbd99;
+  --color-brand-400: #4e9f74;
+  --color-brand-500: #2f8459;
+  --color-brand-600: #1f6a46;
+  --color-brand-700: #1a543a;
+  --color-brand-800: #163f2d;
+  --color-brand-900: #122e22;
+  --color-brand-950: #0b1d16;
+
+  /* Neutrals — very slightly warm so the UI doesn't read as clinical grey */
+  --color-ink-50:  #f8f9f8;
+  --color-ink-100: #f1f3f1;
+  --color-ink-200: #e4e7e4;
+  --color-ink-300: #cdd2ce;
+  --color-ink-400: #9aa29c;
+  --color-ink-500: #6d766f;
+  --color-ink-600: #525b54;
+  --color-ink-700: #3e4640;
+  --color-ink-800: #2a302c;
+  --color-ink-900: #181c19;
+
+  --color-danger: #c2410c;
+  --color-danger-bg: #fff1ea;
+  --color-warn: #a16207;
+  --color-warn-bg: #fdf6e3;
+  --color-ok: #1f6a46;
+  --color-ok-bg: #eef7f1;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --radius-card: 0.625rem;
+}
+
+@layer base {
+  * { border-color: var(--color-ink-200); }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--color-ink-50);
+    color: var(--color-ink-900);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--color-brand-200); }
+  table { border-collapse: separate; border-spacing: 0; }
+  input, select, textarea, button { font: inherit; }
+  [type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .55; }
+}
+
+@layer utilities {
+  .tabular { font-variant-numeric: tabular-nums; }
+  .sku { font-family: var(--font-mono); font-size: 0.8125rem; letter-spacing: -0.01em; }
+  .scrollbar-thin { scrollbar-width: thin; scrollbar-color: var(--color-ink-300) transparent; }
+  .scrollbar-thin::-webkit-scrollbar { height: 9px; width: 9px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--color-ink-300); border-radius: 9999px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+}

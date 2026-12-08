@@ -1,0 +1,245 @@
+import Link from "next/link";
+import { AlertTriangle, Copy, FolderOpen } from "lucide-react";
+import { requireStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { readOrdersInRange, readActiveState, readParcelLabels, readAll } from "@/lib/orders";
+import { duplicateGroups, duplicateRiskResolver, ticketRiskResolver, groupRelated, sharePercents, tally } from "@/lib/dashboard-stats";
+import { resolveRange, type RangeKey, prettyDateTime } from "@/lib/ist";
+import { count, rupees } from "@/lib/utils";
+import { PageHeader } from "@/components/page-header";
+import { DateRangePicker } from "@/components/date-range";
+import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { SyncDriveButton } from "@/components/sync-drive-button";
+import { PendingPanel } from "./pending-panel";
+
+export const dynamic = "force-dynamic";
+
+type Search = { range?: string; from?: string; to?: string };
+
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<Search> }) {
+  await requireStaff();
+  const sp = await searchParams;
+  const rangeKey = (sp.range as RangeKey) || "today";
+  const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
+
+  const supabase = await createClient();
+  const [orders, active, labels, settings, sourceCounts, issueCount, openTickets] = await Promise.all([
+    readOrdersInRange(from, to),
+    readActiveState(),
+    readParcelLabels(),
+    supabase.from("app_settings").select("drive_root_folder,drive_last_sync_at,drive_last_error").eq("id", 1).maybeSingle(),
+    readAll<{ status: string; source: string }>((a, b) =>
+      supabase.from("source_files").select("status,source").eq("source", "drive").range(a, b)),
+    supabase.from("extraction_issues").select("id", { count: "exact", head: true }).eq("resolved", false),
+    supabase.from("support_tickets").select("id", { count: "exact", head: true }).eq("status", "OPEN"),
+  ]);
+
+  // Cancelled and returned parcels never count towards a dispatch total.
+  const live = orders.filter((o) => !active.excluded.has(o.id) && !active.returnedOrderIds.has(o.id));
+  const dupGroups = duplicateGroups(labels, from, to);
+  const markDuplicate = duplicateRiskResolver(dupGroups);
+  const scored = live.map((o) => ticketRiskResolver(markDuplicate(o)));
+
+  const red = scored.filter((o) => o.risk_level === "RED");
+  const yellow = scored.filter((o) => o.risk_level === "YELLOW");
+  const green = scored.filter((o) => o.risk_level === "GREEN");
+  const [redPc, yellowPc, greenPc] = sharePercents([red.length, yellow.length, green.length]);
+
+  const byPlatform = tally(live, (o) => o.marketplace || "Other");
+  const cod = live.filter((o) => o.payment === "COD").length;
+  const prepaid = live.filter((o) => o.payment === "PREPAID").length;
+  const unknownPay = live.length - cod - prepaid;
+  const value = live.reduce((sum, o) => sum + Number(o.amount ?? 0), 0);
+
+  const rangeReturns = active.returns.filter((r) => {
+    const d = r.returned_at?.slice(0, 10);
+    return !!d && d >= from && d <= to;
+  });
+  const rto = rangeReturns.filter((r) => r.return_type === "RTO").length;
+  const customerReturns = rangeReturns.length - rto;
+
+  const excludedInRange = orders.filter((o) => active.excluded.has(o.id)).length;
+  const pendingReview = scored.filter((o) => o.review_status === "PENDING" && o.risk_level !== "GREEN");
+  const related = groupRelated(scored.filter((o) => o.risk_level !== "GREEN")).filter((g) => g.length > 1).slice(0, 6);
+
+  const processed = sourceCounts.filter((f) => f.status === "PROCESSED").length;
+  const failed = sourceCounts.filter((f) => f.status === "FAILED").length;
+  const duplicateFiles = sourceCounts.filter((f) => f.status === "DUPLICATE").length;
+  const root = settings.data?.drive_root_folder ?? "ORDER DATA";
+  const lastSync = settings.data?.drive_last_sync_at ?? null;
+
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        subtitle={<DateRangePicker range={rangeKey} from={from} to={to} />}
+        actions={
+          <div className="flex items-center gap-3">
+            <div className="text-right text-[11px] leading-tight text-ink-500">
+              <div>Last Drive sync</div>
+              <div className="font-medium text-ink-700">{lastSync ? prettyDateTime(lastSync) : "Never"}</div>
+            </div>
+            <SyncDriveButton />
+          </div>
+        }
+      />
+
+      {(issueCount.count ?? 0) > 0 && (
+        <Link href="/reports?tab=exceptions" className="mb-4 flex items-center gap-3 rounded-card border border-amber-200 bg-warn-bg px-4 py-3 transition-colors hover:bg-amber-100/60">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-warn" strokeWidth={2} />
+          <p className="flex-1 text-[13px] text-ink-800">
+            <span className="font-semibold">Reading problems:</span>{" "}
+            {count(issueCount.count ?? 0)} order{(issueCount.count ?? 0) === 1 ? "" : "s"} need extraction review. These are separate from risk.
+          </p>
+          <span className="text-[13px] font-medium text-warn">Open &rarr;</span>
+        </Link>
+      )}
+
+      {settings.data?.drive_last_error && (
+        <div className="mb-4 rounded-card border border-orange-200 bg-danger-bg px-4 py-3 text-[13px] text-danger">
+          <span className="font-semibold">Last Drive sync reported a problem:</span> {settings.data.drive_last_error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard
+          label="Total orders" value={count(live.length)}
+          caption={Object.entries(byPlatform).map(([k, v]) => `${k} ${count(v)}`).join("  ·  ") || "No dispatches in this range"}
+        />
+        <StatCard
+          label="COD / Prepaid" value={<span>{count(cod)} <span className="text-ink-300">/</span> {count(prepaid)}</span>}
+          caption={unknownPay > 0 ? `${count(unknownPay)} not readable from the label` : "Every label read"}
+        />
+        <StatCard label="Order value" value={rupees(value, 0)} caption="Cancelled and returned not counted" />
+        <StatCard
+          label="Returns" value={count(rangeReturns.length)} tone={rangeReturns.length ? "warn" : "default"}
+          caption={`RTO ${count(rto)}  ·  Customer ${count(customerReturns)}`}
+        />
+        <StatCard
+          label="Cancel / NSZ" value={count(excludedInRange)} tone={excludedInRange ? "warn" : "default"}
+          caption="Marked in this period"
+        />
+      </div>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle>Risk mix</CardTitle>
+          <span className="text-[11px] text-ink-500">Advisory only &middot; staff decide</span>
+        </CardHeader>
+        <CardBody>
+          <div className="flex h-2 w-full overflow-hidden rounded-full bg-ink-200">
+            {red.length > 0 && <div className="bg-danger" style={{ width: `${redPc ?? 0}%` }} />}
+            {yellow.length > 0 && <div className="bg-amber-500" style={{ width: `${yellowPc ?? 0}%` }} />}
+            {green.length > 0 && <div className="bg-brand-500" style={{ width: `${greenPc ?? 0}%` }} />}
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            <RiskTile href={`/reports?risk=RED&range=${rangeKey}`} dot="bg-danger" label="High risk · manual review" value={red.length} pc={redPc ?? 0} tone="text-danger" />
+            <RiskTile href={`/reports?risk=YELLOW&range=${rangeKey}`} dot="bg-amber-500" label="Review" value={yellow.length} pc={yellowPc ?? 0} tone="text-warn" />
+            <RiskTile href={`/reports?risk=GREEN&range=${rangeKey}`} dot="bg-brand-500" label="Normal" value={green.length} pc={greenPc ?? 0} tone="text-ok" />
+          </div>
+        </CardBody>
+      </Card>
+
+      {dupGroups.length > 0 && (
+        <Card className="mt-4 max-w-xs">
+          <CardBody className="flex items-center gap-3">
+            <Copy className="h-5 w-5 text-danger" strokeWidth={1.75} />
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Duplicate orders &middot; high risk</div>
+              <div className="mt-0.5 text-[26px] font-semibold leading-none tabular text-danger">{count(dupGroups.length)}</div>
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      <div className="mt-4">
+        <PendingPanel
+          pending={pendingReview.map((o) => ({
+            id: o.id, order_number: o.order_number, customer_name: o.customer_name,
+            city: o.city, state: o.state, sku: o.sku, amount: Number(o.amount ?? 0),
+            risk_level: o.risk_level, risk_score: o.risk_score, payment: o.payment,
+          }))}
+          openTickets={openTickets.count ?? 0}
+        />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <FolderOpen className="h-4 w-4 text-ink-500" strokeWidth={1.75} /> Google Drive processing
+            </CardTitle>
+          </CardHeader>
+          <CardBody className="p-0">
+            <dl className="divide-y divide-ink-100 text-[13px]">
+              <Row label="Root folder"><span className="sku">{root}</span></Row>
+              <Row label="Last Drive sync">{lastSync ? prettyDateTime(lastSync) : "Never"}</Row>
+              <Row label="Drive sync"><Badge tone="neutral">Manual only</Badge></Row>
+              <Row label="PDFs processed"><span className="tabular font-medium text-ok">{count(processed)}</span></Row>
+              <Row label="PDFs failed"><span className="tabular font-medium text-danger">{count(failed)}</span></Row>
+              <Row label="Duplicate PDFs ignored"><span className="tabular">{count(duplicateFiles)}</span></Row>
+            </dl>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Related order groups</CardTitle></CardHeader>
+          <CardBody>
+            {related.length === 0 ? (
+              <p className="py-6 text-center text-sm text-ink-500">No related groups flagged in this range.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {related.map((group) => {
+                  const head = group[0]!;
+                  const reasons = Array.isArray(head.risk_reasons) ? (head.risk_reasons as string[]) : [];
+                  return (
+                    <Link
+                      key={head.id}
+                      href={`/reports?q=${encodeURIComponent(head.pincode ?? head.order_number)}&range=${rangeKey}`}
+                      className="rounded-md border border-ink-200 p-3 transition-colors hover:border-ink-300 hover:bg-ink-50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone={head.risk_level === "RED" ? "danger" : "warn"}>
+                          {head.risk_level === "RED" ? "High risk" : "Review"}
+                        </Badge>
+                        <span className="tabular text-[11px] text-ink-500">{group.length} orders</span>
+                      </div>
+                      <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-ink-700">
+                        {reasons[0] ?? `${group.length} orders to the same customer or address`}
+                      </p>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+      <dt className="text-ink-600">{label}</dt>
+      <dd className="text-right text-ink-900">{children}</dd>
+    </div>
+  );
+}
+
+function RiskTile({ href, dot, label, value, pc, tone }: {
+  href: string; dot: string; label: string; value: number; pc: number; tone: string;
+}) {
+  return (
+    <Link href={href} className="rounded-md border border-ink-200 p-3.5 transition-colors hover:border-ink-300 hover:bg-ink-50">
+      <div className="flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full ${dot}`} />
+        <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-600">{label}</span>
+      </div>
+      <div className={`mt-1.5 text-[26px] font-semibold leading-none tabular ${tone}`}>{count(value)}</div>
+      <div className="mt-1.5 text-[11px] text-ink-500">{pc}% &middot; click to view orders</div>
+    </Link>
+  );
+}
