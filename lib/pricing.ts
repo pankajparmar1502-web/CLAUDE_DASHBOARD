@@ -1,0 +1,120 @@
+import { normSku } from "@/lib/sku";
+
+/**
+ * Target selling price. Advertisement and margin are shares of the final
+ * selling price, not mark-ups on cost, which is why the subtotal is divided
+ * rather than multiplied.
+ */
+export const ADVERTISEMENT_PERCENT = 10;
+export const MARGIN_PERCENT = 30;
+export const MAPPING_MARGIN_PERCENT = 10;   // a competitor listing is market-led, so the floor is tighter
+export const FIXED_COST = 10;
+export const SEEDS_PURCHASE_COST = 7;
+export const SEEDS_TRANSPORT_COST = 0.1;
+export const PLANTS_TRANSPORT_COST = 2;
+export const MIN_DISPATCHES = 5;            // below this, returns are too few to be a rate
+
+export type PricingInput = {
+  sku: string; purchase_cost: number; hsn_code: string; gst_percent: number;
+  fixed_cost: number; transport_cost: number;
+  advertisement_percent: number; margin_percent: number;
+  purchase_rate_per_kg: number | null;
+};
+export type Platform = "Meesho" | "Flipkart";
+export type Sources = { dispatches: number; customerReturns: number; averageReturnCost: number | null };
+
+const round = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+const normalise = (c: string) => c.trim().toLowerCase().replace(/\s+/g, " ");
+
+export const isSeeds = (category: string) => ["seeds", "vegetable seeds"].includes(normalise(category));
+export const isPlants = (category: string) => normalise(category) === "plants";
+
+export function defaultHsn(category: string): string {
+  if (isPlants(category)) return "0602";
+  if (isSeeds(category)) return "1209";
+  return "";
+}
+
+/** Fixed cost is always 10 rupees; Seeds transport is always 0.10 (business rules). */
+export function effectiveInput(input: PricingInput, category: string): PricingInput {
+  return {
+    ...input,
+    hsn_code: input.hsn_code?.trim() || defaultHsn(category),
+    fixed_cost: FIXED_COST,
+    transport_cost: isSeeds(category) ? SEEDS_TRANSPORT_COST : input.transport_cost,
+  };
+}
+
+export type Breakdown = {
+  gst: number; returnBurden: number | null; packaging: number | null; subtotal: number | null;
+  sellingPrice: number | null; advertising: number | null; margin: number | null;
+};
+
+export function calculatePricing(input: PricingInput, packaging: number | null, sources: Sources): Breakdown {
+  const gst = (input.purchase_cost * input.gst_percent) / 100;
+  const returnPercent = sources.dispatches >= MIN_DISPATCHES
+    ? (sources.customerReturns / sources.dispatches) * 100
+    : 0;
+  const returnBurden = returnPercent === 0
+    ? 0
+    : sources.averageReturnCost === null ? null : (sources.averageReturnCost * returnPercent) / 100;
+
+  const subtotal = packaging === null || returnBurden === null
+    ? null
+    : input.purchase_cost + gst + input.fixed_cost + input.transport_cost + packaging + returnBurden;
+
+  const adPercent = input.advertisement_percent ?? ADVERTISEMENT_PERCENT;
+  const marginPercent = input.margin_percent ?? MARGIN_PERCENT;
+  const sellingPrice = subtotal === null || adPercent + marginPercent >= 100
+    ? null
+    : round(subtotal / (1 - (adPercent + marginPercent) / 100));
+
+  return {
+    gst: round(gst),
+    returnBurden: returnBurden === null ? null : round(returnBurden),
+    packaging,
+    subtotal: subtotal === null ? null : round(subtotal),
+    sellingPrice,
+    advertising: sellingPrice === null ? null : round((sellingPrice * adPercent) / 100),
+    margin: sellingPrice === null ? null : round((sellingPrice * marginPercent) / 100),
+  };
+}
+
+export type CategoryMargin = { margin: number; mapping: number };
+
+export function categoryMargins(rows: { category: string; margin_percent: number | string; mapping_margin_percent: number | string }[]) {
+  return new Map(rows.map((r) => [normalise(r.category), { margin: Number(r.margin_percent), mapping: Number(r.mapping_margin_percent) }] as const));
+}
+
+export function categoryMargin(rules: Map<string, CategoryMargin> | undefined, category: string): CategoryMargin {
+  return rules?.get(normalise(category)) ?? { margin: MARGIN_PERCENT, mapping: MAPPING_MARGIN_PERCENT };
+}
+
+/** Same costs and advertisement, but the tighter margin a mapped listing must live with. */
+export const mappingInput = (input: PricingInput, margin = MAPPING_MARGIN_PERCENT): PricingInput =>
+  ({ ...input, margin_percent: margin });
+
+/** Only Flipkart, and only a merged SKU marked as Mapping, is measured against the mapping price. */
+export const targetInput = (input: PricingInput, platform: Platform, flipkartMapping: boolean, mappingMargin = MAPPING_MARGIN_PERCENT): PricingInput =>
+  platform === "Flipkart" && flipkartMapping ? mappingInput(input, mappingMargin) : input;
+
+export type Cell = { units: number; total: number };
+
+/**
+ * What the marketplace actually settled, against what we wanted. At or above
+ * the target is a plus, below it is a minus.
+ */
+export function settlementVsPrice(own: Cell, mapped: Cell, ownPrice: number | null, mappingPrice: number | null) {
+  const units = own.units + mapped.units;
+  if (!units) return null;
+  if (own.units > 0 && ownPrice === null) return null;
+  if (mapped.units > 0 && mappingPrice === null) return null;
+  const target = own.units * (ownPrice ?? 0) + mapped.units * (mappingPrice ?? 0);
+  const total = round(own.total + mapped.total - target);
+  return { perUnit: round(total / units), total, price: round(target / units), units, ok: total >= 0 };
+}
+
+/** Merged SKUs marked as Flipkart Mapping; case and spacing are ignored. */
+export function mappingSkuKeys(mappings: { raw_sku: string; flipkart_mapping?: boolean | null }[]) {
+  return new Set(mappings.flatMap((m) => (m.flipkart_mapping ? [normSku(m.raw_sku)] : [])));
+}

@@ -1,21 +1,187 @@
-import { PageHeader } from "@/components/page-header";
-import { Card, CardBody } from "@/components/ui/card";
 import { requireStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { readAll, readActiveState, readOrdersInRange } from "@/lib/orders";
+import { masterResolver, normSku, type Mapping } from "@/lib/sku";
+import { packagingCost, type Material, type RecipeItem } from "@/lib/packaging";
+import {
+  calculatePricing, categoryMargin, categoryMargins, effectiveInput, mappingInput,
+  settlementVsPrice, mappingSkuKeys, type PricingInput, type Cell,
+} from "@/lib/pricing";
+import { resolveRange, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
+import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow } from "./finance-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+type Search = { range?: string; from?: string; to?: string; tab?: string };
+
+export default async function FinancePage({ searchParams }: { searchParams: Promise<Search> }) {
   await requireStaff();
+  const sp = await searchParams;
+  const rangeKey = (sp.range as RangeKey) || "month";
+  const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
+
+  const supabase = await createClient();
+  const [expenses, files, lines, masters, mappings, pricingRows, marginRows, materials, recipesRaw, orders, active] =
+    await Promise.all([
+      readAll<ExpenseRow>((a, b) =>
+        supabase.from("expenses").select("id,expense_date,firm,category,amount,payment_mode,paid_to,bill_number,remark")
+          .gte("expense_date", from).lte("expense_date", to).order("expense_date", { ascending: false }).range(a, b)),
+      readAll<SettlementFileRow>((a, b) =>
+        supabase.from("settlement_files").select("drive_file_id,file_name,drive_path,platform,firm,status,line_count,synced_at")
+          .order("synced_at", { ascending: false }).range(a, b)),
+      readAll<{ sku: string | null; platform: string; firm: string; settlement: number; return_charges: number; payment_date: string | null }>((a, b) =>
+        supabase.from("settlement_lines").select("sku,platform,firm,settlement,return_charges,payment_date").range(a, b)),
+      readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
+        supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
+      readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+      readAll<PricingInput>((a, b) =>
+        supabase.from("sku_pricing").select("sku,purchase_cost,hsn_code,gst_percent,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg").range(a, b)),
+      readAll<{ category: string; margin_percent: number; mapping_margin_percent: number }>((a, b) =>
+        supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").range(a, b)),
+      readAll<Material>((a, b) =>
+        supabase.from("packaging_materials").select("id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size").range(a, b)),
+      readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").range(a, b)),
+      readOrdersInRange("2000-01-01", to),
+      readActiveState(),
+    ]);
+
+  const toMaster = masterResolver(mappings, masters.map((m) => m.code));
+  const margins = categoryMargins(marginRows);
+  const inputBySku = new Map(pricingRows.map((p) => [p.sku, p]));
+  const categoryOf = new Map(masters.map((m) => [m.code, m.category]));
+
+  const recipes = new Map<string, RecipeItem[]>();
+  for (const r of recipesRaw) recipes.set(r.sku, Array.isArray(r.items) ? (r.items as RecipeItem[]) : []);
+  const packagingFor = (sku: string, platform: "meesho" | "flipkart") => {
+    const items = recipes.get(sku);
+    return items && items.length ? packagingCost(items, materials, platform) : null;
+  };
+
+  // Lifetime dispatches and customer returns feed the return burden in the price.
+  const live = orders.filter((o) => !active.excluded.has(o.id));
+  const dispatches = new Map<string, number>();
+  for (const o of live) {
+    if (!dispatchDateFromPath(o.drive_path)) continue;
+    const master = toMaster(o.sku);
+    if (!master) continue;
+    const key = `${master}|${(o.marketplace ?? "").toLowerCase()}`;
+    dispatches.set(key, (dispatches.get(key) ?? 0) + 1);
+  }
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  const custReturns = new Map<string, number>();
+  for (const r of active.returns) {
+    if (r.return_type !== "CUSTOMER_RETURN") continue;
+    const o = byId.get(r.order_id);
+    const master = toMaster(o?.sku);
+    if (!master) continue;
+    const key = `${master}|${(o?.marketplace ?? "").toLowerCase()}`;
+    custReturns.set(key, (custReturns.get(key) ?? 0) + 1);
+  }
+
+  // Average cost of a charged return, per platform, from the settlement sheets.
+  const platformReturnCost = new Map<string, { total: number; n: number }>();
+  for (const l of lines) {
+    const charge = Math.abs(Number(l.return_charges ?? 0));
+    if (charge <= 0) continue;
+    const key = (l.platform ?? "").toLowerCase();
+    const e = platformReturnCost.get(key) ?? { total: 0, n: 0 };
+    e.total += charge; e.n++;
+    platformReturnCost.set(key, e);
+  }
+  const averageReturnCost = (platform: string) => {
+    const e = platformReturnCost.get(platform.toLowerCase());
+    return e && e.n ? e.total / e.n : null;
+  };
+
+  const priceFor = (sku: string, platform: "Meesho" | "Flipkart", mapping: boolean): number | null => {
+    const saved = inputBySku.get(sku);
+    if (!saved) return null;
+    const category = categoryOf.get(sku) ?? "";
+    const base = effectiveInput(saved, category);
+    const rule = categoryMargin(margins, category);
+    const input = mapping && platform === "Flipkart" ? mappingInput(base, rule.mapping) : base;
+    const key = `${sku}|${platform.toLowerCase()}`;
+    return calculatePricing(input, packagingFor(sku, platform.toLowerCase() as "meesho" | "flipkart"), {
+      dispatches: dispatches.get(key) ?? 0,
+      customerReturns: custReturns.get(key) ?? 0,
+      averageReturnCost: averageReturnCost(platform),
+    }).sellingPrice;
+  };
+
+  const pricing: PricingRow[] = masters.map((m) => {
+    const saved = inputBySku.get(m.code);
+    const rule = categoryMargin(margins, m.category);
+    const base = saved ? effectiveInput(saved, m.category) : null;
+    const key = (p: string) => `${m.code}|${p}`;
+    const meeshoBreak = base ? calculatePricing(base, packagingFor(m.code, "meesho"), {
+      dispatches: dispatches.get(key("meesho")) ?? 0,
+      customerReturns: custReturns.get(key("meesho")) ?? 0,
+      averageReturnCost: averageReturnCost("meesho"),
+    }) : null;
+    const flipkartBreak = base ? calculatePricing(base, packagingFor(m.code, "flipkart"), {
+      dispatches: dispatches.get(key("flipkart")) ?? 0,
+      customerReturns: custReturns.get(key("flipkart")) ?? 0,
+      averageReturnCost: averageReturnCost("flipkart"),
+    }) : null;
+    return {
+      sku: m.code, category: m.category, shopOnly: m.shop_only,
+      saved: !!saved,
+      purchase: base?.purchase_cost ?? null,
+      hsn: base?.hsn_code ?? "",
+      gstPercent: base?.gst_percent ?? null,
+      transport: base?.transport_cost ?? null,
+      adPercent: base?.advertisement_percent ?? null,
+      marginPercent: base?.margin_percent ?? null,
+      mappingMargin: rule.mapping,
+      packagingMeesho: packagingFor(m.code, "meesho"),
+      packagingFlipkart: packagingFor(m.code, "flipkart"),
+      meeshoPrice: meeshoBreak?.sellingPrice ?? null,
+      flipkartPrice: flipkartBreak?.sellingPrice ?? null,
+      mappingPrice: base ? priceFor(m.code, "Flipkart", true) : null,
+      returnBurden: meeshoBreak?.returnBurden ?? null,
+    };
+  });
+
+  // Settlement received per merged SKU, split by own listing and mapped listing.
+  const mapped = mappingSkuKeys(mappings);
+  const cells = new Map<string, { own: Cell; mapped: Cell; master: string; platform: string; sku: string }>();
+  for (const l of lines) {
+    if (!l.sku) continue;
+    const master = toMaster(l.sku);
+    if (!master) continue;
+    const platform = (l.platform ?? "").toLowerCase() === "flipkart" ? "Flipkart" : "Meesho";
+    const isMapping = mapped.has(normSku(l.sku));
+    const key = `${master}|${l.sku}|${platform}`;
+    const e = cells.get(key) ?? { own: { units: 0, total: 0 }, mapped: { units: 0, total: 0 }, master, platform, sku: l.sku };
+    const bucket = isMapping && platform === "Flipkart" ? e.mapped : e.own;
+    bucket.units += 1;
+    bucket.total += Number(l.settlement ?? 0);
+    cells.set(key, e);
+  }
+
+  const skuSettlement: SkuSettlementRow[] = [];
+  for (const e of cells.values()) {
+    const ownPrice = priceFor(e.master, e.platform as "Meesho" | "Flipkart", false);
+    const mappingPrice = priceFor(e.master, e.platform as "Meesho" | "Flipkart", true);
+    const gap = settlementVsPrice(e.own, e.mapped, ownPrice, mappingPrice);
+    if (!gap) continue;
+    skuSettlement.push({
+      master: e.master, sku: e.sku, platform: e.platform,
+      mapping: e.mapped.units > 0, units: gap.units,
+      target: gap.price, perUnit: gap.perUnit, total: gap.total, ok: gap.ok,
+    });
+  }
+  skuSettlement.sort((a, b) => b.total - a.total);
+
   return (
-    <>
-      <PageHeader title="Finance" subtitle="Expenses, settlements and SKU pricing" />
-      <Card>
-        <CardBody>
-          <p className="py-14 text-center text-sm text-ink-500">
-            This screen is next in the build queue. Your data is already loaded and waiting for it.
-          </p>
-        </CardBody>
-      </Card>
-    </>
+    <FinanceView
+      rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "expenses"}
+      expenses={expenses}
+      files={files}
+      pricing={pricing}
+      skuSettlement={skuSettlement}
+      categories={[...new Set(masters.map((m) => m.category))].sort()}
+      margins={[...margins.entries()].map(([k, v]) => ({ category: k, margin: v.margin, mapping: v.mapping }))}
+    />
   );
 }

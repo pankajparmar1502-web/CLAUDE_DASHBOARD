@@ -1,0 +1,375 @@
+"use client";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, Search, Trash2, TrendingDown, TrendingUp } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { DateRangePicker } from "@/components/date-range";
+import { ExportButtons } from "@/components/export-buttons";
+import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
+import { UnderlineTabs } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Input, Select, Label } from "@/components/ui/input";
+import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { count, inr, rupees } from "@/lib/utils";
+import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
+import { applyCategoryMargin, deleteExpense, saveExpense } from "./actions";
+
+export type ExpenseRow = {
+  id: string; expense_date: string; firm: string; category: string; amount: number;
+  payment_mode: string; paid_to: string; bill_number: string; remark: string;
+};
+export type SettlementFileRow = {
+  drive_file_id: string; file_name: string; drive_path: string; platform: string;
+  firm: string; status: string; line_count: number; synced_at: string;
+};
+export type PricingRow = {
+  sku: string; category: string; shopOnly: boolean; saved: boolean;
+  purchase: number | null; hsn: string; gstPercent: number | null; transport: number | null;
+  adPercent: number | null; marginPercent: number | null; mappingMargin: number;
+  packagingMeesho: number | null; packagingFlipkart: number | null;
+  meeshoPrice: number | null; flipkartPrice: number | null; mappingPrice: number | null;
+  returnBurden: number | null;
+};
+export type SkuSettlementRow = {
+  master: string; sku: string; platform: string; mapping: boolean;
+  units: number; target: number; perUnit: number; total: number; ok: boolean;
+};
+
+const FIRMS = ["Krishivanta", "Vrikshaa", "Evergreen Agro And Gardening Mall", "Baghban Mart", "Vanyora"];
+const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
+const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque", "Other"];
+type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
+
+export function FinanceView(props: {
+  rangeKey: RangeKey; from: string; to: string; initialTab: string;
+  expenses: ExpenseRow[]; files: SettlementFileRow[];
+  pricing: PricingRow[]; skuSettlement: SkuSettlementRow[];
+  categories: string[]; margins: { category: string; margin: number; mapping: number }[];
+}) {
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const [tab, setTab] = useState<Tab>((["expenses", "settlements", "skusettlement", "pricing"].includes(props.initialTab) ? props.initialTab : "expenses") as Tab);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [expenseCategory, setExpenseCategory] = useState("");
+  const [query, setQuery] = useState("");
+  const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
+
+  const refresh = () => startTransition(() => router.refresh());
+  const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
+
+  const expenses = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return props.expenses.filter((e) =>
+      (!expenseCategory || e.category === expenseCategory) &&
+      (!q || e.paid_to.toLowerCase().includes(q) || e.remark.toLowerCase().includes(q) || e.firm.toLowerCase().includes(q)));
+  }, [props.expenses, expenseCategory, query]);
+
+  const expenseTotal = expenses.reduce((a, e) => a + Number(e.amount), 0);
+  const byCategory = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of expenses) m.set(e.category, (m.get(e.category) ?? 0) + Number(e.amount));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [expenses]);
+
+  const gaps = useMemo(() => {
+    const rows = props.skuSettlement.filter((r) => (!gapFilter || (gapFilter === "plus" ? r.total > 0 : r.total < 0)));
+    const q = query.trim().toLowerCase();
+    return q ? rows.filter((r) => r.sku.toLowerCase().includes(q) || r.master.toLowerCase().includes(q)) : rows;
+  }, [props.skuSettlement, gapFilter, query]);
+
+  const plusTotal = props.skuSettlement.filter((r) => r.total > 0).reduce((a, r) => a + r.total, 0);
+  const minusTotal = props.skuSettlement.filter((r) => r.total < 0).reduce((a, r) => a + r.total, 0);
+
+  const settlementTotals = useMemo(() => {
+    const m = new Map<string, { files: number; lines: number }>();
+    for (const f of props.files) {
+      const key = `${f.platform} · ${f.firm}`;
+      const e = m.get(key) ?? { files: 0, lines: 0 };
+      e.files++; e.lines += Number(f.line_count ?? 0);
+      m.set(key, e);
+    }
+    return [...m.entries()].sort((a, b) => b[1].lines - a[1].lines);
+  }, [props.files]);
+
+  const exportTable = () => {
+    if (tab === "settlements") {
+      return { title: "Marketplace settlement files", name: "settlement-files",
+        columns: ["File", "Folder", "Platform", "Firm", "Status", "Lines", "Synced"],
+        rows: props.files.map((f) => [f.file_name, f.drive_path, f.platform, f.firm, f.status, f.line_count, f.synced_at]) };
+    }
+    if (tab === "skusettlement") {
+      return { title: "SKU wise settlement", name: "sku-wise-settlement",
+        columns: ["Master SKU", "Listed SKU", "Platform", "Listing", "Units", "Target price", "Per unit", "Total"],
+        rows: gaps.map((r) => [r.master, r.sku, r.platform, r.mapping ? "Mapping" : "Own", r.units, r.target, r.perUnit, r.total]) };
+    }
+    if (tab === "pricing") {
+      return { title: "SKU pricing breakdown", name: "sku-pricing-breakdown",
+        columns: ["SKU", "Category", "Purchase", "HSN", "GST %", "Transport", "Ads %", "Margin %", "Packaging (Meesho)", "Packaging (Flipkart)", "Meesho price", "Flipkart price", "Flipkart mapping price"],
+        rows: props.pricing.map((p) => [p.sku, p.category, p.purchase ?? "", p.hsn, p.gstPercent ?? "", p.transport ?? "", p.adPercent ?? "", p.marginPercent ?? "", p.packagingMeesho ?? "", p.packagingFlipkart ?? "", p.meeshoPrice ?? "", p.flipkartPrice ?? "", p.mappingPrice ?? ""]) };
+    }
+    return { title: "Expenses", name: "expenses",
+      summary: [["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`], ["Total", Number(expenseTotal.toFixed(2))], ["Entries", expenses.length]],
+      columns: ["Date", "Firm", "Category", "Description", "Paid to", "Bill no.", "Payment mode", "Amount"],
+      rows: expenses.map((e) => [e.expense_date, e.firm, e.category, e.remark, e.paid_to, e.bill_number, e.payment_mode, Number(e.amount)]) };
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Finance"
+        subtitle={<>{prettyDay(props.from)} to {prettyDay(props.to)} &middot; INR</>}
+        actions={<ExportButtons build={exportTable} />}
+      />
+
+      <div className="mb-4"><DateRangePicker range={props.rangeKey} from={props.from} to={props.to} /></div>
+
+      {note ? (
+        <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
+      ) : null}
+
+      <UnderlineTabs className="mb-4" value={tab} onChange={setTab} tabs={[
+        { value: "expenses", label: "Manual expenses" },
+        { value: "settlements", label: "Marketplace settlements" },
+        { value: "skusettlement", label: "SKU wise settlement" },
+        { value: "pricing", label: "SKU pricing breakdown" },
+      ]} />
+
+      {tab === "expenses" && (
+        <>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <StatCard label="Total expenses" value={rupees(expenseTotal)} />
+            <StatCard label="Entries" value={count(expenses.length)} />
+            <StatCard label="Daily average" value={rupees(expenses.length ? expenseTotal / Math.max(1, new Set(expenses.map((e) => e.expense_date)).size) : 0)} />
+          </div>
+
+          {byCategory.length > 0 && (
+            <p className="mb-3 text-[13px] text-ink-600">
+              {byCategory.map(([c, v]) => `${c}: ${rupees(v)}`).join("   ·   ")}
+            </p>
+          )}
+
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Select value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)} className="h-8 w-56 text-[13px]">
+              <option value="">All categories</option>
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+            <div className="relative min-w-52 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Vendor or remark" className="h-8 pl-8 text-[13px]" />
+            </div>
+            <Button variant="primary" size="sm" onClick={() => setAdding(!adding)}>
+              <Plus className="h-4 w-4" strokeWidth={2} /> Add expense
+            </Button>
+          </div>
+
+          {adding && (
+            <Card className="mb-3">
+              <CardHeader><CardTitle>New expense</CardTitle></CardHeader>
+              <CardBody>
+                <form action={async (fd) => after(await saveExpense(fd))} className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                  <div><Label>Date</Label><Input type="date" name="expense_date" defaultValue={props.to} required /></div>
+                  <div><Label>Paid by (firm)</Label><Select name="firm" required>{FIRMS.map((f) => <option key={f} value={f}>{f}</option>)}</Select></div>
+                  <div><Label>Category</Label><Select name="category" required>{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</Select></div>
+                  <div><Label>Payment mode</Label><Select name="payment_mode" required>{MODES.map((m) => <option key={m} value={m}>{m}</option>)}</Select></div>
+                  <div><Label>Amount</Label><Input type="number" name="amount" step="0.01" min="0.01" required /></div>
+                  <div><Label>Paid to</Label><Input name="paid_to" /></div>
+                  <div><Label>Bill number</Label><Input name="bill_number" /></div>
+                  <div><Label>Description</Label><Input name="remark" /></div>
+                  <div className="flex items-end gap-2 sm:col-span-3 lg:col-span-4">
+                    <Button type="submit" variant="primary">Save expense</Button>
+                    <Button type="button" onClick={() => setAdding(false)}>Cancel</Button>
+                  </div>
+                </form>
+              </CardBody>
+            </Card>
+          )}
+
+          <TableWrap>
+            <Table>
+              <thead><tr><Th>Date</Th><Th>Paid by</Th><Th>Category</Th><Th>Description</Th><Th>Paid to</Th><Th>Mode</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
+              <tbody>
+                {expenses.map((e) => (
+                  <Tr key={e.id}>
+                    <Td className="whitespace-nowrap">{prettyDay(e.expense_date)}</Td>
+                    <Td><Badge tone="ok">{e.firm}</Badge></Td>
+                    <Td className="text-ink-600">{e.category}</Td>
+                    <Td>{e.remark || "—"}</Td>
+                    <Td className="text-ink-600">{e.paid_to || "—"}</Td>
+                    <Td className="text-ink-600">{e.payment_mode}</Td>
+                    <Td className="tabular text-right font-medium">{rupees(Number(e.amount))}</Td>
+                    <Td className="text-right">
+                      <button className="text-ink-400 transition-colors hover:text-danger" title="Delete"
+                        onClick={async () => { if (window.confirm("Delete this expense?")) after(await deleteExpense(e.id)); }}>
+                        <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                      </button>
+                    </Td>
+                  </Tr>
+                ))}
+                {!expenses.length ? <Empty colSpan={8}>No expenses in this range.</Empty> : null}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </>
+      )}
+
+      {tab === "settlements" && (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard label="Payment files" value={count(props.files.length)} />
+            <StatCard label="Settlement lines" value={count(props.files.reduce((a, f) => a + Number(f.line_count ?? 0), 0))} />
+            <StatCard label="Accounts" value={count(settlementTotals.length)} />
+            <StatCard label="Failed files" value={count(props.files.filter((f) => f.status !== "PROCESSED").length)}
+              tone={props.files.some((f) => f.status !== "PROCESSED") ? "warn" : "default"} />
+          </div>
+          <TableWrap>
+            <Table>
+              <thead><tr><Th>File</Th><Th>Drive folder</Th><Th>Platform</Th><Th>Firm</Th><Th>Status</Th><Th className="text-right">Lines</Th><Th>Synced</Th></tr></thead>
+              <tbody>
+                {props.files.slice(0, 400).map((f) => (
+                  <Tr key={f.drive_file_id}>
+                    <Td><span className="sku">{f.file_name}</span></Td>
+                    <Td className="text-ink-600">{f.drive_path}</Td>
+                    <Td>{f.platform}</Td><Td>{f.firm}</Td>
+                    <Td>{f.status === "PROCESSED" ? <Badge tone="ok">Processed</Badge> : <Badge tone="danger">{f.status}</Badge>}</Td>
+                    <Td className="tabular text-right">{count(f.line_count)}</Td>
+                    <Td className="whitespace-nowrap text-ink-600">{prettyDateTime(f.synced_at)}</Td>
+                  </Tr>
+                ))}
+                {!props.files.length ? <Empty colSpan={7}>No payment files synced yet.</Empty> : null}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </>
+      )}
+
+      {tab === "skusettlement" && (
+        <>
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <button onClick={() => setGapFilter(gapFilter === "plus" ? "" : "plus")} className="text-left">
+              <Card className={gapFilter === "plus" ? "border-brand-400 ring-2 ring-brand-500/20" : ""}>
+                <CardBody className="flex items-center gap-3">
+                  <TrendingUp className="h-6 w-6 text-ok" strokeWidth={1.75} />
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Top plus</div>
+                    <div className="mt-0.5 text-[24px] font-semibold leading-none tabular text-ok">{rupees(plusTotal)}</div>
+                    <div className="mt-1 text-[11px] text-ink-500">Settling above the target price &middot; click to sort</div>
+                  </div>
+                </CardBody>
+              </Card>
+            </button>
+            <button onClick={() => setGapFilter(gapFilter === "minus" ? "" : "minus")} className="text-left">
+              <Card className={gapFilter === "minus" ? "border-orange-300 ring-2 ring-danger/20" : ""}>
+                <CardBody className="flex items-center gap-3">
+                  <TrendingDown className="h-6 w-6 text-danger" strokeWidth={1.75} />
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Top minus</div>
+                    <div className="mt-0.5 text-[24px] font-semibold leading-none tabular text-danger">{rupees(minusTotal)}</div>
+                    <div className="mt-1 text-[11px] text-ink-500">Settling below the target price &middot; click to sort</div>
+                  </div>
+                </CardBody>
+              </Card>
+            </button>
+          </div>
+
+          <div className="mb-3 relative max-w-sm">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SKU" className="h-8 pl-8 text-[13px]" />
+          </div>
+
+          <TableWrap>
+            <Table>
+              <thead><tr><Th>Master SKU</Th><Th>Listed SKU</Th><Th>Platform</Th><Th>Listing</Th><Th className="text-right">Units</Th><Th className="text-right">Target price</Th><Th className="text-right">Per unit</Th><Th className="text-right">Total</Th></tr></thead>
+              <tbody>
+                {(gapFilter === "minus" ? [...gaps].sort((a, b) => a.total - b.total) : gaps).slice(0, 400).map((r) => (
+                  <Tr key={`${r.master}|${r.sku}|${r.platform}`}>
+                    <Td><span className="sku font-medium">{r.master}</span></Td>
+                    <Td><span className="sku text-ink-600">{r.sku}</span></Td>
+                    <Td>{r.platform}</Td>
+                    <Td>{r.mapping ? <Badge tone="warn">Mapping</Badge> : <Badge>Own</Badge>}</Td>
+                    <Td className="tabular text-right">{count(r.units)}</Td>
+                    <Td className="tabular text-right text-ink-600">{rupees(r.target)}</Td>
+                    <Td className={r.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
+                      {r.perUnit >= 0 ? "+" : ""}{inr(r.perUnit)}
+                    </Td>
+                    <Td className={r.total >= 0 ? "tabular text-right font-semibold text-ok" : "tabular text-right font-semibold text-danger"}>
+                      {r.total >= 0 ? "+" : ""}{inr(r.total)}
+                    </Td>
+                  </Tr>
+                ))}
+                {!gaps.length ? <Empty colSpan={8}>No settlement lines can be compared yet. Prices must be saved for the SKU first.</Empty> : null}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </>
+      )}
+
+      {tab === "pricing" && (
+        <>
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle>Category margins</CardTitle>
+              <span className="text-[11px] text-ink-500">Applying writes the business margin onto every priced SKU of that category</span>
+            </CardHeader>
+            <CardBody className="p-0">
+              <TableWrap className="border-0">
+                <Table>
+                  <thead><tr><Th>Category</Th><Th className="text-right">Business margin %</Th><Th className="text-right">Flipkart mapping margin %</Th><Th /></tr></thead>
+                  <tbody>
+                    {props.categories.map((c) => {
+                      const saved = props.margins.find((m) => m.category === c.trim().toLowerCase());
+                      return (
+                        <Tr key={c}>
+                          <Td className="font-medium">{c}</Td>
+                          <Td className="text-right"><Input id={`m-${c}`} type="number" min={0} max={99} step="1" defaultValue={saved?.margin ?? 30} className="ml-auto h-8 w-24 text-right tabular" /></Td>
+                          <Td className="text-right"><Input id={`mm-${c}`} type="number" min={0} max={99} step="1" defaultValue={saved?.mapping ?? 10} className="ml-auto h-8 w-24 text-right tabular" /></Td>
+                          <Td className="text-right">
+                            <Button size="sm" variant="primary" onClick={async () => {
+                              const m = Number((document.getElementById(`m-${c}`) as HTMLInputElement)?.value);
+                              const mm = Number((document.getElementById(`mm-${c}`) as HTMLInputElement)?.value);
+                              after(await applyCategoryMargin(c, m, mm));
+                            }}>Apply</Button>
+                          </Td>
+                        </Tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              </TableWrap>
+            </CardBody>
+          </Card>
+
+          <TableWrap>
+            <Table>
+              <thead><tr>
+                <Th>SKU</Th><Th>Category</Th><Th className="text-right">Purchase</Th><Th>HSN</Th>
+                <Th className="text-right">GST %</Th><Th className="text-right">Transport</Th>
+                <Th className="text-right">Packaging</Th><Th className="text-right">Ads %</Th><Th className="text-right">Margin %</Th>
+                <Th className="text-right">Meesho price</Th><Th className="text-right">Flipkart price</Th><Th className="text-right">Mapping price</Th>
+              </tr></thead>
+              <tbody>
+                {props.pricing.map((p) => (
+                  <Tr key={p.sku}>
+                    <Td><span className="sku font-medium">{p.sku}</span>{p.shopOnly ? <Badge className="ml-2">Shop only</Badge> : null}</Td>
+                    <Td className="text-ink-600">{p.category}</Td>
+                    <Td className="tabular text-right">{p.purchase == null ? "—" : inr(p.purchase)}</Td>
+                    <Td className="sku text-[12px]">{p.hsn || "—"}</Td>
+                    <Td className="tabular text-right">{p.gstPercent == null ? "—" : p.gstPercent}</Td>
+                    <Td className="tabular text-right">{p.transport == null ? "—" : inr(p.transport)}</Td>
+                    <Td className="tabular text-right text-ink-600">{p.packagingMeesho == null ? "—" : inr(p.packagingMeesho)}</Td>
+                    <Td className="tabular text-right text-ink-600">{p.adPercent ?? "—"}</Td>
+                    <Td className="tabular text-right text-ink-600">{p.marginPercent ?? "—"}</Td>
+                    <Td className="tabular text-right font-medium">{p.meeshoPrice == null ? <Badge tone="warn">Not set</Badge> : rupees(p.meeshoPrice)}</Td>
+                    <Td className="tabular text-right font-medium">{p.flipkartPrice == null ? "—" : rupees(p.flipkartPrice)}</Td>
+                    <Td className="tabular text-right text-ink-600">{p.mappingPrice == null ? "—" : rupees(p.mappingPrice)}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          </TableWrap>
+        </>
+      )}
+    </>
+  );
+}
