@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, FolderTree, Store, Link2, Package, Boxes, Wallet,
-  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X,
+  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -36,6 +36,7 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
     { title: "Admin", adminOnly: true, items: [
       { href: "/settings", label: "Settings", icon: Settings },
       { href: "/users", label: "Users", icon: Users },
+      { href: "/import", label: "Import data", icon: DatabaseBackup },
     ]},
   ];
 
