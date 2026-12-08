@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_RULES, type RiskRules } from "@/lib/risk";
+import { payload } from "@/lib/rows";
 
 const NUMERIC_KEYS = Object.keys(DEFAULT_RULES) as (keyof RiskRules)[];
 
@@ -31,7 +32,7 @@ export async function saveRiskRules(form: FormData): Promise<{ ok: boolean; mess
   const supabase = await createClient();
   const { error } = await supabase
     .from("app_settings")
-    .update({ risk_rules: rules as never, updated_at: new Date().toISOString() })
+    .update(payload({ risk_rules: rules, updated_at: new Date().toISOString() }))
     .eq("id", 1);
   if (error) return { ok: false, message: error.message };
 
@@ -52,7 +53,7 @@ export async function saveDriveRoot(form: FormData): Promise<{ ok: boolean; mess
   const supabase = await createClient();
   const { error } = await supabase
     .from("app_settings")
-    .update({ drive_root_folder: folder, updated_at: new Date().toISOString() })
+    .update(payload({ drive_root_folder: folder, updated_at: new Date().toISOString() }))
     .eq("id", 1);
   if (error) return { ok: false, message: error.message };
 

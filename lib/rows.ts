@@ -33,3 +33,13 @@ export type MasterSkuRow = {
 export type SkuMappingRow = {
   raw_sku: string; master_code: string; flipkart_mapping: boolean; created_at: string;
 };
+
+/**
+ * Write payload escape hatch.
+ *
+ * Supabase's generated Insert/Update types can resolve to `never` depending on
+ * the client version, which turns every write into a build error. `never` is
+ * assignable to any parameter, so this keeps writes compiling whether or not
+ * the inference is healthy. Reads stay typed through the shapes above.
+ */
+export const payload = <T,>(value: T) => value as unknown as never;

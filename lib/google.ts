@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { GoogleOauthRow } from "@/lib/rows";
+import { payload, type GoogleOauthRow } from "@/lib/rows";
 
 /**
  * Google Drive, read only, through your own OAuth client.
@@ -69,7 +69,7 @@ export async function whoAmI(accessToken: string): Promise<string | null> {
 export async function saveConnection(refreshToken: string, email: string | null): Promise<void> {
   const admin = createAdminClient();
   const { error } = await admin.from("google_oauth").upsert(
-    { id: 1, refresh_token: refreshToken, connected_email: email, connected_at: new Date().toISOString() },
+    payload({ id: 1, refresh_token: refreshToken, connected_email: email, connected_at: new Date().toISOString() }),
     { onConflict: "id" },
   );
   if (error) throw new Error(error.message);
