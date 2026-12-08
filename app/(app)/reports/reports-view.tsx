@@ -1,0 +1,416 @@
+"use client";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { DateRangePicker } from "@/components/date-range";
+import { SyncDriveButton } from "@/components/sync-drive-button";
+import { ExportButtons } from "@/components/export-buttons";
+import { Card, CardBody, StatCard } from "@/components/ui/card";
+import { UnderlineTabs } from "@/components/ui/tabs";
+import { Input, Select } from "@/components/ui/input";
+import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
+import { RiskBadge, Badge } from "@/components/ui/badge";
+import { count, inr, rupees } from "@/lib/utils";
+import { prettyDay, type RangeKey } from "@/lib/ist";
+import type { ExportTable } from "@/lib/export";
+
+export type ReportRow = {
+  id: string; dispatch_date: string; order_date: string; platform: string; firm: string;
+  order_number: string; customer: string; address: string; city: string; state: string;
+  pincode: string; sku: string; master: string; size: string; color: string; hsn: string;
+  qty: number; taxable: number; tax: number; amount: number; payment: string;
+  awb: string; courier: string; risk: string; gstin: string; source: string; page: number;
+};
+export type ReturnRow = {
+  id: string; received: string; order_number: string; awb: string; type: string;
+  condition: string; platform: string; firm: string; sku: string; customer: string; amount: number;
+};
+export type ShopSaleRow = {
+  id: string; sale_date: string; sku: string; category: string;
+  qty: number; amount: number; customer_name: string | null; note: string | null;
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1] ?? "";
+type Tab = "orders" | "datewise" | "packing" | "exceptions" | "returns" | "shop";
+
+type Node = { label: string; total: number; children: Map<string, Node> };
+const node = (label: string): Node => ({ label, total: 0, children: new Map() });
+
+function buildTree(rows: ReportRow[]): Node {
+  const root = node("All folders");
+  for (const r of rows) {
+    if (!r.dispatch_date) continue;
+    root.total++;
+    const path = [r.dispatch_date.slice(0, 4), monthName(r.dispatch_date), r.platform || "Other", r.firm || "Unassigned"];
+    let cursor = root;
+    for (const part of path) {
+      let next = cursor.children.get(part);
+      if (!next) { next = node(part); cursor.children.set(part, next); }
+      next.total++;
+      cursor = next;
+    }
+  }
+  return root;
+}
+
+function TreeBranch({ node: n, path, selected, onSelect, depth }: {
+  node: Node; path: string[]; selected: string[]; onSelect: (p: string[]) => void; depth: number;
+}) {
+  const [open, setOpen] = useState(depth < 2);
+  const isSelected = selected.length === path.length && selected.every((v, i) => v === path[i]);
+  const onPath = path.every((v, i) => selected[i] === v);
+  const children = [...n.children.values()];
+
+  return (
+    <div>
+      <div
+        className={`flex cursor-pointer items-center gap-1 rounded px-1.5 py-1 text-[13px] ${isSelected ? "bg-brand-50 font-medium text-brand-800" : onPath ? "text-ink-800" : "text-ink-600 hover:bg-ink-100"}`}
+        style={{ paddingLeft: depth * 12 + 6 }}
+        onClick={() => onSelect(isSelected ? path.slice(0, -1) : path)}
+      >
+        {children.length > 0 ? (
+          <button
+            onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+            className="shrink-0 text-ink-400 hover:text-ink-700"
+            aria-label={open ? "Collapse" : "Expand"}
+          >
+            {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          </button>
+        ) : <span className="w-3.5 shrink-0" />}
+        <Folder className="h-3.5 w-3.5 shrink-0 text-ink-400" strokeWidth={1.75} />
+        <span className="flex-1 truncate">{n.label}</span>
+        <span className="tabular shrink-0 text-[11px] text-ink-500">{count(n.total)}</span>
+      </div>
+      {open && children.map((c) => (
+        <TreeBranch key={c.label} node={c} path={[...path, c.label]} selected={selected} onSelect={onSelect} depth={depth + 1} />
+      ))}
+    </div>
+  );
+}
+
+export function ReportsView(props: {
+  rangeKey: RangeKey; from: string; to: string;
+  initialTab: string; initialQuery: string; initialRisk: string;
+  rows: ReportRow[]; cancelled: ReportRow[]; returns: ReturnRow[]; shopSales: ShopSaleRow[];
+  driveRoot: string; lastSync: string | null;
+}) {
+  const { rows, cancelled, returns, shopSales } = props;
+  const [tab, setTab] = useState<Tab>((["orders", "datewise", "packing", "exceptions", "returns", "shop"].includes(props.initialTab) ? props.initialTab : "orders") as Tab);
+  const [query, setQuery] = useState(props.initialQuery);
+  const [payment, setPayment] = useState("");
+  const [risk, setRisk] = useState(props.initialRisk);
+  const [folder, setFolder] = useState<string[]>([]);
+
+  const tree = useMemo(() => buildTree(rows), [rows]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (payment && r.payment !== payment) return false;
+      if (risk && r.risk !== risk) return false;
+      if (folder.length) {
+        const path = [r.dispatch_date.slice(0, 4), monthName(r.dispatch_date), r.platform || "Other", r.firm || "Unassigned"];
+        if (!folder.every((v, i) => path[i] === v)) return false;
+      }
+      if (!q) return true;
+      return (
+        r.order_number.toLowerCase().includes(q) || r.customer.toLowerCase().includes(q) ||
+        r.sku.toLowerCase().includes(q) || r.awb.toLowerCase().includes(q) ||
+        r.pincode.includes(q) || r.city.toLowerCase().includes(q)
+      );
+    });
+  }, [rows, query, payment, risk, folder]);
+
+  const totals = useMemo(() => {
+    let units = 0, revenue = 0, tax = 0, cod = 0, prepaid = 0;
+    for (const r of filtered) {
+      units += r.qty; revenue += r.amount; tax += r.tax;
+      if (r.payment === "COD") cod++; else if (r.payment === "PREPAID") prepaid++;
+    }
+    return { units, revenue, tax, cod, prepaid, unknown: filtered.length - cod - prepaid };
+  }, [filtered]);
+
+  const dateWise = useMemo(() => {
+    const map = new Map<string, { orders: number; units: number; revenue: number }>();
+    for (const r of filtered) {
+      const key = r.dispatch_date || "No folder date";
+      const e = map.get(key) ?? { orders: 0, units: 0, revenue: 0 };
+      e.orders++; e.units += r.qty; e.revenue += r.amount;
+      map.set(key, e);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [filtered]);
+
+  const packing = useMemo(() => {
+    const map = new Map<string, { qty: number; orders: number; raws: Set<string> }>();
+    for (const r of filtered) {
+      const key = r.master || r.sku || "Unmapped";
+      const e = map.get(key) ?? { qty: 0, orders: 0, raws: new Set<string>() };
+      e.qty += r.qty; e.orders++; if (r.sku) e.raws.add(r.sku);
+      map.set(key, e);
+    }
+    return [...map.entries()].sort((a, b) => b[1].qty - a[1].qty);
+  }, [filtered]);
+
+  const filterSummary = (): (string | number)[][] => [
+    ["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`],
+    ["Drive folder", folder.length ? folder.join(" / ") : props.driveRoot],
+    ["Payment", payment || "Any"],
+    ["Risk", risk || "Any"],
+    ["Search", query || "-"],
+  ];
+
+  const exportTable = (): ExportTable => {
+    if (tab === "datewise") {
+      return { title: "Date-wise dispatch", name: "date-wise-dispatch", summary: filterSummary(),
+        columns: ["Dispatch date", "Orders", "Units", "Revenue"],
+        rows: dateWise.map(([d, v]) => [d, v.orders, v.units, Number(v.revenue.toFixed(2))]) };
+    }
+    if (tab === "packing") {
+      return { title: "Master SKU packing list", name: "master-sku-packing-list", summary: filterSummary(),
+        columns: ["Master SKU", "Units", "Orders", "Listed SKUs"],
+        rows: packing.map(([m, v]) => [m, v.qty, v.orders, [...v.raws].join(" | ")]) };
+    }
+    if (tab === "exceptions") {
+      return { title: "Exceptions and cancellations", name: "exceptions-cancelled", summary: filterSummary(),
+        columns: ["Dispatch date", "Order no.", "Platform", "Firm", "Customer", "SKU", "Qty", "Amount"],
+        rows: cancelled.map((r) => [r.dispatch_date, r.order_number, r.platform, r.firm, r.customer, r.sku, r.qty, r.amount]) };
+    }
+    if (tab === "returns") {
+      return { title: "Returns received", name: "returns", summary: filterSummary(),
+        columns: ["Received", "Order no.", "AWB", "Type", "Condition", "Platform", "Firm", "SKU", "Customer", "Amount"],
+        rows: returns.map((r) => [r.received, r.order_number, r.awb, r.type, r.condition, r.platform, r.firm, r.sku, r.customer, r.amount]) };
+    }
+    if (tab === "shop") {
+      return { title: "Shop sales", name: "shop-sales", summary: filterSummary(),
+        columns: ["Date", "SKU", "Category", "Qty", "Amount", "Customer", "Note"],
+        rows: shopSales.map((s) => [s.sale_date, s.sku, s.category, s.qty, Number(s.amount), s.customer_name ?? "", s.note ?? ""]) };
+    }
+    return {
+      title: "Order details", name: "order-details",
+      summary: [...filterSummary(), ["Orders", filtered.length], ["Units", totals.units], ["Revenue", Number(totals.revenue.toFixed(2))], ["Tax", Number(totals.tax.toFixed(2))]],
+      columns: ["Dispatch date", "Order date", "Platform", "Firm", "Order no.", "Customer", "Address", "City", "State", "Pincode", "SKU", "Master SKU", "Size", "Colour", "HSN", "Qty", "Taxable", "Tax", "Total", "Payment", "Courier", "AWB", "Seller GSTIN", "Source file", "Page"],
+      rows: filtered.map((r) => [r.dispatch_date, r.order_date, r.platform, r.firm, r.order_number, r.customer, r.address, r.city, r.state, r.pincode, r.sku, r.master, r.size, r.color, r.hsn, r.qty, r.taxable, r.tax, r.amount, r.payment, r.courier, r.awb, r.gstin, r.source, r.page]),
+    };
+  };
+
+  const CAP = 500;
+  const shown = filtered.slice(0, CAP);
+
+  return (
+    <>
+      <PageHeader
+        title="Order Details & Reporting"
+        subtitle={<>Drive folder <span className="sku">{props.driveRoot}</span>{props.lastSync ? <> &middot; last synced {props.lastSync}</> : null}</>}
+        actions={<><SyncDriveButton label="Sync from Drive now" /><ExportButtons build={exportTable} withCsv disabled={!filtered.length && tab === "orders"} /></>}
+      />
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <DateRangePicker range={props.rangeKey} from={props.from} to={props.to} />
+        <Select value={payment} onChange={(e) => setPayment(e.target.value)} className="h-8 w-36 text-[13px]">
+          <option value="">Any payment</option>
+          <option value="COD">COD</option>
+          <option value="PREPAID">Prepaid</option>
+          <option value="UNKNOWN">Not readable</option>
+        </Select>
+        <Select value={risk} onChange={(e) => setRisk(e.target.value)} className="h-8 w-36 text-[13px]">
+          <option value="">Any risk</option>
+          <option value="RED">High risk</option>
+          <option value="YELLOW">Review</option>
+          <option value="GREEN">Normal</option>
+        </Select>
+        <div className="relative min-w-56 flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search order, customer, SKU, AWB, pincode"
+            className="h-8 pl-8 text-[13px]" />
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[230px_1fr]">
+        <Card className="h-fit">
+          <CardBody className="p-2">
+            <div className="px-1.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-500">Folders</div>
+            <div className="scrollbar-thin max-h-[560px] overflow-y-auto">
+              <TreeBranch node={tree} path={[]} selected={folder} onSelect={setFolder} depth={0} />
+            </div>
+          </CardBody>
+        </Card>
+
+        <div>
+          <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <StatCard label="Orders" value={count(filtered.length)} />
+            <StatCard label="Units" value={count(totals.units)} />
+            <StatCard label="Revenue" value={rupees(totals.revenue)} />
+            <StatCard label="Tax" value={rupees(totals.tax)} />
+            <StatCard label="COD / Prepaid" value={<span>{count(totals.cod)} <span className="text-ink-300">/</span> {count(totals.prepaid)}</span>}
+              caption={totals.unknown ? `${count(totals.unknown)} not readable` : undefined} />
+          </div>
+
+          <p className="mb-3 text-[13px] text-ink-600">
+            Gross dispatch: <strong className="tabular text-ink-900">{count(filtered.length)}</strong>
+            {"  ·  "}Returns received: <strong className="tabular text-ink-900">{count(returns.length)}</strong>
+            {"  ·  "}Cancelled: <strong className="tabular text-ink-900">{count(cancelled.length)}</strong>
+          </p>
+
+          <UnderlineTabs
+            className="mb-3"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { value: "orders", label: "Order details" },
+              { value: "datewise", label: "Date-wise dispatch" },
+              { value: "packing", label: "Master SKU packing list" },
+              { value: "exceptions", label: `Exceptions / cancelled (${count(cancelled.length)})` },
+              { value: "returns", label: `Returns (${count(returns.length)})` },
+              { value: "shop", label: `Shop sales (${count(shopSales.length)})` },
+            ]}
+          />
+
+          {tab === "orders" && (
+            <>
+              <p className="mb-2 text-xs text-ink-500">
+                {folder.length ? folder.join(" / ") : "All folders"} &middot; {count(filtered.length)} rows
+                {filtered.length > CAP ? ` (showing the first ${count(CAP)} — exports include every row)` : ""}
+              </p>
+              <TableWrap>
+                <Table>
+                  <thead><tr>
+                    <Th>Dispatch date</Th><Th>Order date</Th><Th>Platform</Th><Th>Firm</Th><Th>Order no.</Th>
+                    <Th>Customer</Th><Th>City / State</Th><Th>Pincode</Th><Th>SKU</Th><Th>Size / Colour</Th>
+                    <Th className="text-right">Qty</Th><Th className="text-right">Taxable</Th><Th>Payment</Th><Th>Risk</Th>
+                  </tr></thead>
+                  <tbody>
+                    {shown.map((r) => (
+                      <Tr key={`${r.id}:${r.awb}`}>
+                        <Td className="whitespace-nowrap">{prettyDay(r.dispatch_date)}</Td>
+                        <Td className="whitespace-nowrap text-ink-600">{r.order_date ? prettyDay(r.order_date) : "—"}</Td>
+                        <Td>{r.platform}</Td>
+                        <Td>{r.firm || "—"}</Td>
+                        <Td><span className="sku">{r.order_number}</span></Td>
+                        <Td>{r.customer || "—"}</Td>
+                        <Td className="text-ink-600">{[r.city, r.state].filter(Boolean).join(", ") || "—"}</Td>
+                        <Td className="tabular">{r.pincode || "—"}</Td>
+                        <Td><span className="sku">{r.sku || "—"}</span></Td>
+                        <Td className="text-ink-600">{[r.size, r.color].filter(Boolean).join(" / ") || "—"}</Td>
+                        <Td className="tabular text-right">{r.qty}</Td>
+                        <Td className="tabular text-right">{inr(r.taxable)}</Td>
+                        <Td>{r.payment === "COD" ? <Badge tone="warn">COD</Badge> : r.payment === "PREPAID" ? <Badge tone="ok">Prepaid</Badge> : <Badge>{r.payment || "?"}</Badge>}</Td>
+                        <Td><RiskBadge level={r.risk} /></Td>
+                      </Tr>
+                    ))}
+                    {!shown.length ? <Empty colSpan={14}>No orders match these filters.</Empty> : null}
+                  </tbody>
+                </Table>
+              </TableWrap>
+            </>
+          )}
+
+          {tab === "datewise" && (
+            <TableWrap>
+              <Table>
+                <thead><tr><Th>Dispatch date</Th><Th className="text-right">Orders</Th><Th className="text-right">Units</Th><Th className="text-right">Revenue</Th></tr></thead>
+                <tbody>
+                  {dateWise.map(([day, v]) => (
+                    <Tr key={day}>
+                      <Td className="whitespace-nowrap">{day === "No folder date" ? day : prettyDay(day)}</Td>
+                      <Td className="tabular text-right">{count(v.orders)}</Td>
+                      <Td className="tabular text-right">{count(v.units)}</Td>
+                      <Td className="tabular text-right">{rupees(v.revenue)}</Td>
+                    </Tr>
+                  ))}
+                  {!dateWise.length ? <Empty colSpan={4} /> : null}
+                </tbody>
+              </Table>
+            </TableWrap>
+          )}
+
+          {tab === "packing" && (
+            <TableWrap>
+              <Table>
+                <thead><tr><Th>Master SKU</Th><Th className="text-right">Units</Th><Th className="text-right">Orders</Th><Th>Listed SKUs</Th></tr></thead>
+                <tbody>
+                  {packing.map(([master, v]) => (
+                    <Tr key={master}>
+                      <Td><span className="sku font-medium">{master}</span></Td>
+                      <Td className="tabular text-right font-medium">{count(v.qty)}</Td>
+                      <Td className="tabular text-right text-ink-600">{count(v.orders)}</Td>
+                      <Td className="sku text-[11px] text-ink-500">{[...v.raws].join("  ·  ")}</Td>
+                    </Tr>
+                  ))}
+                  {!packing.length ? <Empty colSpan={4} /> : null}
+                </tbody>
+              </Table>
+            </TableWrap>
+          )}
+
+          {tab === "exceptions" && (
+            <TableWrap>
+              <Table>
+                <thead><tr><Th>Dispatch date</Th><Th>Order no.</Th><Th>Platform</Th><Th>Firm</Th><Th>Customer</Th><Th>SKU</Th><Th className="text-right">Qty</Th><Th className="text-right">Amount</Th></tr></thead>
+                <tbody>
+                  {cancelled.slice(0, CAP).map((r) => (
+                    <Tr key={r.id}>
+                      <Td className="whitespace-nowrap">{r.dispatch_date ? prettyDay(r.dispatch_date) : "—"}</Td>
+                      <Td><span className="sku">{r.order_number}</span></Td>
+                      <Td>{r.platform}</Td><Td>{r.firm || "—"}</Td><Td>{r.customer || "—"}</Td>
+                      <Td><span className="sku">{r.sku || "—"}</span></Td>
+                      <Td className="tabular text-right">{r.qty}</Td>
+                      <Td className="tabular text-right">{inr(r.amount)}</Td>
+                    </Tr>
+                  ))}
+                  {!cancelled.length ? <Empty colSpan={8}>No cancellations in this range.</Empty> : null}
+                </tbody>
+              </Table>
+            </TableWrap>
+          )}
+
+          {tab === "returns" && (
+            <TableWrap>
+              <Table>
+                <thead><tr><Th>Received</Th><Th>Order no.</Th><Th>AWB</Th><Th>Type</Th><Th>Condition</Th><Th>Platform</Th><Th>Firm</Th><Th>SKU</Th><Th className="text-right">Amount</Th></tr></thead>
+                <tbody>
+                  {returns.slice(0, CAP).map((r) => (
+                    <Tr key={r.id}>
+                      <Td className="whitespace-nowrap">{prettyDay(r.received)}</Td>
+                      <Td><span className="sku">{r.order_number || "—"}</span></Td>
+                      <Td className="sku text-[11px]">{r.awb || "—"}</Td>
+                      <Td><Badge tone={r.type === "RTO" ? "warn" : "neutral"}>{r.type === "RTO" ? "RTO" : "Customer"}</Badge></Td>
+                      <Td className="text-ink-600">{r.condition || "—"}</Td>
+                      <Td>{r.platform || "—"}</Td><Td>{r.firm || "—"}</Td>
+                      <Td><span className="sku">{r.sku || "—"}</span></Td>
+                      <Td className="tabular text-right">{inr(r.amount)}</Td>
+                    </Tr>
+                  ))}
+                  {!returns.length ? <Empty colSpan={9}>No returns received in this range.</Empty> : null}
+                </tbody>
+              </Table>
+            </TableWrap>
+          )}
+
+          {tab === "shop" && (
+            <TableWrap>
+              <Table>
+                <thead><tr><Th>Date</Th><Th>SKU</Th><Th>Category</Th><Th className="text-right">Qty</Th><Th className="text-right">Amount</Th><Th>Customer</Th><Th>Note</Th></tr></thead>
+                <tbody>
+                  {shopSales.map((s) => (
+                    <Tr key={s.id}>
+                      <Td className="whitespace-nowrap">{prettyDay(s.sale_date)}</Td>
+                      <Td><span className="sku">{s.sku}</span></Td>
+                      <Td>{s.category}</Td>
+                      <Td className="tabular text-right">{s.qty}</Td>
+                      <Td className="tabular text-right">{inr(Number(s.amount))}</Td>
+                      <Td>{s.customer_name || "—"}</Td>
+                      <Td className="text-ink-600">{s.note || "—"}</Td>
+                    </Tr>
+                  ))}
+                  {!shopSales.length ? <Empty colSpan={7}>No shop sales in this range.</Empty> : null}
+                </tbody>
+              </Table>
+            </TableWrap>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

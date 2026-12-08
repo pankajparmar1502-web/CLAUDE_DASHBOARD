@@ -1,21 +1,118 @@
-import { PageHeader } from "@/components/page-header";
-import { Card, CardBody } from "@/components/ui/card";
 import { requireStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { readOrdersInRange, readActiveState, readParcelLabels, readAll } from "@/lib/orders";
+import { parcelAwbMap, expandParcels } from "@/lib/parcels";
+import { masterResolver, type Mapping } from "@/lib/sku";
+import { resolveRange, type RangeKey, dispatchDateFromPath, istDate, prettyDateTime } from "@/lib/ist";
+import type { AppSettingsRow } from "@/lib/rows";
+import { ReportsView, type ReportRow, type ReturnRow, type ShopSaleRow } from "./reports-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+type Search = { range?: string; from?: string; to?: string; tab?: string; q?: string; risk?: string };
+
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<Search> }) {
   await requireStaff();
+  const sp = await searchParams;
+  const rangeKey = (sp.range as RangeKey) || "today";
+  const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
+
+  const supabase = await createClient();
+  const [orders, active, labels, settings, mappings, masters, shopSalesRaw] = await Promise.all([
+    readOrdersInRange(from, to),
+    readActiveState(),
+    readParcelLabels(),
+    supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
+    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+    readAll<{ code: string }>((a, b) => supabase.from("master_skus").select("code").range(a, b)),
+    readAll<ShopSaleRow>((a, b) =>
+      supabase.from("shop_sales").select("id,sale_date,sku,category,qty,amount,customer_name,note")
+        .gte("sale_date", from).lte("sale_date", to).range(a, b)),
+  ]);
+
+  const config = settings.data as AppSettingsRow | null;
+  const toMaster = masterResolver(mappings, masters.map((m) => m.code));
+  const awbs = parcelAwbMap(labels.map((l) => ({ order_number: l.order_number, awb: l.awb })));
+
+  const excluded = active.excluded;
+  const returnedIds = active.returnedOrderIds;
+
+  // One parcel per tracking number: an order sent as two parcels is two dispatches.
+  const live = orders.filter((o) => !excluded.has(o.id) && !returnedIds.has(o.id));
+  const parcels = expandParcels(live, awbs, active.returns);
+
+  const row = (o: (typeof orders)[number], awb: string | null): ReportRow => ({
+    id: o.id,
+    dispatch_date: dispatchDateFromPath(o.drive_path) ?? "",
+    order_date: istDate(o.order_date) ?? "",
+    platform: o.marketplace ?? "",
+    firm: o.firm ?? "",
+    order_number: o.order_number,
+    customer: o.customer_name ?? "",
+    address: o.address_raw ?? "",
+    city: o.city ?? "",
+    state: o.state ?? "",
+    pincode: o.pincode ?? "",
+    sku: o.sku ?? "",
+    master: toMaster(o.sku) ?? "",
+    size: o.size ?? "",
+    color: o.color ?? "",
+    hsn: o.hsn ?? "",
+    qty: Number(o.quantity ?? 0),
+    taxable: Number(o.taxable_value ?? 0),
+    tax: Number(o.tax_amount ?? 0),
+    amount: Number(o.amount ?? 0),
+    payment: o.payment ?? "",
+    awb: awb ?? o.awb ?? "",
+    courier: o.courier ?? "",
+    risk: o.risk_level ?? "GREEN",
+    gstin: o.seller_gstin ?? "",
+    source: o.drive_path ?? "",
+    page: o.page_number ?? 0,
+  });
+
+  const rows = parcels.map((p) => row(p, p.parcel_awb));
+
+  // Cancellations keep their order row; they are filtered out of totals, never deleted.
+  const cancelled = orders.filter((o) => excluded.has(o.id)).map((o) => row(o, o.awb));
+
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  const returns: ReturnRow[] = active.returns
+    .filter((r) => {
+      const day = r.returned_at?.slice(0, 10);
+      return !!day && day >= from && day <= to;
+    })
+    .map((r) => {
+      const o = byId.get(r.order_id);
+      return {
+        id: `${r.order_id}:${r.awb ?? ""}`,
+        received: r.returned_at?.slice(0, 10) ?? "",
+        order_number: o?.order_number ?? "",
+        awb: r.awb ?? "",
+        type: r.return_type,
+        condition: r.condition ?? "",
+        platform: o?.marketplace ?? "",
+        firm: o?.firm ?? "",
+        sku: o?.sku ?? "",
+        customer: o?.customer_name ?? "",
+        amount: Number(o?.amount ?? 0),
+      };
+    });
+
   return (
-    <>
-      <PageHeader title="Order Details \& Reporting" subtitle="Dispatch records read from the Drive folder tree" />
-      <Card>
-        <CardBody>
-          <p className="py-14 text-center text-sm text-ink-500">
-            This screen is next in the build queue. Your data is already loaded and waiting for it.
-          </p>
-        </CardBody>
-      </Card>
-    </>
+    <ReportsView
+      rangeKey={rangeKey}
+      from={from}
+      to={to}
+      initialTab={sp.tab ?? "orders"}
+      initialQuery={sp.q ?? ""}
+      initialRisk={sp.risk ?? ""}
+      rows={rows}
+      cancelled={cancelled}
+      returns={returns}
+      shopSales={shopSalesRaw}
+      driveRoot={config?.drive_root_folder ?? "ORDER DATA"}
+      lastSync={config?.drive_last_sync_at ? prettyDateTime(config.drive_last_sync_at) : null}
+    />
   );
 }
