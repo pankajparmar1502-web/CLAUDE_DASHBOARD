@@ -1,21 +1,27 @@
-import { PageHeader } from "@/components/page-header";
-import { Card, CardBody } from "@/components/ui/card";
 import { requireStaff } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/orders";
+import { resolveRange, type RangeKey } from "@/lib/ist";
+import { AttendanceView, type AttendanceRow, type MemberRow } from "./attendance-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+type Search = { range?: string; from?: string; to?: string };
+
+export default async function AttendancePage({ searchParams }: { searchParams: Promise<Search> }) {
   await requireStaff();
-  return (
-    <>
-      <PageHeader title="Attendance \& Salary" subtitle="Staff attendance and salary" />
-      <Card>
-        <CardBody>
-          <p className="py-14 text-center text-sm text-ink-500">
-            This screen is next in the build queue. Your data is already loaded and waiting for it.
-          </p>
-        </CardBody>
-      </Card>
-    </>
-  );
+  const sp = await searchParams;
+  const rangeKey = (sp.range as RangeKey) || "month";
+  const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
+
+  const supabase = await createClient();
+  const [records, team] = await Promise.all([
+    readAll<AttendanceRow>((a, b) =>
+      supabase.from("staff_attendance").select("id,staff_name,work_date,status,in_at,out_at,note,manual")
+        .gte("work_date", from).lte("work_date", to).order("work_date", { ascending: false }).range(a, b)),
+    readAll<MemberRow>((a, b) =>
+      supabase.from("team_members").select("name,phone,salary_type,salary_rate").order("name").range(a, b)),
+  ]);
+
+  return <AttendanceView rangeKey={rangeKey} from={from} to={to} records={records} team={team} />;
 }

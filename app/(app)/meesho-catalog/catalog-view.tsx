@@ -1,0 +1,134 @@
+"use client";
+import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { ExportButtons } from "@/components/export-buttons";
+import { Card, CardBody, StatCard } from "@/components/ui/card";
+import { TabStrip } from "@/components/ui/tabs";
+import { Input, Select } from "@/components/ui/input";
+import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { count, rupees } from "@/lib/utils";
+
+export type CatalogItem = {
+  id: string; account: string; sku: string; catalogId: string | null; product: string | null;
+  price: number | null; status: string; category: string; master: string | null; mismatch: boolean;
+};
+
+const LIVE = ["Live", "Active"];
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
+
+export function CatalogView({ platform, rows, pending, accounts }: {
+  platform: string; rows: CatalogItem[]; pending: CatalogItem[]; accounts: string[];
+}) {
+  const [tab, setTab] = useState<"listed" | "pending" | "mismatch">("listed");
+  const [account, setAccount] = useState("");
+  const [status, setStatus] = useState("");
+  const [category, setCategory] = useState("");
+  const [query, setQuery] = useState("");
+
+  const mismatch = rows.filter((r) => r.mismatch);
+
+  const source = tab === "pending" ? pending : tab === "mismatch" ? mismatch : rows;
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return source.filter((r) =>
+      (!account || r.account === account) &&
+      (!status || r.status === status) &&
+      (!category || r.category === category) &&
+      (!q || r.sku.toLowerCase().includes(q) || (r.catalogId ?? "").toLowerCase().includes(q) || (r.product ?? "").toLowerCase().includes(q)));
+  }, [source, account, status, category, query]);
+
+  const statuses = useMemo(() => [...new Set(rows.map((r) => r.status))].sort(), [rows]);
+  const live = rows.filter((r) => LIVE.includes(r.status)).length;
+  const blocked = rows.filter((r) => r.status === "Blocked").length;
+  const outOfStock = rows.filter((r) => r.status === "Out of Stock").length;
+  const catalogs = new Set(rows.map((r) => r.catalogId).filter(Boolean)).size;
+
+  const exportTable = () => ({
+    title: `${platform} catalog`, name: `${platform.toLowerCase()}-catalog`,
+    columns: ["Seller account", "SKU", "Master SKU", "Category", "Status", "Catalog ID", "Product", "Price"],
+    rows: filtered.map((r) => [r.account, r.sku, r.master ?? "", r.category, r.status, r.catalogId ?? "", r.product ?? "", r.price ?? ""]),
+  });
+
+  return (
+    <>
+      <PageHeader
+        title={`${platform} Catalog`}
+        subtitle="Listing status by seller account, and which Master SKUs are still not listed"
+        actions={<ExportButtons build={exportTable} />}
+      />
+
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard label="Catalogs / SKUs" value={<span>{count(catalogs)} <span className="text-ink-300">/</span> {count(rows.length)}</span>} />
+        <StatCard label="Live" value={count(live)} tone="ok" />
+        <StatCard label="Blocked" value={count(blocked)} tone={blocked ? "warn" : "default"} />
+        <StatCard label="Out of stock" value={count(outOfStock)} tone={outOfStock ? "warn" : "default"} />
+        <StatCard label="Not listed" value={count(pending.length)} tone={pending.length ? "warn" : "default"} caption="Across all accounts" />
+      </div>
+
+      <Card className="mb-4">
+        <CardBody className="space-y-3">
+          <TabStrip value={tab} onChange={setTab} tabs={[
+            { value: "listed", label: "Listed", count: rows.length },
+            { value: "pending", label: "Pending — not listed", count: pending.length },
+            { value: "mismatch", label: "SKU mismatch", count: mismatch.length },
+          ]} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={account} onChange={(e) => setAccount(e.target.value)} className="h-8 w-48 text-[13px]">
+              <option value="">All seller accounts</option>
+              {accounts.map((a) => <option key={a} value={a}>{a}</option>)}
+            </Select>
+            <Select value={category} onChange={(e) => setCategory(e.target.value)} className="h-8 w-40 text-[13px]">
+              <option value="">All categories</option>
+              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+            {tab === "listed" && (
+              <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-8 w-44 text-[13px]">
+                <option value="">Any status</option>
+                {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Select>
+            )}
+            <div className="relative min-w-52 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="SKU, catalog ID or product" className="h-8 pl-8 text-[13px]" />
+            </div>
+          </div>
+          {tab === "mismatch" ? (
+            <p className="text-xs text-ink-500">
+              Case and spacing differences are not a mismatch. These SKUs have no Master SKU or allowed suffix that matches, so check the spelling or merge them on the SKUs page.
+            </p>
+          ) : null}
+        </CardBody>
+      </Card>
+
+      <TableWrap>
+        <Table>
+          <thead><tr><Th>Seller account</Th><Th>SKU</Th><Th>Master SKU</Th><Th>Category</Th><Th>Status</Th><Th>Catalog ID</Th><Th className="text-right">Price</Th></tr></thead>
+          <tbody>
+            {filtered.slice(0, 600).map((r) => (
+              <Tr key={r.id}>
+                <Td>{r.account}</Td>
+                <Td><span className="sku">{r.sku}</span></Td>
+                <Td>{r.master ? <span className="sku text-ink-600">{r.master}</span> : <Badge tone="danger">No match</Badge>}</Td>
+                <Td className="text-ink-600">{r.category || "—"}</Td>
+                <Td>
+                  {LIVE.includes(r.status) ? <Badge tone="ok">{r.status}</Badge>
+                    : r.status === "Pending" ? <Badge tone="warn">Pending</Badge>
+                    : r.status === "Blocked" ? <Badge tone="danger">Blocked</Badge>
+                    : <Badge>{r.status}</Badge>}
+                </Td>
+                <Td className="sku text-[12px] text-ink-600">{r.catalogId || "—"}</Td>
+                <Td className="tabular text-right">{r.price == null ? "—" : rupees(r.price)}</Td>
+              </Tr>
+            ))}
+            {!filtered.length ? <Empty colSpan={7} /> : null}
+          </tbody>
+        </Table>
+      </TableWrap>
+      {filtered.length > 600 ? (
+        <p className="mt-2 text-center text-xs text-ink-500">Showing the first 600 of {count(filtered.length)} &mdash; exports include every row.</p>
+      ) : null}
+    </>
+  );
+}
