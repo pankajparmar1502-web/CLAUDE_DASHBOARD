@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, FolderTree, Store, Link2, Package, Boxes, Wallet,
-  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Images,
+  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Images, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -20,6 +20,7 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
     { title: "Orders", items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, badge: reviewCount || undefined },
       { href: "/reports", label: "Order Details & Reporting", icon: FolderTree },
+      { href: "/ask", label: "Ask AI", icon: Sparkles },
     ]},
     { title: "Catalog", items: [
       { href: "/flipkart-catalog", label: "Flipkart Catalog", icon: Store },
