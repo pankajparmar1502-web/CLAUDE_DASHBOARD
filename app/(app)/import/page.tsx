@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Importer } from "./importer";
+import { OrderFileImport } from "./order-file-import";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,11 @@ export default async function ImportPage() {
           </CardBody>
         </Card>
       </div>
+
+      <Card className="mt-4">
+        <CardHeader><CardTitle>Monthly order report</CardTitle></CardHeader>
+        <CardBody><OrderFileImport /></CardBody>
+      </Card>
     </>
   );
 }

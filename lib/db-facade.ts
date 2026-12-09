@@ -26,9 +26,9 @@ type Filter<T> = {
   order: (col: string, opts?: { ascending?: boolean }) => Filter<T>;
   range: (from: number, to: number) => Filter<T>;
   limit: (n: number) => Filter<T>;
-  single: () => Res<T extends (infer E)[] ? E : T>;
-  maybeSingle: () => Res<(T extends (infer E)[] ? E : T) | null>;
-  select: (cols?: string) => Filter<T>;
+  single: <R = T extends (infer E)[] ? E : T>() => Res<R>;
+  maybeSingle: <R = T extends (infer E)[] ? E : T>() => Res<R | null>;
+  select: <R = T>(cols?: string) => Filter<R>;
   then: Res<T>["then"];
 };
 
