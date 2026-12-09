@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = ["/login", "/punch", "/api/google", "/no-access", "/reset-password"];
+const PUBLIC = ["/login", "/punch", "/api/punch", "/api/google", "/no-access", "/reset-password"];
 
 type CookieRecord = { name: string; value: string; options?: Record<string, unknown> };
 type CookieWriter = { set: (name: string, value: string, options?: Record<string, unknown>) => void };
