@@ -208,6 +208,10 @@ export function SkusView(props: {
                         : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
                     </Td>
                     <Td className="text-right">
+                      <a
+                        href={`/listing-kit?sku=${encodeURIComponent(r.code)}`}
+                        className="mr-3 text-[12px] font-medium text-brand-700 hover:underline"
+                      >Listing Kit</a>
                       <button
                         className="text-ink-400 transition-colors hover:text-danger"
                         title={`Delete ${r.code}`}

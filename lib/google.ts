@@ -126,6 +126,32 @@ async function driveFetch(path: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
+/**
+ * A raw Drive query with the caller's own field list, following pagination.
+ * Used where the default fields are not enough — the photo gallery needs
+ * thumbnailLink, and the folder index needs parents.
+ */
+export async function driveQuery<T>(q: string, fields: string): Promise<T[]> {
+  const out: T[] = [];
+  let pageToken: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      q,
+      fields: `nextPageToken, files(${fields})`,
+      pageSize: "1000",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const res = await driveFetch(`/files?${params.toString()}`);
+    if (!res.ok) throw new Error(`Drive query failed (${res.status}): ${await res.text()}`);
+    const json = (await res.json()) as { files?: T[]; nextPageToken?: string };
+    out.push(...(json.files ?? []));
+    pageToken = json.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+
 /** Every file or folder directly inside a folder, following pagination. */
 export async function listChildren(folderId: string, extraQuery = ""): Promise<DriveFile[]> {
   const out: DriveFile[] = [];

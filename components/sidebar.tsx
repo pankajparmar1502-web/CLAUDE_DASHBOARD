@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, FolderTree, Store, Link2, Package, Boxes, Wallet,
-  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup,
+  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Images,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -25,6 +25,7 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
       { href: "/flipkart-catalog", label: "Flipkart Catalog", icon: Store },
       { href: "/meesho-catalog", label: "Meesho Catalog", icon: Store },
       { href: "/skus", label: "SKUs", icon: Link2 },
+      { href: "/listing-kit", label: "Listing Kit", icon: Images },
       { href: "/packaging", label: "Packaging", icon: Package },
       { href: "/inventory", label: "Inventory", icon: Boxes },
     ]},
