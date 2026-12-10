@@ -20,6 +20,8 @@ export type ReportRow = {
   pincode: string; sku: string; master: string; size: string; color: string; hsn: string;
   qty: number; taxable: number; tax: number; amount: number; payment: string;
   awb: string; courier: string; risk: string; gstin: string; source: string; page: number;
+  /** Distinct tracking numbers on this order number; more than one is flagged. */
+  parcels: number;
 };
 export type ReturnRow = {
   id: string; received: string; order_number: string; awb: string; type: string;
@@ -108,7 +110,8 @@ export function ReportsView(props: {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (payment && r.payment !== payment) return false;
-      if (risk && r.risk !== risk) return false;
+      if (risk === "DUPLICATE") { if (r.parcels <= 1) return false; }
+      else if (risk && r.risk !== risk) return false;
       if (folder.length) {
         const path = [r.dispatch_date.slice(0, 4), monthName(r.dispatch_date), r.platform || "Other", r.firm || "Unassigned"];
         if (!folder.every((v, i) => path[i] === v)) return false;
@@ -190,8 +193,8 @@ export function ReportsView(props: {
     return {
       title: "Order details", name: "order-details",
       summary: [...filterSummary(), ["Orders", filtered.length], ["Units", totals.units], ["Revenue", Number(totals.revenue.toFixed(2))], ["Tax", Number(totals.tax.toFixed(2))]],
-      columns: ["Dispatch date", "Order date", "Platform", "Firm", "Order no.", "Customer", "Address", "City", "State", "Pincode", "SKU", "Master SKU", "Size", "Colour", "HSN", "Qty", "Taxable", "Tax", "Total", "Payment", "Courier", "AWB", "Seller GSTIN", "Source file", "Page"],
-      rows: filtered.map((r) => [r.dispatch_date, r.order_date, r.platform, r.firm, r.order_number, r.customer, r.address, r.city, r.state, r.pincode, r.sku, r.master, r.size, r.color, r.hsn, r.qty, r.taxable, r.tax, r.amount, r.payment, r.courier, r.awb, r.gstin, r.source, r.page]),
+      columns: ["Dispatch date", "Order date", "Platform", "Firm", "Order no.", "Customer", "Address", "City", "State", "Pincode", "SKU", "Master SKU", "Size", "Colour", "HSN", "Qty", "Taxable", "Tax", "Total", "Payment", "Courier", "AWB", "Parcels on this order", "Risk", "Seller GSTIN", "Source file", "Page"],
+      rows: filtered.map((r) => [r.dispatch_date, r.order_date, r.platform, r.firm, r.order_number, r.customer, r.address, r.city, r.state, r.pincode, r.sku, r.master, r.size, r.color, r.hsn, r.qty, r.taxable, r.tax, r.amount, r.payment, r.courier, r.awb, r.parcels, r.risk, r.gstin, r.source, r.page]),
     };
   };
 
@@ -216,6 +219,7 @@ export function ReportsView(props: {
         </Select>
         <Select value={risk} onChange={(e) => setRisk(e.target.value)} className="h-8 w-36 text-[13px]">
           <option value="">Any risk</option>
+          <option value="DUPLICATE">Duplicate dispatch</option>
           <option value="RED">High risk</option>
           <option value="YELLOW">Review</option>
           <option value="GREEN">Normal</option>
@@ -296,7 +300,14 @@ export function ReportsView(props: {
                         <Td className="tabular text-right">{r.qty}</Td>
                         <Td className="tabular text-right">{inr(r.taxable)}</Td>
                         <Td>{r.payment === "COD" ? <Badge tone="warn">COD</Badge> : r.payment === "PREPAID" ? <Badge tone="ok">Prepaid</Badge> : <Badge>{r.payment || "?"}</Badge>}</Td>
-                        <Td><RiskBadge level={r.risk} /></Td>
+                        <Td className="whitespace-nowrap">
+                          <RiskBadge level={r.risk} />
+                          {r.parcels > 1 ? (
+                            <Badge tone="warn" className="ml-1.5" title={`This order number went out on ${r.parcels} different tracking numbers`}>
+                              {r.parcels}× dispatch
+                            </Badge>
+                          ) : null}
+                        </Td>
                       </Tr>
                     ))}
                     {!shown.length ? <Empty colSpan={14}>No orders match these filters.</Empty> : null}

@@ -6,7 +6,7 @@ export type RiskRules = {
   sameNamePin: number; sameNameElsewhere: number;
   codPoints: number; codMultiple: number;
   highQty: number; highQtyThreshold: number;
-  duplicateOrder: number; sameAwb: number; sameSkuAddress: number;
+  duplicateOrder: number; sameAwb: number; multipleAwb: number; sameSkuAddress: number;
   incomplete: number; addressSimilarity: number; windowDays: number;
 };
 
@@ -16,7 +16,7 @@ export const DEFAULT_RULES: RiskRules = {
   sameNamePin: 20, sameNameElsewhere: 10,
   codPoints: 10, codMultiple: 15,
   highQty: 15, highQtyThreshold: 3,
-  duplicateOrder: 40, sameAwb: 40, sameSkuAddress: 15,
+  duplicateOrder: 40, sameAwb: 40, multipleAwb: 45, sameSkuAddress: 15,
   incomplete: 10, addressSimilarity: 0.75, windowDays: 30,
 };
 
@@ -33,6 +33,7 @@ export const RULE_LABELS: Record<keyof RiskRules, string> = {
   highQtyThreshold: "Quantity counted as high",
   duplicateOrder: "Points: same order number seen in several PDFs",
   sameAwb: "Points: tracking number shared with another order",
+  multipleAwb: "Points: one order number sent on several tracking numbers",
   sameSkuAddress: "Points: same product ordered again to the same address",
   incomplete: "Points: name or pincode missing from label",
   addressSimilarity: "Address match strictness (0.5-1.0)",
@@ -91,12 +92,19 @@ export type ScoreOrder = {
   id: string; order_number: string; awb: string | null; payment: string;
   name_norm: string | null; address_norm: string | null; pincode: string | null;
   sku: string | null; quantity: number; seen_count: number; customer_name: string | null;
+  /** Distinct tracking numbers recorded against this order number. */
+  parcels?: number;
 };
 
 export type ScoreResult = {
   id: string; order_number: string; risk_score: number;
   risk_level: "GREEN" | "YELLOW" | "RED"; risk_reasons: string[]; cluster_key: string | null;
 };
+
+/** The reason text that marks one order number sent on several tracking numbers. */
+export const DUPLICATE_DISPATCH = "different tracking numbers";
+export const isDuplicateDispatch = (reasons: readonly string[] | null | undefined) =>
+  (reasons ?? []).some((x) => x.includes(DUPLICATE_DISPATCH));
 
 export function scoreOrders(orders: ScoreOrder[], rules: RiskRules): { results: ScoreResult[]; clusters: Map<string, string[]> } {
   const n = orders.length;
@@ -148,6 +156,10 @@ export function scoreOrders(orders: ScoreOrder[], rules: RiskRules): { results: 
     if (o.quantity >= rules.highQtyThreshold) { s += rules.highQty; r.push(`Quantity ${o.quantity} (+${rules.highQty})`); }
     if (o.seen_count > 1) { s += rules.duplicateOrder; r.push(`Order number appeared in ${o.seen_count} different PDFs (+${rules.duplicateOrder})`); }
     if (o.awb && (byAwb.get(o.awb)?.length ?? 0) > 1) { s += rules.sameAwb; r.push(`Tracking number shared with another order (+${rules.sameAwb})`); }
+    // The same order number on two different tracking numbers: either the order
+    // was split across parcels, or it went out twice. Both are worth a look
+    // before packing, so it is flagged rather than judged.
+    if ((o.parcels ?? 1) > 1) { s += rules.multipleAwb; r.push(`Order number sent on ${o.parcels} different tracking numbers (+${rules.multipleAwb})`); }
     if (!o.customer_name || !o.pincode) { s += rules.incomplete; r.push(`Name or pincode missing on label (+${rules.incomplete})`); }
     const level = s >= rules.red ? "RED" : s >= rules.yellow ? "YELLOW" : "GREEN";
     return { id: o.id, order_number: o.order_number, risk_score: s, risk_level: level as ScoreResult["risk_level"], risk_reasons: r, cluster_key: null };

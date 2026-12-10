@@ -244,7 +244,27 @@ export async function rescore(): Promise<{ red: number; yellow: number; green: n
     if (!data || data.length < 1000) break;
   }
 
-  const { results, clusters } = scoreOrders(rows, rules);
+  // How many distinct tracking numbers each order number carries. One order on
+  // two tracking numbers is either a split parcel or a second dispatch, and the
+  // scorer flags it either way.
+  const parcelCount = new Map<string, Set<string>>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await d.from("order_parcel_labels")
+      .select<{ order_number: string; awb: string }[]>("order_number, awb")
+      .order("order_number").range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      const set = parcelCount.get(row.order_number) ?? new Set<string>();
+      set.add(row.awb);
+      parcelCount.set(row.order_number, set);
+    }
+    if (!data || data.length < 1000) break;
+  }
+
+  const { results, clusters } = scoreOrders(
+    rows.map((o) => ({ ...o, parcels: parcelCount.get(o.order_number)?.size ?? 1 })),
+    rules,
+  );
   const byId = new Map(results.map((r) => [r.id, r]));
 
   const keyToId = new Map<string, string>();

@@ -1,7 +1,7 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readOrdersInRange, readActiveState, readParcelLabels, readAll } from "@/lib/orders";
-import { parcelAwbMap, expandParcels } from "@/lib/parcels";
+import { parcelAwbMap, expandParcels, normAwb } from "@/lib/parcels";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { resolveRange, type RangeKey, dispatchDateFromPath, istDate, prettyDateTime } from "@/lib/ist";
 import type { AppSettingsRow } from "@/lib/rows";
@@ -66,6 +66,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     awb: awb ?? o.awb ?? "",
     courier: o.courier ?? "",
     risk: o.risk_level ?? "GREEN",
+    parcels: awbs.get(normAwb(o.order_number))?.size ?? 1,
     gstin: o.seller_gstin ?? "",
     source: o.drive_path ?? "",
     page: o.page_number ?? 0,
