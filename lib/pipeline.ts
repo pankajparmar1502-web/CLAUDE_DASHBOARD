@@ -17,7 +17,7 @@ import { ocrPdf, OcrError } from "./ocr";
 import { addressKey, mergeRules, normAddress, normName, scoreOrders, type ScoreOrder } from "./risk";
 import { dispatchDateFromPath } from "./ist";
 
-export const PROVENANCE_REVISION = 1;
+export const PROVENANCE_REVISION = 2;
 
 export type FileMeta = {
   source: "drive" | "upload";

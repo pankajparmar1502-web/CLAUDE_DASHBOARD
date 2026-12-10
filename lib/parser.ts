@@ -257,7 +257,14 @@ export function parseMeeshoPage(text: string, pageNumber: number): ParsedOrder |
   const after = (label: RegExp) => { const i = lines.findIndex((l) => label.test(l)); return i >= 0 ? lines[i + 1] : undefined; };
   const payLine = lines.find((l) => /^(COD|Prepaid)\b/i.test(l)) ?? "";
   const courier = lines.find((l) => /^(Shadowfax|Valmo|Delhivery|Xpressbees|Ecom Express|Ekart|DTDC|Blue ?Dart|India Post)/i.test(l))?.split(/\s/)[0] ?? null;
-  const awb = text.match(/^([A-Z]{2}\d{8,}[A-Z]*|VL\d{10,}|\d{12,14})$/m)?.[1] ?? null;
+  // Couriers print tracking numbers of very different lengths - Delhivery's are
+  // 16 digits, Valmo's start VL, others run 11 to 22. The Meesho order number is
+  // a long run of digits too and sits on its own line, so it is excluded by
+  // value rather than by length; otherwise it would be read as the tracking
+  // number and every parcel of that order would collapse into one.
+  const orderDigits = rm[5]!.split("_")[0];
+  const awb = lines.find((l) =>
+    /^([A-Z]{2}\d{8,}[A-Z]*|VL\d{10,}|\d{11,22})$/.test(l) && l !== orderDigits) ?? null;
 
   const desc = lines.findIndex((l) => /^Description\s+HSN/i.test(l));
   let product: string | null = null, hsn: string | null = null;
