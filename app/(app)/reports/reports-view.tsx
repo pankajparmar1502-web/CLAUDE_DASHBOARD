@@ -5,7 +5,11 @@ import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { SyncDriveButton } from "@/components/sync-drive-button";
 import { ExportButtons } from "@/components/export-buttons";
-import { Card, CardBody, StatCard } from "@/components/ui/card";
+import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
+import {
+  DailyTrend, FirmBars, Legend, MetricToggle, emptyTotals,
+  type DayColumn, type FirmRow, type Metric, type Totals,
+} from "./dispatch-charts";
 import { UnderlineTabs } from "@/components/ui/tabs";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
@@ -117,6 +121,9 @@ export function ReportsView(props: {
   const [risk, setRisk] = useState(props.initialRisk);
   const [folder, setFolder] = useState<string[]>([]);
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [trendMetric, setTrendMetric] = useState<Metric>("orders");
+  const [summaryMetric, setSummaryMetric] = useState<Metric>("orders");
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
 
   const tree = useMemo(() => buildTree(rows), [rows]);
   const toggleBranch = (key: string) =>
@@ -160,6 +167,63 @@ export function ReportsView(props: {
     }
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [filtered]);
+
+  /** The marketplaces actually present, so the legend never invents one. */
+  const platforms = useMemo(
+    () => [...new Set(filtered.map((r) => r.platform || "Other"))].sort(),
+    [filtered]);
+
+  const add = (into: Totals, r: ReportRow) => { into.orders++; into.units += r.qty; into.amount += r.amount; };
+
+  const trend = useMemo<DayColumn[]>(() => {
+    const map = new Map<string, DayColumn>();
+    for (const r of filtered) {
+      if (!r.dispatch_date) continue;
+      let col = map.get(r.dispatch_date);
+      if (!col) {
+        col = { day: r.dispatch_date, label: prettyDay(r.dispatch_date), byPlatform: {}, total: emptyTotals() };
+        map.set(r.dispatch_date, col);
+      }
+      const key = r.platform || "Other";
+      col.byPlatform[key] = col.byPlatform[key] ?? emptyTotals();
+      add(col.byPlatform[key], r);
+      add(col.total, r);
+    }
+    return [...map.values()].sort((a, b) => a.day.localeCompare(b.day));
+  }, [filtered]);
+
+  /** Firms for the chosen day, or for the whole range when no day is picked. */
+  const firmRows = useMemo<FirmRow[]>(() => {
+    const map = new Map<string, FirmRow>();
+    for (const r of filtered) {
+      if (pickedDay && r.dispatch_date !== pickedDay) continue;
+      const firm = r.firm || "Unassigned";
+      let row = map.get(firm);
+      if (!row) { row = { firm, byPlatform: {}, total: emptyTotals() }; map.set(firm, row); }
+      const key = r.platform || "Other";
+      row.byPlatform[key] = row.byPlatform[key] ?? emptyTotals();
+      add(row.byPlatform[key], r);
+      add(row.total, r);
+    }
+    return [...map.values()].sort((a, b) => b.total.orders - a.total.orders);
+  }, [filtered, pickedDay]);
+
+  const firmTotal = useMemo(
+    () => firmRows.reduce((t, f) => ({ orders: t.orders + f.total.orders, units: t.units + f.total.units, amount: t.amount + f.total.amount }), emptyTotals()),
+    [firmRows]);
+
+  /**
+   * Evergreen sells on Flipkart and over the counter, and nowhere else, so its
+   * total is those two added together. The shop figure is the B2C sales
+   * entries, which never come from a marketplace label.
+   */
+  const evergreen = useMemo(() => {
+    const online = filtered
+      .filter((r) => /evergreen/i.test(r.firm) && r.platform === "Flipkart")
+      .reduce((sum, r) => sum + r.amount, 0);
+    const shop = shopSales.reduce((sum, s) => sum + Number(s.amount || 0), 0);
+    return { online, shop, total: online + shop };
+  }, [filtered, shopSales]);
 
   const packing = useMemo(() => {
     const map = new Map<string, { qty: number; orders: number; raws: Set<string> }>();
@@ -277,7 +341,25 @@ export function ReportsView(props: {
             Gross dispatch: <strong className="tabular text-ink-900">{count(filtered.length)}</strong>
             {"  ·  "}Returns received: <strong className="tabular text-ink-900">{count(returns.length)}</strong>
             {"  ·  "}Cancelled: <strong className="tabular text-ink-900">{count(cancelled.length)}</strong>
+            {"  ·  "}B2C sales entries: <strong className="tabular text-ink-900">{count(shopSales.length)}</strong>
           </p>
+
+          <Card className="mb-3">
+            <CardBody className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <div className="text-[13px] text-ink-500">Evergreen total</div>
+                <div className="tabular mt-0.5 text-[17px] font-semibold text-ink-900">{rupees(evergreen.total)}</div>
+              </div>
+              <div>
+                <div className="text-[13px] text-ink-500">Online (Flipkart)</div>
+                <div className="tabular mt-0.5 text-[17px] font-semibold text-ink-900">{rupees(evergreen.online)}</div>
+              </div>
+              <div>
+                <div className="text-[13px] text-ink-500">Shop / walk-in</div>
+                <div className="tabular mt-0.5 text-[17px] font-semibold text-ink-900">{rupees(evergreen.shop)}</div>
+              </div>
+            </CardBody>
+          </Card>
 
           <UnderlineTabs
             className="mb-3"
@@ -340,6 +422,48 @@ export function ReportsView(props: {
           )}
 
           {tab === "datewise" && (
+            <>
+              <Card className="mb-4">
+                <CardHeader>
+                  <CardTitle>Daily dispatch trend</CardTitle>
+                  <MetricToggle value={trendMetric} onChange={setTrendMetric} />
+                </CardHeader>
+                <CardBody className="space-y-3">
+                  <Legend platforms={platforms} />
+                  <DailyTrend days={trend} platforms={platforms} metric={trendMetric}
+                    selected={pickedDay} onSelect={setPickedDay} />
+                  <p className="text-xs text-ink-500">
+                    Click a day to see that day&rsquo;s firm and marketplace split below. Click it again to go back to the whole range.
+                  </p>
+                </CardBody>
+              </Card>
+
+              <Card className="mb-4">
+                <CardHeader>
+                  <CardTitle>Daily dispatch summary</CardTitle>
+                  <MetricToggle value={summaryMetric} onChange={setSummaryMetric} />
+                </CardHeader>
+                <CardBody className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Select
+                      value={pickedDay ?? ""}
+                      onChange={(e) => setPickedDay(e.target.value || null)}
+                      className="h-9 w-56 text-[13px]"
+                    >
+                      <option value="">All selected dates</option>
+                      {trend.map((d) => <option key={d.day} value={d.day}>{d.label}</option>)}
+                    </Select>
+                    <span className="text-[13px] text-ink-600">
+                      Total orders <strong className="tabular text-ink-900">{count(firmTotal.orders)}</strong>
+                      {"  ·  "}Total units <strong className="tabular text-ink-900">{count(firmTotal.units)}</strong>
+                      {"  ·  "}Total amount <strong className="tabular text-ink-900">{rupees(firmTotal.amount)}</strong>
+                    </span>
+                  </div>
+                  <Legend platforms={platforms} />
+                  <FirmBars firms={firmRows} platforms={platforms} metric={summaryMetric} />
+                </CardBody>
+              </Card>
+
             <TableWrap>
               <Table>
                 <thead><tr><Th>Dispatch date</Th><Th className="text-right">Orders</Th><Th className="text-right">Units</Th><Th className="text-right">Revenue</Th></tr></thead>
@@ -356,6 +480,7 @@ export function ReportsView(props: {
                 </tbody>
               </Table>
             </TableWrap>
+            </>
           )}
 
           {tab === "packing" && (
