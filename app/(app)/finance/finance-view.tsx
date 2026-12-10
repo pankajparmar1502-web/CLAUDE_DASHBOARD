@@ -12,8 +12,10 @@ import { Input, Select, Label } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { count, inr, rupees } from "@/lib/utils";
+import { FIXED_COST } from "@/lib/pricing";
 import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense } from "./actions";
+import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 
 export type ExpenseRow = {
   id: string; expense_date: string; firm: string; category: string; amount: number;
@@ -55,6 +57,7 @@ export function FinanceView(props: {
   const [expenseCategory, setExpenseCategory] = useState("");
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
+  const [stackSku, setStackSku] = useState("");
 
   const refresh = () => startTransition(() => router.refresh());
   const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
@@ -81,6 +84,60 @@ export function FinanceView(props: {
 
   const plusTotal = props.skuSettlement.filter((r) => r.total > 0).reduce((a, r) => a + r.total, 0);
   const minusTotal = props.skuSettlement.filter((r) => r.total < 0).reduce((a, r) => a + r.total, 0);
+
+  /** Spend per day, so a one-off outlay stands out from the steady ones. */
+  const expenseByDay = useMemo<BarItem[]>(() => {
+    const m = new Map<string, number>();
+    for (const e of expenses) m.set(e.expense_date, (m.get(e.expense_date) ?? 0) + Number(e.amount));
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 10)
+      .map(([day, value]) => ({ name: prettyDay(day), value }));
+  }, [expenses]);
+
+  const expenseByFirm = useMemo<BarItem[]>(() => {
+    const m = new Map<string, number>();
+    for (const e of expenses) m.set(e.firm || "Unassigned", (m.get(e.firm || "Unassigned") ?? 0) + Number(e.amount));
+    return [...m.entries()].map(([name, value]) => ({ name, value }));
+  }, [expenses]);
+
+  /** The worst gaps first, both ways, so the SKUs losing money are at the top. */
+  const gapByMaster = useMemo<BarItem[]>(() => {
+    const m = new Map<string, { value: number; units: number }>();
+    for (const r of props.skuSettlement) {
+      const e = m.get(r.master) ?? { value: 0, units: 0 };
+      e.value += r.total; e.units += r.units;
+      m.set(r.master, e);
+    }
+    return [...m.entries()].map(([name, v]) => ({ name, value: v.value, note: `${count(v.units)} units` }));
+  }, [props.skuSettlement]);
+
+  /** The priced SKUs, which are the only ones whose cost stack can be drawn. */
+  const pricedSkus = useMemo(() => props.pricing.filter((p) => p.saved && p.meeshoPrice), [props.pricing]);
+
+  /**
+   * Where one selling price goes. Ads and margin are what is left after the
+   * costs, exactly as the pricing formula works it out, rather than a second
+   * calculation that could drift from it.
+   */
+  const stack = useMemo(() => {
+    const row = pricedSkus.find((p) => p.sku === stackSku) ?? pricedSkus[0];
+    if (!row || !row.meeshoPrice) return null;
+    const purchase = row.purchase ?? 0;
+    const gst = (purchase * (row.gstPercent ?? 0)) / 100;
+    const costs = [
+      { name: "Purchase", value: purchase },
+      { name: "GST", value: gst },
+      { name: "Fixed cost", value: FIXED_COST },
+      { name: "Transport", value: row.transport ?? 0 },
+      { name: "Packaging", value: row.packagingMeesho ?? 0 },
+      { name: "Return burden", value: row.returnBurden ?? 0 },
+    ];
+    const spent = costs.reduce((a, c) => a + c.value, 0);
+    return {
+      row,
+      total: row.meeshoPrice,
+      segments: [...costs, { name: "Ads + margin", value: Math.max(0, row.meeshoPrice - spent) }],
+    };
+  }, [pricedSkus, stackSku]);
 
   const settlementTotals = useMemo(() => {
     const m = new Map<string, { files: number; lines: number }>();
@@ -186,6 +243,28 @@ export function FinanceView(props: {
             </Card>
           )}
 
+          <div className="mb-4 grid gap-4 lg:grid-cols-3">
+            <Card>
+              <CardHeader><CardTitle>Where the money went</CardTitle></CardHeader>
+              <CardBody>
+                <BarList items={byCategory.map(([name, value]) => ({ name, value }))}
+                  colour={FIN.spend} empty="No expenses in this range." />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>Which firm paid</CardTitle></CardHeader>
+              <CardBody>
+                <BarList items={expenseByFirm} colour={FIN.over} limit={6} empty="No expenses in this range." />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>Biggest days</CardTitle></CardHeader>
+              <CardBody>
+                <BarList items={expenseByDay} colour={FIN.neutral} limit={8} empty="No expenses in this range." />
+              </CardBody>
+            </Card>
+          </div>
+
           <TableWrap>
             <Table>
               <thead><tr><Th>Date</Th><Th>Paid by</Th><Th>Category</Th><Th>Description</Th><Th>Paid to</Th><Th>Mode</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
@@ -223,6 +302,17 @@ export function FinanceView(props: {
             <StatCard label="Failed files" value={count(props.files.filter((f) => f.status !== "PROCESSED").length)}
               tone={props.files.some((f) => f.status !== "PROCESSED") ? "warn" : "default"} />
           </div>
+          <Card className="mb-4">
+            <CardHeader><CardTitle>Settlement lines by account</CardTitle></CardHeader>
+            <CardBody>
+              <BarList
+                items={settlementTotals.map(([name, v]) => ({ name, value: v.lines }))}
+                colour={FIN.spend} money={false} limit={12}
+                empty="No payment files synced yet."
+              />
+            </CardBody>
+          </Card>
+
           <TableWrap>
             <Table>
               <thead><tr><Th>File</Th><Th>Drive folder</Th><Th>Platform</Th><Th>Firm</Th><Th>Status</Th><Th className="text-right">Lines</Th><Th>Synced</Th></tr></thead>
@@ -273,6 +363,18 @@ export function FinanceView(props: {
             </button>
           </div>
 
+          <Card className="mb-4">
+            <CardHeader><CardTitle>Biggest gaps against the target price</CardTitle></CardHeader>
+            <CardBody className="space-y-3">
+              <DivergingBars items={gapByMaster} empty="No settlement lines matched a SKU yet." />
+              <p className="text-xs text-ink-500">
+                Left and red is settling <strong>below</strong> the target price; right and green is above.
+                A gap is not by itself a loss &mdash; it is the difference from what the pricing sheet expects,
+                and the reason has to be read off the settlement file.
+              </p>
+            </CardBody>
+          </Card>
+
           <div className="mb-3 relative max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SKU" className="h-8 pl-8 text-[13px]" />
@@ -307,6 +409,27 @@ export function FinanceView(props: {
 
       {tab === "pricing" && (
         <>
+          <Card className="mb-4">
+            <CardHeader className="flex-wrap">
+              <div>
+                <CardTitle>Where one selling price goes</CardTitle>
+                <p className="mt-0.5 text-[13px] text-ink-500">Meesho price, broken into what it has to cover</p>
+              </div>
+              <Select value={stack?.row.sku ?? ""} onChange={(e) => setStackSku(e.target.value)} className="h-9 w-72 text-[13px]">
+                {pricedSkus.map((p) => <option key={p.sku} value={p.sku}>{p.sku}</option>)}
+              </Select>
+            </CardHeader>
+            <CardBody>
+              {stack ? (
+                <StackBar segments={stack.segments} total={stack.total} />
+              ) : (
+                <p className="py-8 text-center text-sm text-ink-500">
+                  No SKU has a saved price yet. Fill in a purchase cost below and the breakdown appears here.
+                </p>
+              )}
+            </CardBody>
+          </Card>
+
           <Card className="mb-4">
             <CardHeader>
               <CardTitle>Category margins</CardTitle>
