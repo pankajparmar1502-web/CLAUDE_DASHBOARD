@@ -56,10 +56,23 @@ function buildTree(rows: ReportRow[]): Node {
   return root;
 }
 
-function TreeBranch({ node: n, path, selected, onSelect, depth }: {
+/** Every branch path in the tree, so Collapse all knows what to close. */
+function branchPaths(n: Node, path: string[] = [], into: string[] = []): string[] {
+  if (n.children.size) {
+    if (path.length) into.push(path.join("/"));
+    for (const c of n.children.values()) branchPaths(c, [...path, c.label], into);
+  }
+  return into;
+}
+
+function TreeBranch({ node: n, path, selected, onSelect, depth, closed, toggle }: {
   node: Node; path: string[]; selected: string[]; onSelect: (p: string[]) => void; depth: number;
+  closed: Set<string>; toggle: (key: string) => void;
 }) {
-  const [open, setOpen] = useState(depth < 2);
+  // Open unless it has been closed, so the platform and firm under each month
+  // are visible without hunting for them.
+  const key = path.join("/");
+  const open = !closed.has(key);
   const isSelected = selected.length === path.length && selected.every((v, i) => v === path[i]);
   const onPath = path.every((v, i) => selected[i] === v);
   const children = [...n.children.values()];
@@ -73,7 +86,7 @@ function TreeBranch({ node: n, path, selected, onSelect, depth }: {
       >
         {children.length > 0 ? (
           <button
-            onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+            onClick={(e) => { e.stopPropagation(); toggle(key); }}
             className="shrink-0 text-ink-400 hover:text-ink-700"
             aria-label={open ? "Collapse" : "Expand"}
           >
@@ -85,7 +98,7 @@ function TreeBranch({ node: n, path, selected, onSelect, depth }: {
         <span className="tabular shrink-0 text-[11px] text-ink-500">{count(n.total)}</span>
       </div>
       {open && children.map((c) => (
-        <TreeBranch key={c.label} node={c} path={[...path, c.label]} selected={selected} onSelect={onSelect} depth={depth + 1} />
+        <TreeBranch key={c.label} node={c} path={[...path, c.label]} selected={selected} onSelect={onSelect} depth={depth + 1} closed={closed} toggle={toggle} />
       ))}
     </div>
   );
@@ -103,8 +116,11 @@ export function ReportsView(props: {
   const [payment, setPayment] = useState("");
   const [risk, setRisk] = useState(props.initialRisk);
   const [folder, setFolder] = useState<string[]>([]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
 
   const tree = useMemo(() => buildTree(rows), [rows]);
+  const toggleBranch = (key: string) =>
+    setClosed((cur) => { const next = new Set(cur); if (!next.delete(key)) next.add(key); return next; });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -234,9 +250,15 @@ export function ReportsView(props: {
       <div className="grid gap-4 lg:grid-cols-[230px_1fr]">
         <Card className="h-fit">
           <CardBody className="p-2">
-            <div className="px-1.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-500">Folders</div>
+            <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-500">Folders</span>
+              <button
+                className="text-[11px] font-medium text-brand-700 hover:underline"
+                onClick={() => setClosed(closed.size ? new Set() : new Set(branchPaths(tree)))}
+              >{closed.size ? "Expand all" : "Collapse all"}</button>
+            </div>
             <div className="scrollbar-thin max-h-[560px] overflow-y-auto">
-              <TreeBranch node={tree} path={[]} selected={folder} onSelect={setFolder} depth={0} />
+              <TreeBranch node={tree} path={[]} selected={folder} onSelect={setFolder} depth={0} closed={closed} toggle={toggleBranch} />
             </div>
           </CardBody>
         </Card>
