@@ -6,13 +6,6 @@ import { normAwb } from "@/lib/parcels";
 
 export type MarkResult = { ok: boolean; message: string; added: number; missing: string[] };
 
-export const CANCEL_REASONS = ["Cancelled by customer / marketplace", "Non-serviceable zone"] as const;
-export const RETURN_TYPES = [
-  { value: "RTO", label: "RTO — never delivered" },
-  { value: "CUSTOMER_RETURN", label: "Customer return" },
-] as const;
-export const RETURN_REASONS = ["None", "Customer refused delivery", "Defective / Wrong item", "Missing", "Customer return"] as const;
-export const RETURN_CONDITIONS = ["Intact / Resellable", "Damaged", "Missing parts", "None"] as const;
 
 type Found = { id: string; order_number: string; awb: string | null };
 

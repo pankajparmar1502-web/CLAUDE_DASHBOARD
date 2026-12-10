@@ -5,10 +5,8 @@ import { Card, CardBody } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { istToday } from "@/lib/ist";
-import {
-  CANCEL_REASONS, RETURN_CONDITIONS, RETURN_REASONS, RETURN_TYPES,
-  addCancellations, addReturns, addShopSale, type MarkResult,
-} from "./actions";
+import { addCancellations, addReturns, addShopSale, type MarkResult } from "./actions";
+import { CANCEL_REASONS, RETURN_CONDITIONS, RETURN_REASONS, RETURN_TYPES } from "./mark-options";
 
 function Note({ result }: { result: MarkResult | null }) {
   if (!result) return null;
