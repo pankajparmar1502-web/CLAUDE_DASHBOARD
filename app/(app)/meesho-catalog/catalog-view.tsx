@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExportButtons } from "@/components/export-buttons";
-import { Card, CardBody, StatCard } from "@/components/ui/card";
+import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
+import { Donut, StackedRows } from "@/components/ui/charts";
 import { TabStrip } from "@/components/ui/tabs";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
@@ -51,6 +52,56 @@ export function CatalogView({ platform, rows, pending, accounts }: {
     rows: filtered.map((r) => [r.account, r.sku, r.master ?? "", r.category, r.status, r.catalogId ?? "", r.product ?? "", r.price ?? ""]),
   });
 
+  /** Live, blocked, out of stock and never listed, as one whole. */
+  const healthSlices = useMemo(() => [
+    { name: "Live", value: live, colour: "#2f6d4f" },
+    { name: "Out of stock", value: outOfStock, colour: "#d9a73e" },
+    { name: "Blocked / other", value: rows.length - live - outOfStock, colour: "#c2410c" },
+    { name: "Not listed", value: pending.length, colour: "#94a3b8" },
+  ], [live, outOfStock, rows.length, pending.length]);
+
+  /** Per seller account, how its listings are doing and how much is missing. */
+  const byAccount = useMemo(() => {
+    const m = new Map<string, Record<string, number>>();
+    const bucket = (name: string) => {
+      const e = m.get(name) ?? { Live: 0, "Out of stock": 0, "Blocked / other": 0, "Not listed": 0 };
+      m.set(name, e);
+      return e;
+    };
+    for (const r of rows) {
+      const e = bucket(r.account);
+      const key = LIVE.includes(r.status) ? "Live" : /out of stock/i.test(r.status) ? "Out of stock" : "Blocked / other";
+      e[key] = (e[key] ?? 0) + 1;
+    }
+    for (const r of pending) {
+      const e = bucket(r.account);
+      e["Not listed"] = (e["Not listed"] ?? 0) + 1;
+    }
+    return [...m.entries()].map(([name, parts]) => ({
+      name,
+      parts: Object.entries(parts).map(([key, value]) => ({ key, value })),
+    }));
+  }, [rows, pending]);
+
+  /** Where the gaps sit by category, so a whole range can be spotted at once. */
+  const byCategory = useMemo(() => {
+    const m = new Map<string, { listed: number; missing: number }>();
+    for (const r of rows) {
+      const e = m.get(r.category || "Uncategorized") ?? { listed: 0, missing: 0 };
+      e.listed++;
+      m.set(r.category || "Uncategorized", e);
+    }
+    for (const r of pending) {
+      const e = m.get(r.category || "Uncategorized") ?? { listed: 0, missing: 0 };
+      e.missing++;
+      m.set(r.category || "Uncategorized", e);
+    }
+    return [...m.entries()].map(([name, v]) => ({
+      name,
+      parts: [{ key: "Listed", value: v.listed }, { key: "Not listed", value: v.missing }],
+    }));
+  }, [rows, pending]);
+
   return (
     <>
       <PageHeader
@@ -65,6 +116,41 @@ export function CatalogView({ platform, rows, pending, accounts }: {
         <StatCard label="Blocked" value={count(blocked)} tone={blocked ? "warn" : "default"} />
         <StatCard label="Out of stock" value={count(outOfStock)} tone={outOfStock ? "warn" : "default"} />
         <StatCard label="Not listed" value={count(pending.length)} tone={pending.length ? "warn" : "default"} caption="Across all accounts" />
+      </div>
+
+      <div className="mb-4 grid gap-3 lg:grid-cols-3">
+        <Card>
+          <CardHeader><CardTitle>Listing health</CardTitle></CardHeader>
+          <CardBody>
+            <Donut
+              slices={healthSlices}
+              centreLabel={`${platform} listings + gaps`}
+              centreValue={count(rows.length + pending.length)}
+            />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>By seller account</CardTitle></CardHeader>
+          <CardBody>
+            <StackedRows
+              rows={byAccount}
+              keys={["Live", "Out of stock", "Blocked / other", "Not listed"]}
+              colours={{ Live: "#2f6d4f", "Out of stock": "#d9a73e", "Blocked / other": "#c2410c", "Not listed": "#94a3b8" }}
+              empty="No listings synced yet."
+            />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Where the gaps are</CardTitle></CardHeader>
+          <CardBody>
+            <StackedRows
+              rows={byCategory}
+              keys={["Listed", "Not listed"]}
+              colours={{ Listed: "#2f6d4f", "Not listed": "#94a3b8" }}
+              empty="No listings synced yet."
+            />
+          </CardBody>
+        </Card>
       </div>
 
       <Card className="mb-4">

@@ -5,7 +5,8 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
-import { Card, CardBody } from "@/components/ui/card";
+import { Donut, ProgressRows, StackedRows } from "@/components/ui/charts";
+import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { TabStrip } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,61 @@ export function SkusView(props: {
       rows: masters.map((r) => [r.code, r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No", r.gaps.join(", ") || "Complete"]) };
   };
 
+  /**
+   * Readiness of the catalogue. A Master SKU is counted once, under the first
+   * thing it is short of, so the ring adds up to the catalogue rather than
+   * counting a SKU missing three things three times.
+   */
+  const readiness = useMemo(() => {
+    const ecom = props.masters.filter((m) => !m.shopOnly);
+    let ready = 0, noPhotos = 0, noPrice = 0, noContent = 0;
+    for (const m of ecom) {
+      if (m.gaps.includes("Product photos")) noPhotos++;
+      else if (!m.priced) noPrice++;
+      else if (m.gaps.length) noContent++;
+      else ready++;
+    }
+    return {
+      total: ecom.length,
+      slices: [
+        { name: "Ready to list", value: ready, colour: "#2f6d4f" },
+        { name: "No photos", value: noPhotos, colour: "#c2410c" },
+        { name: "No price", value: noPrice, colour: "#d9a73e" },
+        { name: "Content missing", value: noContent, colour: "#7c5cbf" },
+      ],
+    };
+  }, [props.masters]);
+
+  /** How many are done on each requirement, each read against the same whole. */
+  const completeness = useMemo(() => {
+    const ecom = props.masters.filter((m) => !m.shopOnly);
+    const done = (gap: string) => ecom.filter((m) => !m.gaps.includes(gap as never)).length;
+    return {
+      total: ecom.length,
+      rows: [
+        { name: "Product photos", done: done("Product photos") },
+        { name: "Title", done: done("Title") },
+        { name: "Description", done: done("Description") },
+        { name: "Keywords", done: done("Keywords") },
+        { name: "Dimensions", done: done("Dimensions") },
+        { name: "Price saved", done: ecom.filter((m) => m.priced).length },
+      ],
+    };
+  }, [props.masters]);
+
+  /** Category by category, how much of it is ready and how much is not. */
+  const readyByCategory = useMemo(() => props.masters
+    .filter((m) => !m.shopOnly)
+    .reduce((rows, m) => {
+      const name = m.category || "Uncategorized";
+      let row = rows.find((r) => r.name === name);
+      if (!row) { row = { name, parts: [{ key: "Ready", value: 0 }, { key: "Needs work", value: 0 }] }; rows.push(row); }
+      const slot = row.parts[m.gaps.length || !m.priced ? 1 : 0];
+      if (slot) slot.value += 1;
+      return rows;
+    }, [] as { name: string; parts: { key: string; value: number }[] }[]),
+  [props.masters]);
+
   return (
     <>
       <PageHeader
@@ -163,6 +219,34 @@ export function SkusView(props: {
 
       {tab === "masters" && (
         <>
+          <div className="mb-3 grid gap-3 lg:grid-cols-3">
+            <Card>
+              <CardHeader><CardTitle>Listing readiness</CardTitle></CardHeader>
+              <CardBody>
+                <Donut
+                  slices={readiness.slices}
+                  centreLabel="e-commerce Master SKUs"
+                  centreValue={count(readiness.total)}
+                />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>What is filled in</CardTitle></CardHeader>
+              <CardBody><ProgressRows rows={completeness.rows} total={completeness.total} /></CardBody>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle>By category</CardTitle></CardHeader>
+              <CardBody>
+                <StackedRows
+                  rows={readyByCategory}
+                  keys={["Ready", "Needs work"]}
+                  colours={{ Ready: "#2f6d4f", "Needs work": "#d9a73e" }}
+                  empty="No Master SKUs yet."
+                />
+              </CardBody>
+            </Card>
+          </div>
+
           <Card className="mb-3">
             <CardBody>
               <form
