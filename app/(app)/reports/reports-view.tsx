@@ -7,8 +7,8 @@ import { SyncDriveButton } from "@/components/sync-drive-button";
 import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import {
-  DailyTrend, FirmBars, Legend, MetricToggle, emptyTotals,
-  type DayColumn, type FirmRow, type Metric, type Totals,
+  DailyTrend, FirmBars, Legend, MetricToggle, RankedBars, emptyTotals, PLATFORM_COLOUR,
+  type DayColumn, type FirmRow, type Metric, type RankRow, type Totals,
 } from "./dispatch-charts";
 import { UnderlineTabs } from "@/components/ui/tabs";
 import { Input, Select } from "@/components/ui/input";
@@ -124,6 +124,8 @@ export function ReportsView(props: {
   const [trendMetric, setTrendMetric] = useState<Metric>("orders");
   const [summaryMetric, setSummaryMetric] = useState<Metric>("orders");
   const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const [skuMetric, setSkuMetric] = useState<Metric>("orders");
+  const [stateMetric, setStateMetric] = useState<Metric>("orders");
 
   const tree = useMemo(() => buildTree(rows), [rows]);
   const toggleBranch = (key: string) =>
@@ -217,6 +219,37 @@ export function ReportsView(props: {
    * total is those two added together. The shop figure is the B2C sales
    * entries, which never come from a marketplace label.
    */
+  /** Ranked by Master SKU, so a product listed under several codes counts once. */
+  const topSkus = useMemo<RankRow[]>(() => {
+    const map = new Map<string, Totals>();
+    for (const r of filtered) {
+      if (pickedDay && r.dispatch_date !== pickedDay) continue;
+      const name = r.master || r.sku || "Unmapped";
+      const t = map.get(name) ?? emptyTotals();
+      t.orders++; t.units += r.qty; t.amount += r.amount;
+      map.set(name, t);
+    }
+    return [...map.entries()].map(([name, total]) => ({ name, total }));
+  }, [filtered, pickedDay]);
+
+  /** Where the parcels landed. Walk-in sales have no state, so they are "Shop". */
+  const topStates = useMemo<RankRow[]>(() => {
+    const map = new Map<string, Totals>();
+    for (const r of filtered) {
+      if (pickedDay && r.dispatch_date !== pickedDay) continue;
+      const name = r.state || "Not on label";
+      const t = map.get(name) ?? emptyTotals();
+      t.orders++; t.units += r.qty; t.amount += r.amount;
+      map.set(name, t);
+    }
+    if (!pickedDay && shopSales.length) {
+      const shop = emptyTotals();
+      for (const sale of shopSales) { shop.orders++; shop.units += sale.qty; shop.amount += Number(sale.amount || 0); }
+      map.set("Shop", shop);
+    }
+    return [...map.entries()].map(([name, total]) => ({ name, total }));
+  }, [filtered, pickedDay, shopSales]);
+
   const evergreen = useMemo(() => {
     const online = filtered
       .filter((r) => /evergreen/i.test(r.firm) && r.platform === "Flipkart")
@@ -463,6 +496,36 @@ export function ReportsView(props: {
                   <FirmBars firms={firmRows} platforms={platforms} metric={summaryMetric} />
                 </CardBody>
               </Card>
+
+              <div className="mb-4 grid gap-4 lg:grid-cols-2">
+                <Card>
+                  <CardHeader className="flex-wrap">
+                    <div>
+                      <CardTitle>Top SKU</CardTitle>
+                      <p className="mt-0.5 text-[13px] text-ink-500">Highest selling in the selected dispatch dates</p>
+                    </div>
+                    <MetricToggle value={skuMetric} onChange={setSkuMetric} />
+                  </CardHeader>
+                  <CardBody>
+                    <RankedBars rows={topSkus} metric={skuMetric} colour={PLATFORM_COLOUR.Flipkart ?? "#1d7ac4"}
+                      empty="No dispatches in this range." />
+                  </CardBody>
+                </Card>
+
+                <Card>
+                  <CardHeader className="flex-wrap">
+                    <div>
+                      <CardTitle>Top state</CardTitle>
+                      <p className="mt-0.5 text-[13px] text-ink-500">Where the dispatched parcels landed</p>
+                    </div>
+                    <MetricToggle value={stateMetric} onChange={setStateMetric} />
+                  </CardHeader>
+                  <CardBody>
+                    <RankedBars rows={topStates} metric={stateMetric} colour={PLATFORM_COLOUR.Meesho ?? "#c0398a"}
+                      empty="No dispatches in this range." />
+                  </CardBody>
+                </Card>
+              </div>
 
             <TableWrap>
               <Table>

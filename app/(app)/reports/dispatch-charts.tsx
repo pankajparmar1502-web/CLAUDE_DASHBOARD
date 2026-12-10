@@ -159,3 +159,43 @@ export function FirmBars({ firms, platforms, metric }: {
     </ul>
   );
 }
+
+export type RankRow = { name: string; total: Totals };
+
+/**
+ * A ranked list with the bar drawn behind the value, longest first. The bar and
+ * the number carry the same figure, so there is no second chart repeating it,
+ * and hovering a row shows all three measures at once.
+ */
+export function RankedBars({ rows, metric, colour, limit = 10, empty }: {
+  rows: RankRow[]; metric: Metric; colour: string; limit?: number; empty?: string;
+}) {
+  const shown = [...rows]
+    .sort((a, b) => metricValue(b.total, metric) - metricValue(a.total, metric))
+    .slice(0, limit);
+  if (!shown.length) return <p className="py-10 text-center text-sm text-ink-500">{empty ?? "Nothing to show yet."}</p>;
+
+  const top = Math.max(...shown.map((r) => metricValue(r.total, metric)), 1);
+
+  return (
+    <ol className="divide-y divide-ink-100">
+      {shown.map((r, i) => {
+        const v = metricValue(r.total, metric);
+        return (
+          <li
+            key={r.name}
+            className="grid grid-cols-[1.25rem_11rem_1fr_5.5rem] items-center gap-3 py-2"
+            title={`${r.name} — ${count(r.total.orders)} orders, ${count(r.total.units)} units, ${rupees(r.total.amount)}`}
+          >
+            <span className="tabular text-[12px] text-ink-400">{i + 1}</span>
+            <span className="truncate text-[13px] font-medium text-ink-900">{r.name}</span>
+            <span className="h-2 overflow-hidden rounded-full bg-ink-100">
+              <span className="block h-full rounded-full" style={{ width: `${(v / top) * 100}%`, background: colour }} />
+            </span>
+            <span className="tabular text-right text-[13px] font-medium text-ink-900">{formatMetric(v, metric)}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
