@@ -153,3 +153,55 @@ export async function restoreForOrder(
   revalidatePath("/inventory");
   return { ok: true, message: table === "order_returns" ? "Return taken back." : "Cancellation taken back." };
 }
+
+export type SaleResult = { ok: boolean; message: string };
+
+/**
+ * A counter sale. It carries no marketplace, no tracking number and no label,
+ * so it is recorded here by hand and counted separately from dispatches —
+ * which is why the Evergreen total adds it to the Flipkart revenue rather than
+ * folding it in.
+ */
+export async function addShopSale(input: {
+  saleDate: string; sku: string; category: string; qty: string; amount: string;
+  customer: string; note: string;
+}): Promise<SaleResult> {
+  const staff = await requireStaff();
+
+  const sku = input.sku.trim();
+  const qty = Number(input.qty);
+  const amount = Number(input.amount);
+
+  if (!sku) return { ok: false, message: "Enter the SKU." };
+  if (!Number.isInteger(qty) || qty < 1) return { ok: false, message: "Quantity must be a whole number, 1 or more." };
+  if (!Number.isFinite(amount) || amount < 0) return { ok: false, message: "Enter the amount." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.saleDate)) return { ok: false, message: "Pick the date of the sale." };
+
+  const { error } = await db().from("shop_sales").insert({
+    sale_date: input.saleDate,
+    sku,
+    category: input.category.trim() || "Uncategorized",
+    qty,
+    amount,
+    customer_name: input.customer.trim() || null,
+    note: input.note.trim() || null,
+    created_by: staff.id,
+    created_by_email: staff.email || null,
+  });
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/reports");
+  revalidatePath("/dashboard");
+  revalidatePath("/inventory");
+  return { ok: true, message: "Sale added." };
+}
+
+export async function deleteShopSale(id: string): Promise<SaleResult> {
+  await requireStaff();
+  const { error } = await db().from("shop_sales").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/reports");
+  revalidatePath("/dashboard");
+  revalidatePath("/inventory");
+  return { ok: true, message: "Removed." };
+}

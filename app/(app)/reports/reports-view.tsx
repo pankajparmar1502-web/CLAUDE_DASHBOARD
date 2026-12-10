@@ -12,8 +12,8 @@ import {
   type DayColumn, type FirmRow, type Metric, type RankRow, type Totals,
 } from "./dispatch-charts";
 import { UnderlineTabs } from "@/components/ui/tabs";
-import { AddCancelForm, AddReturnForm } from "./mark-forms";
-import { restoreForOrder } from "./actions";
+import { AddCancelForm, AddReturnForm, AddShopSaleForm, type SkuOption } from "./mark-forms";
+import { restoreForOrder, deleteShopSale } from "./actions";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { RiskBadge, Badge } from "@/components/ui/badge";
@@ -111,7 +111,10 @@ function TreeBranch({ node: n, path, selected, onSelect, depth, closed, toggle }
   );
 }
 
-function UndoButton({ onClick, label }: { onClick: () => Promise<{ ok: boolean; message: string }>; label: string }) {
+function UndoButton({ onClick, label, text = "Undo", confirm }: {
+  onClick: () => Promise<{ ok: boolean; message: string }>;
+  label: string; text?: string; confirm?: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
@@ -120,12 +123,15 @@ function UndoButton({ onClick, label }: { onClick: () => Promise<{ ok: boolean; 
       disabled={busy}
       className="text-[12px] font-medium text-ink-500 transition-colors hover:text-danger disabled:opacity-50"
       onClick={async () => {
+        // A sale is deleted outright rather than kept and stamped, so it asks
+        // first; an undo can itself be undone, so it does not.
+        if (confirm && !window.confirm(confirm)) return;
         setBusy(true);
         const r = await onClick();
         setBusy(false);
         if (r.ok) router.refresh(); else window.alert(r.message);
       }}
-    >{busy ? "…" : "Undo"}</button>
+    >{busy ? "…" : text}</button>
   );
 }
 
@@ -144,6 +150,7 @@ export function ReportsView(props: {
   rangeKey: RangeKey; from: string; to: string;
   initialTab: string; initialQuery: string; initialRisk: string;
   rows: ReportRow[]; cancelled: ReportRow[]; returns: ReturnRow[]; shopSales: ShopSaleRow[];
+  skuOptions: SkuOption[];
   driveRoot: string; lastSync: string | null;
 }) {
   const { rows, cancelled, returns, shopSales } = props;
@@ -711,9 +718,11 @@ export function ReportsView(props: {
           )}
 
           {tab === "shop" && (
+            <>
+              <AddShopSaleForm skus={props.skuOptions} />
             <TableWrap>
               <Table>
-                <thead><tr><Th>Date</Th><Th>SKU</Th><Th>Category</Th><Th className="text-right">Qty</Th><Th className="text-right">Amount</Th><Th>Customer</Th><Th>Note</Th></tr></thead>
+                <thead><tr><Th>Date</Th><Th>SKU</Th><Th>Category</Th><Th className="text-right">Qty</Th><Th className="text-right">Amount</Th><Th>Customer</Th><Th>Note</Th><Th /></tr></thead>
                 <tbody>
                   {shopSales.map((s) => (
                     <Tr key={s.id}>
@@ -724,12 +733,21 @@ export function ReportsView(props: {
                       <Td className="tabular text-right">{inr(Number(s.amount))}</Td>
                       <Td>{s.customer_name || "—"}</Td>
                       <Td className="text-ink-600">{s.note || "—"}</Td>
+                      <Td className="text-right">
+                        <UndoButton
+                          label="Remove this sale"
+                          text="Remove"
+                          confirm={`Remove the ${s.sku} sale of ${inr(Number(s.amount))}?`}
+                          onClick={() => deleteShopSale(s.id)}
+                        />
+                      </Td>
                     </Tr>
                   ))}
-                  {!shopSales.length ? <Empty colSpan={7}>No shop sales in this range.</Empty> : null}
+                  {!shopSales.length ? <Empty colSpan={8}>No shop sales in this range.</Empty> : null}
                 </tbody>
               </Table>
             </TableWrap>
+            </>
           )}
         </div>
       </div>

@@ -126,6 +126,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       cancelled={cancelled}
       returns={returns}
       shopSales={shopSalesRaw}
+      skuOptions={masters.map((m) => ({ code: m.code, category: (m.category ?? "").trim() || "Uncategorized" }))}
       driveRoot={config?.drive_root_folder ?? "ORDER DATA"}
       lastSync={config?.drive_last_sync_at ? prettyDateTime(config.drive_last_sync_at) : null}
     />
