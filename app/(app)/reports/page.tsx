@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrdersInRange, readActiveState, readParcelLabels, readAll } from "@/lib/orders";
+import { readOrdersInRange, readActiveState, readParcelLabels, readAll, readOrdersByIds } from "@/lib/orders";
 import { parcelAwbMap, expandParcels, normAwb } from "@/lib/parcels";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { resolveRange, type RangeKey, dispatchDateFromPath, istDate, prettyDateTime } from "@/lib/ist";
@@ -83,11 +83,19 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const cancelled = orders.filter((o) => excluded.has(o.id)).map((o) => row(o, o.awb));
 
   const byId = new Map(orders.map((o) => [o.id, o]));
-  const returns: ReturnRow[] = active.returns
-    .filter((r) => {
-      const day = r.returned_at?.slice(0, 10);
-      return !!day && day >= from && day <= to;
-    })
+
+  const returnsInRange = active.returns.filter((r) => {
+    const day = r.returned_at?.slice(0, 10);
+    return !!day && day >= from && day <= to;
+  });
+
+  // A parcel received back this week was very often dispatched before the range
+  // being looked at, so its order is not in `orders`. Those orders are fetched
+  // by id, otherwise the row would show a tracking number and nothing else.
+  const missingIds = returnsInRange.map((r) => r.order_id).filter((id) => id && !byId.has(id));
+  for (const o of await readOrdersByIds(missingIds)) byId.set(o.id, o);
+
+  const returns: ReturnRow[] = returnsInRange
     .map((r) => {
       const o = byId.get(r.order_id);
       return {

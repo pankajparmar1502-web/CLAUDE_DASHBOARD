@@ -93,3 +93,23 @@ export async function readParcelLabels(): Promise<{ order_number: string; awb: s
   return readAll((a, b) =>
     supabase.from("order_parcel_labels").select("order_number,awb,platform,drive_path").range(a, b));
 }
+
+/**
+ * Orders by id, however old. A return or a cancellation can belong to an order
+ * dispatched long before the range being looked at, so its details are fetched
+ * rather than left blank on the screen.
+ */
+export async function readOrdersByIds(ids: string[]): Promise<OrderRow[]> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return [];
+  const supabase = await createClient();
+  const out: OrderRow[] = [];
+  for (let i = 0; i < unique.length; i += 200) {
+    const part = unique.slice(i, i + 200);
+    const res = (await supabase.from("orders").select(ORDER_COLUMNS).in("id", part)) as unknown as
+      { data: OrderRow[] | null; error: { message: string } | null };
+    if (res.error) throw new Error(res.error.message);
+    out.push(...(res.data ?? []));
+  }
+  return out;
+}
