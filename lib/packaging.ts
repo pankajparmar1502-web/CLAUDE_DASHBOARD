@@ -70,11 +70,10 @@ export function describeUse(items: RecipeItem[], materials: Material[], kind: Ma
   for (const item of items) {
     const material = materials.find((m) => m.id === item.material_id);
     if (!material || material.kind !== kind) continue;
-    if (material.pricing_mode === "roll" && item.width_cm && item.length_cm) {
-      parts.push(`${item.width_cm} x ${item.length_cm} cm${item.quantity > 1 ? ` x ${item.quantity}` : ""}`);
-    } else {
-      parts.push(`${material.size}${item.quantity > 1 ? ` x ${item.quantity}` : ""}`);
-    }
+    const size = material.pricing_mode === "roll" && item.width_cm && item.length_cm
+      ? `${item.width_cm} \u00d7 ${item.length_cm} cm`
+      : material.size;
+    parts.push(`${size} \u00b7 ${item.quantity} pcs`);
   }
   return parts.join(", ");
 }

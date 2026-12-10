@@ -1,7 +1,10 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/orders";
-import { packagingCost, describeUse, materialUnitRate, type Material, type RecipeItem } from "@/lib/packaging";
+import {
+  packagingCost, describeUse, materialUnitRate, printingLabelCost,
+  type Material, type RecipeItem,
+} from "@/lib/packaging";
 import { PackagingView, type PackagingRow, type MaterialRow } from "./packaging-view";
 
 export const dynamic = "force-dynamic";
@@ -26,12 +29,15 @@ export default async function PackagingPage() {
     recipes.set(r.sku, Array.isArray(r.items) ? (r.items as RecipeItem[]) : []);
   }
 
+  // Every printing material is charged once per order, never through a recipe.
+  const printing = Math.round((printingLabelCost(materialsRaw) + Number.EPSILON) * 100) / 100;
+
   const rows: PackagingRow[] = masters.map((m) => {
     const items = recipes.get(m.code) ?? [];
     return {
       sku: m.code,
       category: m.category,
-      hasRecipe: items.length > 0,
+      items,
       meesho: items.length ? packagingCost(items, materialsRaw, "meesho") : null,
       flipkart: items.length ? packagingCost(items, materialsRaw, "flipkart") : null,
       loose: describeUse(items, materialsRaw, "loose"),
@@ -53,9 +59,5 @@ export default async function PackagingPage() {
     rollLengthM: m.roll_length_m,
   }));
 
-  const flatPerOrder = materialsRaw
-    .filter((m) => m.kind === "printing")
-    .map((m) => ({ size: m.size, rate: materialUnitRate(m) ?? 0 }));
-
-  return <PackagingView rows={rows} materials={materials} flatPerOrder={flatPerOrder} />;
+  return <PackagingView rows={rows} materials={materials} printing={printing} />;
 }
