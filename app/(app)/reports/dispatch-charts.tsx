@@ -18,9 +18,6 @@ export const PLATFORM_COLOUR: Record<string, string> = {
 };
 export const colourFor = (platform: string) => PLATFORM_COLOUR[platform] ?? "#64748b";
 
-/** The daily trend shows one total per day, so it carries no platform colour. */
-export const TREND_COLOUR = "#2f6d4f";
-
 export function MetricToggle({ value, onChange }: { value: Metric; onChange: (m: Metric) => void }) {
   return (
     <div className="flex items-center gap-1">
@@ -67,8 +64,8 @@ export type DayColumn = { day: string; label: string; byPlatform: Record<string,
  * chart library: the shapes are simple, and this keeps the page free of a
  * dependency it would otherwise carry for two charts.
  */
-export function DailyTrend({ days, metric, selected, onSelect }: {
-  days: DayColumn[]; metric: Metric;
+export function DailyTrend({ days, platforms, metric, selected, onSelect }: {
+  days: DayColumn[]; platforms: string[]; metric: Metric;
   selected: string | null; onSelect: (day: string | null) => void;
 }) {
   if (!days.length) return <p className="py-10 text-center text-sm text-ink-500">Nothing dispatched in this range.</p>;
@@ -97,15 +94,21 @@ export function DailyTrend({ days, metric, selected, onSelect }: {
           <div className="absolute inset-0 flex items-end gap-1.5">
             {days.map((d) => {
               const isOn = selected === d.day;
-              const v = metricValue(d.total, metric);
+              const title = `${d.label} — ${platforms
+                .map((p) => `${p} ${formatMetric(metricValue(d.byPlatform[p] ?? emptyTotals(), metric), metric)}`)
+                .join(", ")}`;
               return (
                 <button
                   key={d.day}
-                  title={`${d.label} — ${formatMetric(v, metric)}`}
+                  title={title}
                   onClick={() => onSelect(isOn ? null : d.day)}
                   className={`flex h-full min-w-0 flex-1 flex-col justify-end rounded-t transition-opacity ${selected && !isOn ? "opacity-40" : ""} hover:opacity-85`}
                 >
-                  <span className="rounded-t" style={{ height: `${(v / top) * 100}%`, background: TREND_COLOUR }} />
+                  {platforms.map((p) => {
+                    const v = metricValue(d.byPlatform[p] ?? emptyTotals(), metric);
+                    if (v <= 0) return null;
+                    return <span key={p} style={{ height: `${(v / top) * 100}%`, background: colourFor(p) }} />;
+                  })}
                 </button>
               );
             })}
