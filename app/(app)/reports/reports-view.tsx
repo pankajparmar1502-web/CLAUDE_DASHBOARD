@@ -183,7 +183,8 @@ export function ReportsView(props: {
       if (!r.dispatch_date) continue;
       let col = map.get(r.dispatch_date);
       if (!col) {
-        col = { day: r.dispatch_date, label: prettyDay(r.dispatch_date), byPlatform: {}, total: emptyTotals() };
+        const full = prettyDay(r.dispatch_date);
+        col = { day: r.dispatch_date, label: full.replace(/\s\d{4}$/, ""), full, byPlatform: {}, total: emptyTotals() };
         map.set(r.dispatch_date, col);
       }
       const key = r.platform || "Other";

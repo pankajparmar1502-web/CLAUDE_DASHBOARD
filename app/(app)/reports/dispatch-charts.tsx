@@ -1,5 +1,5 @@
 "use client";
-import { useId } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import { count, rupees } from "@/lib/utils";
 
 export type Metric = "orders" | "units" | "amount";
@@ -57,7 +57,7 @@ function niceMax(max: number) {
   return 10 * pow;
 }
 
-export type DayColumn = { day: string; label: string; byPlatform: Record<string, Totals>; total: Totals };
+export type DayColumn = { day: string; label: string; full: string; byPlatform: Record<string, Totals>; total: Totals };
 
 /**
  * Dispatches per day, stacked by marketplace. Drawn by hand rather than with a
@@ -68,11 +68,21 @@ export function DailyTrend({ days, platforms, metric, selected, onSelect }: {
   days: DayColumn[]; platforms: string[]; metric: Metric;
   selected: string | null; onSelect: (day: string | null) => void;
 }) {
+  const [hover, setHover] = useState<string | null>(null);
   if (!days.length) return <p className="py-10 text-center text-sm text-ink-500">Nothing dispatched in this range.</p>;
 
   const values = days.map((d) => metricValue(d.total, metric));
   const top = niceMax(Math.max(...values));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(top * f));
+
+  // The bar under the pointer wins; otherwise the day that is pinned by a
+  // click stays open, so the figures do not vanish when the mouse leaves.
+  const shownDay = hover ?? selected;
+  const at = days.findIndex((d) => d.day === shownDay);
+  const open = at >= 0 ? days[at] : null;
+  const centre = ((at + 0.5) / days.length) * 100;
+  const place: CSSProperties =
+    centre < 25 ? { left: 0 } : centre > 75 ? { right: 0 } : { left: `${centre}%`, transform: "translateX(-50%)" };
 
   return (
     <div className="flex gap-2">
@@ -86,7 +96,34 @@ export function DailyTrend({ days, platforms, metric, selected, onSelect }: {
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="relative h-56">
+        <div className="relative h-56" onMouseLeave={() => setHover(null)}>
+          {open ? (
+            <div className="pointer-events-none absolute bottom-full z-20 mb-2 w-max max-w-xs rounded-card border border-ink-200 bg-white p-3 shadow-lg"
+              style={place}>
+              <div className="text-[13px] font-semibold text-ink-900">
+                {open.full.replace(/\s(\d{4})$/, " \u00b7 $1")}
+              </div>
+              <table className="mt-2 w-full text-[12px]">
+                <tbody>
+                  {platforms.map((p) => {
+                    const t = open.byPlatform[p];
+                    if (!t) return null;
+                    return (
+                      <tr key={p}>
+                        <td className="whitespace-nowrap pr-3" style={{ color: colourFor(p) }}>{p}</td>
+                        <td className="tabular whitespace-nowrap text-right text-ink-800">
+                          {count(t.orders)} orders &middot; {count(t.units)} units &middot; {rupees(t.amount)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="mt-2 border-t border-ink-200 pt-2 text-[12px] font-semibold text-ink-900">
+                Total {count(open.total.orders)} orders &middot; {count(open.total.units)} units &middot; {rupees(open.total.amount)}
+              </div>
+            </div>
+          ) : null}
           {ticks.map((t, i) => (
             <span key={t} className="absolute inset-x-0 border-t border-dashed border-ink-200"
               style={{ bottom: `${(i / (ticks.length - 1)) * 100}%` }} />
@@ -94,13 +131,11 @@ export function DailyTrend({ days, platforms, metric, selected, onSelect }: {
           <div className="absolute inset-0 flex items-end gap-1.5">
             {days.map((d) => {
               const isOn = selected === d.day;
-              const title = `${d.label} — ${platforms
-                .map((p) => `${p} ${formatMetric(metricValue(d.byPlatform[p] ?? emptyTotals(), metric), metric)}`)
-                .join(", ")}`;
               return (
                 <button
                   key={d.day}
-                  title={title}
+                  onMouseEnter={() => setHover(d.day)}
+                  onFocus={() => setHover(d.day)}
                   onClick={() => onSelect(isOn ? null : d.day)}
                   className={`flex h-full min-w-0 flex-1 flex-col justify-end rounded-t transition-opacity ${selected && !isOn ? "opacity-40" : ""} hover:opacity-85`}
                 >
