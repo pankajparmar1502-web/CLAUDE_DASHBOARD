@@ -462,8 +462,7 @@ export function ReportsView(props: {
                   <MetricToggle value={trendMetric} onChange={setTrendMetric} />
                 </CardHeader>
                 <CardBody className="space-y-3">
-                  <Legend platforms={platforms} />
-                  <DailyTrend days={trend} platforms={platforms} metric={trendMetric}
+                  <DailyTrend days={trend} metric={trendMetric}
                     selected={pickedDay} onSelect={setPickedDay} />
                   <p className="text-xs text-ink-500">
                     Click a day to see that day&rsquo;s firm and marketplace split below. Click it again to go back to the whole range.
