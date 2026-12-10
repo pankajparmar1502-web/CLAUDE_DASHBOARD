@@ -21,7 +21,7 @@ import type { ExportTable } from "@/lib/export";
 export type ReportRow = {
   id: string; dispatch_date: string; order_date: string; platform: string; firm: string;
   order_number: string; customer: string; address: string; city: string; state: string;
-  pincode: string; sku: string; master: string; size: string; color: string; hsn: string;
+  pincode: string; sku: string; master: string; category: string; size: string; color: string; hsn: string;
   qty: number; taxable: number; tax: number; amount: number; payment: string;
   awb: string; courier: string; risk: string; gstin: string; source: string; page: number;
   /** Distinct tracking numbers on this order number; more than one is flagged. */
