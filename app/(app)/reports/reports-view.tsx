@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
@@ -11,6 +12,8 @@ import {
   type DayColumn, type FirmRow, type Metric, type RankRow, type Totals,
 } from "./dispatch-charts";
 import { UnderlineTabs } from "@/components/ui/tabs";
+import { AddCancelForm, AddReturnForm } from "./mark-forms";
+import { restoreForOrder } from "./actions";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { RiskBadge, Badge } from "@/components/ui/badge";
@@ -28,7 +31,7 @@ export type ReportRow = {
   parcels: number;
 };
 export type ReturnRow = {
-  id: string; received: string; order_number: string; awb: string; type: string;
+  id: string; orderId: string; received: string; order_number: string; awb: string; type: string;
   condition: string; platform: string; firm: string; sku: string; customer: string; amount: number;
 };
 export type ShopSaleRow = {
@@ -105,6 +108,24 @@ function TreeBranch({ node: n, path, selected, onSelect, depth, closed, toggle }
         <TreeBranch key={c.label} node={c} path={[...path, c.label]} selected={selected} onSelect={onSelect} depth={depth + 1} closed={closed} toggle={toggle} />
       ))}
     </div>
+  );
+}
+
+function UndoButton({ onClick, label }: { onClick: () => Promise<{ ok: boolean; message: string }>; label: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      title={label}
+      disabled={busy}
+      className="text-[12px] font-medium text-ink-500 transition-colors hover:text-danger disabled:opacity-50"
+      onClick={async () => {
+        setBusy(true);
+        const r = await onClick();
+        setBusy(false);
+        if (r.ok) router.refresh(); else window.alert(r.message);
+      }}
+    >{busy ? "…" : "Undo"}</button>
   );
 }
 
@@ -634,9 +655,11 @@ export function ReportsView(props: {
           )}
 
           {tab === "exceptions" && (
+            <>
+              <AddCancelForm />
             <TableWrap>
               <Table>
-                <thead><tr><Th>Dispatch date</Th><Th>Order no.</Th><Th>Platform</Th><Th>Firm</Th><Th>Customer</Th><Th>SKU</Th><Th className="text-right">Qty</Th><Th className="text-right">Amount</Th></tr></thead>
+                <thead><tr><Th>Dispatch date</Th><Th>Order no.</Th><Th>Platform</Th><Th>Firm</Th><Th>Customer</Th><Th>SKU</Th><Th className="text-right">Qty</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
                 <tbody>
                   {cancelled.slice(0, CAP).map((r) => (
                     <Tr key={r.id}>
@@ -646,18 +669,24 @@ export function ReportsView(props: {
                       <Td><span className="sku">{r.sku || "—"}</span></Td>
                       <Td className="tabular text-right">{r.qty}</Td>
                       <Td className="tabular text-right">{inr(r.amount)}</Td>
+                      <Td className="text-right">
+                        <UndoButton onClick={() => restoreForOrder("order_exclusions", r.id)} label="Undo cancel" />
+                      </Td>
                     </Tr>
                   ))}
-                  {!cancelled.length ? <Empty colSpan={8}>No cancellations in this range.</Empty> : null}
+                  {!cancelled.length ? <Empty colSpan={9}>No cancellations in this range.</Empty> : null}
                 </tbody>
               </Table>
             </TableWrap>
+            </>
           )}
 
           {tab === "returns" && (
+            <>
+              <AddReturnForm />
             <TableWrap>
               <Table>
-                <thead><tr><Th>Received</Th><Th>Order no.</Th><Th>AWB</Th><Th>Type</Th><Th>Condition</Th><Th>Platform</Th><Th>Firm</Th><Th>SKU</Th><Th className="text-right">Amount</Th></tr></thead>
+                <thead><tr><Th>Received</Th><Th>Order no.</Th><Th>AWB</Th><Th>Type</Th><Th>Condition</Th><Th>Platform</Th><Th>Firm</Th><Th>SKU</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
                 <tbody>
                   {returns.slice(0, CAP).map((r) => (
                     <Tr key={r.id}>
@@ -669,12 +698,16 @@ export function ReportsView(props: {
                       <Td>{r.platform || "—"}</Td><Td>{r.firm || "—"}</Td>
                       <Td><span className="sku">{r.sku || "—"}</span></Td>
                       <Td className="tabular text-right">{inr(r.amount)}</Td>
+                      <Td className="text-right">
+                        <UndoButton onClick={() => restoreForOrder("order_returns", r.orderId)} label="Undo return" />
+                      </Td>
                     </Tr>
                   ))}
-                  {!returns.length ? <Empty colSpan={9}>No returns received in this range.</Empty> : null}
+                  {!returns.length ? <Empty colSpan={10}>No returns received in this range.</Empty> : null}
                 </tbody>
               </Table>
             </TableWrap>
+            </>
           )}
 
           {tab === "shop" && (

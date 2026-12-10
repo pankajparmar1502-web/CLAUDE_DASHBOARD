@@ -92,6 +92,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       const o = byId.get(r.order_id);
       return {
         id: `${r.order_id}:${r.awb ?? ""}`,
+        orderId: r.order_id,
         received: r.returned_at?.slice(0, 10) ?? "",
         order_number: o?.order_number ?? "",
         awb: r.awb ?? "",
