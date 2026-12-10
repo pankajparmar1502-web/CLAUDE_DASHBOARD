@@ -24,7 +24,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     readParcelLabels(),
     supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
     readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
-    readAll<{ code: string }>((a, b) => supabase.from("master_skus").select("code").range(a, b)),
+    readAll<{ code: string; category: string | null }>((a, b) =>
+      supabase.from("master_skus").select("code,category").range(a, b)),
     readAll<ShopSaleRow>((a, b) =>
       supabase.from("shop_sales").select("id,sale_date,sku,category,qty,amount,customer_name,note")
         .gte("sale_date", from).lte("sale_date", to).range(a, b)),
@@ -32,6 +33,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   const config = settings.data as AppSettingsRow | null;
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
+  // The category belongs to the Master SKU, so a listing inherits it rather
+  // than carrying one of its own.
+  const categoryOf = new Map(masters.map((m) => [m.code, (m.category ?? "").trim()]));
   const awbs = parcelAwbMap(labels.map((l) => ({ order_number: l.order_number, awb: l.awb })));
 
   const excluded = active.excluded;
@@ -55,6 +59,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     pincode: o.pincode ?? "",
     sku: o.sku ?? "",
     master: toMaster(o.sku) ?? "",
+    category: categoryOf.get(toMaster(o.sku) ?? "") || "Uncategorized",
     size: o.size ?? "",
     color: o.color ?? "",
     hsn: o.hsn ?? "",

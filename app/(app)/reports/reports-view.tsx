@@ -108,6 +108,17 @@ function TreeBranch({ node: n, path, selected, onSelect, depth, closed, toggle }
   );
 }
 
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className={active
+        ? "rounded-md border border-transparent bg-brand-700 px-3 py-1.5 text-[13px] font-medium text-white"
+        : "rounded-md border border-ink-200 bg-white px-3 py-1.5 text-[13px] font-medium text-ink-600 hover:bg-ink-100 hover:text-ink-900"}
+    >{children}</button>
+  );
+}
+
 export function ReportsView(props: {
   rangeKey: RangeKey; from: string; to: string;
   initialTab: string; initialQuery: string; initialRisk: string;
@@ -126,6 +137,8 @@ export function ReportsView(props: {
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [skuMetric, setSkuMetric] = useState<Metric>("orders");
   const [stateMetric, setStateMetric] = useState<Metric>("orders");
+  const [packCategory, setPackCategory] = useState("");
+  const [packSort, setPackSort] = useState<"units-desc" | "units-asc" | "orders-desc" | "orders-asc">("units-desc");
 
   const tree = useMemo(() => buildTree(rows), [rows]);
   const toggleBranch = (key: string) =>
@@ -259,16 +272,37 @@ export function ReportsView(props: {
     return { online, shop, total: online + shop };
   }, [filtered, shopSales]);
 
-  const packing = useMemo(() => {
-    const map = new Map<string, { qty: number; orders: number; raws: Set<string> }>();
+  type PackRow = { qty: number; orders: number; category: string; raws: Set<string> };
+
+  const packingAll = useMemo(() => {
+    const map = new Map<string, PackRow>();
     for (const r of filtered) {
       const key = r.master || r.sku || "Unmapped";
-      const e = map.get(key) ?? { qty: 0, orders: 0, raws: new Set<string>() };
+      const e = map.get(key) ?? { qty: 0, orders: 0, category: r.category || "Uncategorized", raws: new Set<string>() };
       e.qty += r.qty; e.orders++; if (r.sku) e.raws.add(r.sku);
       map.set(key, e);
     }
-    return [...map.entries()].sort((a, b) => b[1].qty - a[1].qty);
+    return [...map.entries()];
   }, [filtered]);
+
+  /** Category pills, counted over the Master SKUs actually dispatched. */
+  const packCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const [, v] of packingAll) counts.set(v.category, (counts.get(v.category) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) =>
+      a[0] === "Uncategorized" ? 1 : b[0] === "Uncategorized" ? -1 : a[0].localeCompare(b[0]));
+  }, [packingAll]);
+
+  const packing = useMemo(() => {
+    const rows = packCategory ? packingAll.filter(([, v]) => v.category === packCategory) : packingAll;
+    const by = {
+      "units-desc": (a: [string, PackRow], b: [string, PackRow]) => b[1].qty - a[1].qty,
+      "units-asc": (a: [string, PackRow], b: [string, PackRow]) => a[1].qty - b[1].qty,
+      "orders-desc": (a: [string, PackRow], b: [string, PackRow]) => b[1].orders - a[1].orders,
+      "orders-asc": (a: [string, PackRow], b: [string, PackRow]) => a[1].orders - b[1].orders,
+    }[packSort];
+    return [...rows].sort(by);
+  }, [packingAll, packCategory, packSort]);
 
   const filterSummary = (): (string | number)[][] => [
     ["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`],
@@ -286,8 +320,8 @@ export function ReportsView(props: {
     }
     if (tab === "packing") {
       return { title: "Master SKU packing list", name: "master-sku-packing-list", summary: filterSummary(),
-        columns: ["Master SKU", "Units", "Orders", "Listed SKUs"],
-        rows: packing.map(([m, v]) => [m, v.qty, v.orders, [...v.raws].join(" | ")]) };
+        columns: ["Master SKU", "Category", "Units", "Orders", "Listed SKUs"],
+        rows: packing.map(([m, v]) => [m, v.category, v.qty, v.orders, [...v.raws].join(" | ")]) };
     }
     if (tab === "exceptions") {
       return { title: "Exceptions and cancellations", name: "exceptions-cancelled", summary: filterSummary(),
@@ -548,22 +582,55 @@ export function ReportsView(props: {
           )}
 
           {tab === "packing" && (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                <Pill active={!packCategory} onClick={() => setPackCategory("")}>
+                  All Categories
+                </Pill>
+                {packCategories.map(([name, n]) => (
+                  <Pill key={name} active={packCategory === name} onClick={() => setPackCategory(name)}>
+                    {name} <span className="opacity-60">({count(n)})</span>
+                  </Pill>
+                ))}
+              </div>
+
+              <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[13px] text-ink-500">Sort</span>
+                {([
+                  ["orders-desc", "Orders: High \u2192 Low"],
+                  ["orders-asc", "Orders: Low \u2192 High"],
+                  ["units-desc", "Units: High \u2192 Low"],
+                  ["units-asc", "Units: Low \u2192 High"],
+                ] as const).map(([value, label]) => (
+                  <Pill key={value} active={packSort === value} onClick={() => setPackSort(value)}>{label}</Pill>
+                ))}
+              </div>
+
+              <p className="mb-3 text-[13px] text-ink-600">
+                {folder.length ? folder.join(" / ") : "All folders"}
+                {"  ·  "}Dispatch dates {props.from} to {props.to}
+                {"  ·  "}<strong className="tabular text-ink-900">{count(packing.reduce((n, [, v]) => n + v.orders, 0))}</strong> orders
+                {"  ·  "}<strong className="tabular text-ink-900">{count(packing.reduce((n, [, v]) => n + v.qty, 0))}</strong> units
+              </p>
+
             <TableWrap>
               <Table>
-                <thead><tr><Th>Master SKU</Th><Th className="text-right">Units</Th><Th className="text-right">Orders</Th><Th>Listed SKUs</Th></tr></thead>
+                <thead><tr><Th>Master SKU</Th><Th>Category</Th><Th className="text-right">Units</Th><Th className="text-right">Orders</Th><Th>Listed SKUs</Th></tr></thead>
                 <tbody>
                   {packing.map(([master, v]) => (
                     <Tr key={master}>
                       <Td><span className="sku font-medium">{master}</span></Td>
+                      <Td className="text-ink-600">{v.category}</Td>
                       <Td className="tabular text-right font-medium">{count(v.qty)}</Td>
                       <Td className="tabular text-right text-ink-600">{count(v.orders)}</Td>
                       <Td className="sku text-[11px] text-ink-500">{[...v.raws].join("  ·  ")}</Td>
                     </Tr>
                   ))}
-                  {!packing.length ? <Empty colSpan={4} /> : null}
+                  {!packing.length ? <Empty colSpan={5} /> : null}
                 </tbody>
               </Table>
             </TableWrap>
+            </>
           )}
 
           {tab === "exceptions" && (
