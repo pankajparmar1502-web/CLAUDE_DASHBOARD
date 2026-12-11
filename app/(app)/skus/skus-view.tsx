@@ -3,6 +3,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { SyncPhotosButton } from "@/components/sync-photos-button";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
 import { Donut, ProgressRows, StackedRows } from "@/components/ui/charts";
@@ -215,7 +216,7 @@ export function SkusView(props: {
       <PageHeader
         title="SKUs"
         subtitle="Master SKUs, the listed SKUs merged into them, and what each one still needs"
-        actions={<ExportButtons build={exportTable} />}
+        actions={<><SyncPhotosButton /><ExportButtons build={exportTable} /></>}
       />
 
       {note ? (

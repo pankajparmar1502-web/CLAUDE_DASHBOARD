@@ -110,3 +110,102 @@ export function scannedFrom(sku: string, gallery: ImageGallery): ScannedImage[] 
   }
   return out;
 }
+
+/**
+ * One sweep of the whole PRODUCT IMAGE tree, for syncing every SKU at once.
+ *
+ * `skuGallery` re-reads the firm folders for each SKU it is asked about, which
+ * is fine for one screen but would be hundreds of Drive requests for the whole
+ * catalogue. This walks the tree level by level instead, asking about many
+ * parent folders per request, so a full sync is a few dozen requests rather
+ * than a few thousand.
+ *
+ * A firm whose folders could not be read is named in `unreadFirms`, and
+ * `compareImages` then leaves that firm's registered photos alone — a passing
+ * Drive error must never mark a photo missing.
+ */
+export type BulkScan = {
+  scanned: ScannedImage[];
+  firms: string[];
+  unreadFirms: Set<string>;
+  skuFolders: number;
+  requests: number;
+};
+
+export async function scanAllImages(): Promise<BulkScan> {
+  let requests = 0;
+  const unreadFirms = new Set<string>();
+
+  const top = await foldersIn([PRODUCT_IMAGES.rootFolderId]);
+  requests += 1;
+  const firms = top
+    .filter((f) => f.id !== PRODUCT_IMAGES.commonFolderId)
+    .map((f) => ({ firm: f.name.trim(), folderId: f.id }))
+    .sort((a, b) => a.firm.localeCompare(b.firm));
+
+  // Which firm each top-level folder belongs to; the shared folder counts as
+  // its own firm so its photos are registered once rather than per firm.
+  const firmOf = new Map<string, string>(firms.map((f) => [f.folderId, f.firm]));
+  firmOf.set(PRODUCT_IMAGES.commonFolderId, COMMON_FIRM);
+
+  const parents = [...firmOf.keys()];
+  const skuFolders = await foldersIn(parents);
+  requests += Math.ceil(parents.length / PARENT_GROUP);
+
+  // Each SKU folder: which firm it is under and which SKU it is named after.
+  type Place = { sku: string; firm: string; catalog: string };
+  const place = new Map<string, Place>();
+  for (const folder of skuFolders) {
+    const parent = folder.parents?.find((id) => firmOf.has(id));
+    if (!parent) continue;
+    const firm = firmOf.get(parent)!;
+    place.set(folder.id, {
+      sku: folder.name.trim(),
+      firm,
+      catalog: firm === COMMON_FIRM ? COMMON_CATALOG : MAIN_SET,
+    });
+  }
+
+  // One more level: a catalog folder inside a SKU folder keeps the SKU and
+  // firm of its parent and takes its own name as the catalog.
+  const skuFolderIds = [...place.keys()];
+  if (skuFolderIds.length) {
+    const subs = await foldersIn(skuFolderIds);
+    requests += Math.ceil(skuFolderIds.length / PARENT_GROUP);
+    for (const sub of subs) {
+      const parent = sub.parents?.find((id) => place.has(id));
+      if (!parent) continue;
+      const up = place.get(parent)!;
+      place.set(sub.id, { sku: up.sku, firm: up.firm, catalog: sub.name.trim() });
+    }
+  }
+
+  const folderIds = [...place.keys()];
+  const scanned: ScannedImage[] = [];
+  for (let start = 0; start < folderIds.length; start += PARENT_GROUP) {
+    const group = folderIds.slice(start, start + PARENT_GROUP);
+    requests += 1;
+    try {
+      const files = await driveQuery<DriveImage & { parents?: string[] }>(
+        `${parentsQuery(group)} and trashed = false and mimeType contains 'image/'`,
+        "id,name,mimeType,modifiedTime,parents",
+      );
+      for (const file of files) {
+        const parent = file.parents?.find((id) => place.has(id));
+        if (!parent) continue;
+        const at = place.get(parent)!;
+        scanned.push({
+          id: file.id, name: file.name, mimeType: file.mimeType,
+          modifiedTime: file.modifiedTime ?? null,
+          sku: at.sku, firm: at.firm, catalog: at.catalog, folderId: parent,
+        });
+      }
+    } catch {
+      // Could not read this group: treat every firm it covers as unread so
+      // none of their registered photos is marked missing by this run.
+      for (const id of group) unreadFirms.add(place.get(id)!.firm);
+    }
+  }
+
+  return { scanned, firms: firms.map((f) => f.firm), unreadFirms, skuFolders: skuFolderIds.length, requests };
+}
