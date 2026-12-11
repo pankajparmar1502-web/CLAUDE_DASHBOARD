@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrdersInRange, readActiveState, readParcelLabels, readAll, readOrdersByIds } from "@/lib/orders";
+import { readOrdersInRange, readActiveState, readParcelLabelsInRange, readAll, readOrdersByIds } from "@/lib/orders";
 import { parcelAwbMap, expandParcels, normAwb } from "@/lib/parcels";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { resolveRange, type RangeKey, dispatchDateFromPath, istDate, prettyDateTime } from "@/lib/ist";
@@ -21,7 +21,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const [orders, active, labels, settings, mappings, masters, shopSalesRaw] = await Promise.all([
     readOrdersInRange(from, to),
     readActiveState(),
-    readParcelLabels(),
+    readParcelLabelsInRange(from, to),
     supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
     readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
     readAll<{ code: string; category: string | null }>((a, b) =>

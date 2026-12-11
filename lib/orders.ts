@@ -88,7 +88,30 @@ export async function readActiveState(): Promise<ActiveState> {
   };
 }
 
-export async function readParcelLabels(): Promise<{ order_number: string; awb: string; platform: string; drive_path: string | null }[]> {
+export type ParcelLabel = { order_number: string; awb: string; platform: string; drive_path: string | null };
+
+/**
+ * Parcel labels for one dispatch range.
+ *
+ * Labels carry the same Drive folder path the orders do, so the same prefilter
+ * narrows them. Reading every label ever recorded to show a single day meant a
+ * dozen sequential round trips before the screen could render.
+ *
+ * A range longer than the prefilter can express falls back to the full read.
+ */
+export async function readParcelLabelsInRange(from: string, to: string): Promise<ParcelLabel[]> {
+  const supabase = await createClient();
+  const scope = dispatchScope(from, to);
+  const columns = "order_number,awb,platform,drive_path";
+  if (!scope) {
+    return readAll((a, b) => supabase.from("order_parcel_labels").select(columns).range(a, b));
+  }
+  return readAll((a, b) =>
+    supabase.from("order_parcel_labels").select(columns).or(orderScopeFilter(scope)).range(a, b));
+}
+
+/** Every label, for the places that genuinely need all of them. */
+export async function readParcelLabels(): Promise<ParcelLabel[]> {
   const supabase = await createClient();
   return readAll((a, b) =>
     supabase.from("order_parcel_labels").select("order_number,awb,platform,drive_path").range(a, b));

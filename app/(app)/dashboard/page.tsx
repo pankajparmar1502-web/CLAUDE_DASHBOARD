@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AlertTriangle, Copy, FolderOpen } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrdersInRange, readActiveState, readParcelLabels, readAll } from "@/lib/orders";
+import { readOrdersInRange, readActiveState, readParcelLabelsInRange, readAll } from "@/lib/orders";
 import { parcelAwbMap, expandParcels } from "@/lib/parcels";
 import { duplicateGroups, duplicateRiskResolver, ticketRiskResolver, groupRelated, sharePercents, tally } from "@/lib/dashboard-stats";
 import { resolveRange, type RangeKey, prettyDateTime } from "@/lib/ist";
@@ -29,10 +29,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const [orders, active, labels, settings, sourceCounts, issueCount, openTickets] = await Promise.all([
     readOrdersInRange(from, to),
     readActiveState(),
-    readParcelLabels(),
+    readParcelLabelsInRange(from, to),
     supabase.from("app_settings").select("drive_root_folder,drive_last_sync_at,drive_last_error").eq("id", 1).maybeSingle(),
-    readAll<{ status: string; source: string }>((a, b) =>
-      supabase.from("source_files").select("status,source").eq("source", "drive").range(a, b)),
+    // Only the tallies are shown, so they are counted in the database rather
+    // than by pulling every row back and counting them here.
+    Promise.all([
+      supabase.from("source_files").select("id", { count: "exact", head: true }).eq("source", "drive"),
+      supabase.from("source_files").select("id", { count: "exact", head: true }).eq("source", "drive").eq("status", "PROCESSED"),
+      supabase.from("source_files").select("id", { count: "exact", head: true }).eq("source", "drive").eq("status", "FAILED"),
+      supabase.from("source_files").select("id", { count: "exact", head: true }).eq("source", "drive").eq("status", "DUPLICATE"),
+    ]),
     supabase.from("extraction_issues").select("id", { count: "exact", head: true }).eq("resolved", false),
     supabase.from("support_tickets").select("id", { count: "exact", head: true }).eq("status", "OPEN"),
   ]);
@@ -72,9 +78,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const pendingReview = scored.filter((o) => o.review_status === "PENDING" && o.risk_level !== "GREEN");
   const related = groupRelated(scored.filter((o) => o.risk_level !== "GREEN")).filter((g) => g.length > 1).slice(0, 6);
 
-  const processed = sourceCounts.filter((f) => f.status === "PROCESSED").length;
-  const failed = sourceCounts.filter((f) => f.status === "FAILED").length;
-  const duplicateFiles = sourceCounts.filter((f) => f.status === "DUPLICATE").length;
+  const [, processedRes, failedRes, duplicateRes] = sourceCounts;
+  const processed = processedRes.count ?? 0;
+  const failed = failedRes.count ?? 0;
+  const duplicateFiles = duplicateRes.count ?? 0;
   const config = settings.data as AppSettingsRow | null;
   const root = config?.drive_root_folder ?? "ORDER DATA";
   const lastSync = config?.drive_last_sync_at ?? null;
