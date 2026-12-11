@@ -64,7 +64,9 @@ function Fact({ label, value, copy, note }: {
   );
 }
 
-function PlatformCard({ name, facts, priced }: { name: string; facts: PlatformFacts; priced: boolean }) {
+function PlatformCard({ name, facts, priced, hsn, gstPercent }: {
+  name: string; facts: PlatformFacts; priced: boolean; hsn: string; gstPercent: number | null;
+}) {
   const { price, parcel, weight } = facts;
   return (
     <Card>
@@ -77,18 +79,38 @@ function PlatformCard({ name, facts, priced }: { name: string; facts: PlatformFa
           note={priced ? undefined : "No purchase cost saved in Finance yet"}
         />
         <Fact
+          label="Shipping material"
+          value={parcel?.material ?? <span className="text-ink-400">Not set</span>}
+          copy={parcel?.material ?? null}
+          note={parcel?.materialSize ?? (parcel ? parcel.from : "Set the packaging recipe on the Packaging screen")}
+        />
+        <Fact
           label={`${name} parcel size (L × W × H)`}
           value={parcel ? formatParcel(parcel) : <span className="text-ink-400">—</span>}
           copy={parcel ? `${parcel.lengthCm} x ${parcel.widthCm} x ${parcel.heightCm}` : null}
-          note={parcel ? parcel.from : "Set the packaging recipe, or enter a size below"}
+          note={parcel ? parcel.from : "Comes from the packaging recipe, or enter it below"}
+        />
+        <Fact
+          label="Product weight (actual)"
+          value={weight?.actualG != null
+            ? `${weight.actualG} g`
+            : <span className="text-ink-400">Not entered</span>}
+          copy={weight?.actualG != null ? String(weight.actualG) : null}
+          note={weight?.actualG == null ? "Enter it below; until then the volumetric weight stands alone" : undefined}
         />
         <Fact
           label={`${name} listing weight`}
           value={weight ? `${weight.listingG} g` : <span className="text-ink-400">—</span>}
           copy={weight ? String(weight.listingG) : null}
           note={weight
-            ? `${weight.actualG == null ? "Actual not available" : `Actual ${weight.actualG} g`} · Volumetric ${weight.volumetricG} g`
+            ? `${weight.basis === "actual" ? "Actual" : "Volumetric"} is the greater · Volumetric ${weight.volumetricG} g`
             : undefined}
+        />
+        <Fact label="HSN code" value={hsn || <span className="text-ink-400">—</span>} copy={hsn || null} />
+        <Fact
+          label="GST %"
+          value={gstPercent == null ? <span className="text-ink-400">—</span> : `${gstPercent}%`}
+          copy={gstPercent == null ? null : String(gstPercent)}
         />
       </CardBody>
     </Card>
@@ -163,26 +185,17 @@ export function ListingKitView({
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}
 
-      <Card className="mb-4">
-        <CardHeader><CardTitle>Tax</CardTitle></CardHeader>
-        <CardBody className="py-0">
-          <Fact label="HSN code" value={hsn || <span className="text-ink-400">—</span>} copy={hsn || null} />
-          <Fact label="GST %" value={gstPercent == null ? <span className="text-ink-400">—</span> : `${gstPercent}%`}
-            copy={gstPercent == null ? null : String(gstPercent)} />
-        </CardBody>
-      </Card>
-
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        <PlatformCard name="Meesho" facts={meesho} priced={priced} />
-        <PlatformCard name="Flipkart" facts={flipkart} priced={priced} />
+        <PlatformCard name="Meesho" facts={meesho} priced={priced} hsn={hsn} gstPercent={gstPercent} />
+        <PlatformCard name="Flipkart" facts={flipkart} priced={priced} hsn={hsn} gstPercent={gstPercent} />
       </div>
 
       <p className="mb-4 text-xs leading-relaxed text-ink-500">
-        Price comes from the Finance pricing breakdown, HSN and GST from the same place, and the parcel size
+        Price, HSN and GST come from the Finance pricing breakdown. The shipping material and its size come
         from the packaging recipe — the box if one is packed, otherwise that marketplace&rsquo;s courier bag,
-        converted from inches. Listing weight is the greater of the actual weight and the volumetric weight
-        (L × W × H ÷ 5000 × 1000). The price shown here leaves out the return burden, which the Finance
-        screen works out against real dispatches.
+        converted from the inches it is bought in. Listing weight is the greater of the actual weight and the
+        volumetric weight (L × W × H ÷ 5000 × 1000), which is what both marketplaces charge on. The price here
+        leaves out the return burden, which the Finance screen works out against real dispatches.
       </p>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">

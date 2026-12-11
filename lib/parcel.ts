@@ -23,6 +23,10 @@ export type Parcel = {
   lengthCm: number; widthCm: number; heightCm: number;
   /** What the size was read off, for the screen to show. */
   from: string;
+  /** The packing material itself, named the way the Packaging screen names it. */
+  material: string | null;
+  /** Its printed size, in the inches it is bought in. */
+  materialSize: string | null;
   /** True when a person typed it in rather than it coming from the recipe. */
   manual: boolean;
 };
@@ -51,7 +55,10 @@ export function parcelFor(
 ): Parcel | null {
   const l = override?.lengthCm, w = override?.widthCm, h = override?.heightCm;
   if (l && w && h) {
-    return { lengthCm: round1(l), widthCm: round1(w), heightCm: round1(h), from: "Entered by hand", manual: true };
+    return {
+      lengthCm: round1(l), widthCm: round1(w), heightCm: round1(h),
+      from: "Entered by hand", material: null, materialSize: null, manual: true,
+    };
   }
 
   if (!items?.length) return null;
@@ -64,7 +71,7 @@ export function parcelFor(
     if (d.length >= 3) {
       return {
         lengthCm: round1(d[0]! * INCH_CM), widthCm: round1(d[1]! * INCH_CM), heightCm: round1(d[2]! * INCH_CM),
-        from: `Box ${box.size}`, manual: false,
+        from: "From the packaging recipe", material: `Box ${box.size}`, materialSize: `${box.size} in`, manual: false,
       };
     }
   }
@@ -75,7 +82,8 @@ export function parcelFor(
     if (d.length >= 2) {
       return {
         lengthCm: round1(d[0]! * INCH_CM), widthCm: round1(d[1]! * INCH_CM), heightCm: BAG_HEIGHT_CM,
-        from: `Bag ${bag.size}`, manual: false,
+        from: `Courier bag, ${BAG_HEIGHT_CM} cm deep`, material: `Bag ${bag.size}`,
+        materialSize: `${bag.bag_size} in`, manual: false,
       };
     }
     // The bag is in the recipe but its inch size was never recorded.
