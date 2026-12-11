@@ -217,6 +217,41 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     cells.set(key, e);
   }
 
+  /**
+   * Average received per delivered unit, by firm and by marketplace.
+   *
+   * Only lines the platform actually paid out on count, and one such line is
+   * one delivered unit. Returns and RTOs arrive as negative lines and are left
+   * out rather than subtracted — mixing them in would drag the average towards
+   * a number that is neither what a sale fetches nor what a return costs.
+   */
+  const delivered = (() => {
+    const byFirm = new Map<string, { units: number; total: number }>();
+    const byPlatform = new Map<string, { units: number; total: number }>();
+    const add = (m: Map<string, { units: number; total: number }>, key: string, amount: number) => {
+      const e = m.get(key) ?? { units: 0, total: 0 };
+      e.units += 1;
+      e.total += amount;
+      m.set(key, e);
+    };
+
+    for (const l of lines) {
+      const day = l.payment_date?.slice(0, 10);
+      if (!day || day < from || day > to) continue;
+      const amount = Number(l.settlement ?? 0);
+      if (amount <= 0) continue;
+      add(byFirm, l.firm || "Unassigned", amount);
+      add(byPlatform, l.platform || "Unknown", amount);
+    }
+
+    const shape = (m: Map<string, { units: number; total: number }>) =>
+      [...m.entries()]
+        .map(([name, v]) => ({ name, units: v.units, total: v.total, avg: v.units ? v.total / v.units : 0 }))
+        .sort((a, b) => b.units - a.units);
+
+    return { firms: shape(byFirm), platforms: shape(byPlatform) };
+  })();
+
   const skuSettlement: SkuSettlementRow[] = [];
   for (const e of cells.values()) {
     const ownPrice = priceFor(e.master, e.platform as "Meesho" | "Flipkart", false);
@@ -239,6 +274,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       payout={payoutGroups}
       pricing={pricing}
       skuSettlement={skuSettlement}
+      delivered={delivered}
       categories={[...new Set(masters.map((m) => m.category))].sort()}
       margins={[...margins.entries()].map(([k, v]) => ({ category: k, margin: v.margin, mapping: v.mapping }))}
     />

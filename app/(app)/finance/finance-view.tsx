@@ -53,6 +53,9 @@ export type PricingRow = {
   meeshoPrice: number | null; flipkartPrice: number | null; mappingPrice: number | null;
   returnBurden: number | null;
 };
+/** Average received per delivered unit, for one firm or one marketplace. */
+export type DeliveredRow = { name: string; units: number; total: number; avg: number };
+
 export type SkuSettlementRow = {
   master: string; sku: string; platform: string; mapping: boolean;
   units: number; target: number; perUnit: number; total: number; ok: boolean;
@@ -67,6 +70,36 @@ type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
 function Money({ v }: { v: number }) {
   if (!v) return <span className="text-ink-400">—</span>;
   return <span className={v < 0 ? "text-danger" : "text-ink-900"}>{rupees(v)}</span>;
+}
+
+/**
+ * Average per delivered unit, with the units and the total it came from
+ * underneath. An average on its own hides how much is behind it, and a firm
+ * with fifteen units should not read like one with five hundred.
+ */
+function AvgCard({ row, label, selected, onClick }: {
+  row: DeliveredRow; label?: string; selected?: boolean; onClick?: () => void;
+}) {
+  const body = (
+    <>
+      <div className="truncate text-[12px] leading-tight text-ink-500" title={label ?? row.name}>{label ?? row.name}</div>
+      <div className="tabular mt-1 text-[19px] font-semibold leading-none text-ink-900">
+        {row.units ? rupees(row.avg) : <span className="text-ink-400">—</span>}
+      </div>
+      <div className="tabular mt-1.5 text-[11px] text-ink-500">
+        {count(row.units)} units &middot; {rupees(row.total)}
+      </div>
+    </>
+  );
+
+  const shell = [
+    "w-full rounded-card border px-3.5 py-3 text-left transition-[background-color,border-color,box-shadow] duration-150",
+    selected ? "border-brand-500 bg-brand-50 shadow-lift ring-1 ring-brand-500/20" : "border-ink-200 bg-white shadow-card",
+    onClick ? "cursor-pointer hover:border-brand-300 hover:shadow-lift" : "",
+  ].join(" ");
+
+  if (!onClick) return <div className={shell}>{body}</div>;
+  return <button type="button" onClick={onClick} aria-pressed={!!selected} className={shell}>{body}</button>;
 }
 
 function MoneyCard({ label, value, strong, selected, onClick }: {
@@ -100,6 +133,7 @@ export function FinanceView(props: {
   rangeKey: RangeKey; from: string; to: string; initialTab: string;
   expenses: ExpenseRow[]; files: SettlementFileRow[]; payout: PayoutGroup[];
   pricing: PricingRow[]; skuSettlement: SkuSettlementRow[];
+  delivered: { firms: DeliveredRow[]; platforms: DeliveredRow[] };
   categories: string[]; margins: { category: string; margin: number; mapping: number }[];
 }) {
   const router = useRouter();
@@ -115,6 +149,7 @@ export function FinanceView(props: {
   const [payFirm, setPayFirm] = useState("");
   const [payPart, setPayPart] = useState<PayoutPart | null>(null);
   const [editPricing, setEditPricing] = useState<PricingRow | null>(null);
+  const [settlePlatform, setSettlePlatform] = useState("");
 
   const refresh = () => startTransition(() => router.refresh());
   const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
@@ -134,13 +169,28 @@ export function FinanceView(props: {
   }, [expenses]);
 
   const gaps = useMemo(() => {
-    const rows = props.skuSettlement.filter((r) => (!gapFilter || (gapFilter === "plus" ? r.total > 0 : r.total < 0)));
+    const rows = props.skuSettlement.filter((r) =>
+      (!gapFilter || (gapFilter === "plus" ? r.total > 0 : r.total < 0)) &&
+      (!settlePlatform || r.platform === settlePlatform));
     const q = query.trim().toLowerCase();
     return q ? rows.filter((r) => r.sku.toLowerCase().includes(q) || r.master.toLowerCase().includes(q)) : rows;
-  }, [props.skuSettlement, gapFilter, query]);
+  }, [props.skuSettlement, gapFilter, query, settlePlatform]);
 
   const plusTotal = props.skuSettlement.filter((r) => r.total > 0).reduce((a, r) => a + r.total, 0);
   const minusTotal = props.skuSettlement.filter((r) => r.total < 0).reduce((a, r) => a + r.total, 0);
+
+  /** The single SKU carrying most of each side, which is where to look first. */
+  const topPlus = props.skuSettlement.reduce<SkuSettlementRow | null>(
+    (best, r) => (r.total > 0 && (!best || r.total > best.total) ? r : best), null);
+  const topMinus = props.skuSettlement.reduce<SkuSettlementRow | null>(
+    (worst, r) => (r.total < 0 && (!worst || r.total < worst.total) ? r : worst), null);
+
+  /** Every firm added together, for the "All" card at the head of each row. */
+  const allDelivered = useMemo(() => {
+    const units = props.delivered.firms.reduce((a, f) => a + f.units, 0);
+    const total = props.delivered.firms.reduce((a, f) => a + f.total, 0);
+    return { name: "All", units, total, avg: units ? total / units : 0 };
+  }, [props.delivered.firms]);
 
   /** Spend per day, so a one-off outlay stands out from the steady ones. */
   const expenseByDay = useMemo<BarItem[]>(() => {
@@ -497,6 +547,31 @@ export function FinanceView(props: {
 
       {tab === "skusettlement" && (
         <>
+          <p className="mb-4 text-[13px] leading-relaxed text-ink-600">
+            Average of what the platform actually paid out, per delivered unit. One paid line is one unit;
+            returns and RTOs arrive as negative lines and are left out rather than subtracted, so this stays
+            the figure a sale fetches. The date range reads the payment date, not the dispatch date.
+          </p>
+
+          <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+            <AvgCard row={allDelivered} label="All firms" />
+            {props.delivered.firms.map((f) => <AvgCard key={f.name} row={f} />)}
+          </div>
+
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <AvgCard row={allDelivered} label="All platforms"
+              selected={settlePlatform === ""} onClick={() => setSettlePlatform("")} />
+            {["Meesho", "Flipkart", "Amazon"].map((name) => {
+              const row = props.delivered.platforms.find((p) => p.name === name)
+                ?? { name, units: 0, total: 0, avg: 0 };
+              return (
+                <AvgCard key={name} row={row}
+                  selected={settlePlatform === name}
+                  onClick={() => setSettlePlatform(settlePlatform === name ? "" : name)} />
+              );
+            })}
+          </div>
+
           <div className="mb-4 grid gap-3 sm:grid-cols-2">
             <button onClick={() => setGapFilter(gapFilter === "plus" ? "" : "plus")} className="text-left">
               <Card className={gapFilter === "plus" ? "border-brand-400 ring-2 ring-brand-500/20" : ""}>
@@ -505,7 +580,11 @@ export function FinanceView(props: {
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Top plus</div>
                     <div className="mt-0.5 text-[24px] font-semibold leading-none tabular text-ok">{rupees(plusTotal)}</div>
-                    <div className="mt-1 text-[11px] text-ink-500">Settling above the target price &middot; click to sort</div>
+                    <div className="mt-1 text-[11px] text-ink-500">
+                      {topPlus
+                        ? <>Most of it: <span className="sku">{topPlus.master}</span> &middot; {inr(topPlus.perUnit)} / unit &middot; {count(topPlus.units)} units</>
+                        : "Settling above the target price"}
+                    </div>
                   </div>
                 </CardBody>
               </Card>
@@ -517,7 +596,11 @@ export function FinanceView(props: {
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Top minus</div>
                     <div className="mt-0.5 text-[24px] font-semibold leading-none tabular text-danger">{rupees(minusTotal)}</div>
-                    <div className="mt-1 text-[11px] text-ink-500">Settling below the target price &middot; click to sort</div>
+                    <div className="mt-1 text-[11px] text-ink-500">
+                      {topMinus
+                        ? <>Most of it: <span className="sku">{topMinus.master}</span> &middot; {inr(topMinus.perUnit)} / unit &middot; {count(topMinus.units)} units</>
+                        : "Settling below the target price"}
+                    </div>
                   </div>
                 </CardBody>
               </Card>
