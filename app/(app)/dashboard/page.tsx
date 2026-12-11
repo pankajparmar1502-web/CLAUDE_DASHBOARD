@@ -3,6 +3,7 @@ import { AlertTriangle, Copy, FolderOpen } from "lucide-react";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readOrdersInRange, readActiveState, readParcelLabels, readAll } from "@/lib/orders";
+import { parcelAwbMap, expandParcels } from "@/lib/parcels";
 import { duplicateGroups, duplicateRiskResolver, ticketRiskResolver, groupRelated, sharePercents, tally } from "@/lib/dashboard-stats";
 import { resolveRange, type RangeKey, prettyDateTime } from "@/lib/ist";
 import { count, rupees } from "@/lib/utils";
@@ -36,8 +37,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     supabase.from("support_tickets").select("id", { count: "exact", head: true }).eq("status", "OPEN"),
   ]);
 
-  // Cancelled and returned parcels never count towards a dispatch total.
-  const live = orders.filter((o) => !active.excluded.has(o.id) && !active.returnedOrderIds.has(o.id));
+  // A dispatch is one tracking number, not one order: an order that went out in
+  // two parcels was two dispatches, and the Order Details screen counts it that
+  // way too. Cancelled and returned parcels never count towards the total.
+  const liveOrders = orders.filter((o) => !active.excluded.has(o.id) && !active.returnedOrderIds.has(o.id));
+  const live = expandParcels(
+    liveOrders,
+    parcelAwbMap(labels.map((l) => ({ order_number: l.order_number, awb: l.awb }))),
+    active.returns,
+  );
   const dupGroups = duplicateGroups(labels, from, to);
   const markDuplicate = duplicateRiskResolver(dupGroups);
   const scored = live.map((o) => ticketRiskResolver(markDuplicate(o)));
