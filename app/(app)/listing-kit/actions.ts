@@ -16,9 +16,9 @@ const numOrNull = (v: FormDataEntryValue | null) => {
 /**
  * Listing content for one Master SKU.
  *
- * The per-marketplace sizes are overrides: left empty they stay null, and the
- * parcel falls back to whatever the packaging recipe says, which is where the
- * size should normally come from.
+ * The parcel size is not written here. It comes from the packaging recipe, so
+ * a save of the listing text must leave any stored size exactly as it is
+ * rather than clearing it.
  */
 export async function saveListing(form: FormData): Promise<Result> {
   await requireStaff();
@@ -31,12 +31,6 @@ export async function saveListing(form: FormData): Promise<Result> {
     description: String(form.get("description") ?? "").trim(),
     keywords: String(form.get("keywords") ?? "").trim(),
     weight_g: numOrNull(form.get("weight_g")),
-    meesho_length_cm: numOrNull(form.get("meesho_length_cm")),
-    meesho_width_cm: numOrNull(form.get("meesho_width_cm")),
-    meesho_height_cm: numOrNull(form.get("meesho_height_cm")),
-    flipkart_length_cm: numOrNull(form.get("flipkart_length_cm")),
-    flipkart_width_cm: numOrNull(form.get("flipkart_width_cm")),
-    flipkart_height_cm: numOrNull(form.get("flipkart_height_cm")),
     updated_at: new Date().toISOString(),
   };
 
