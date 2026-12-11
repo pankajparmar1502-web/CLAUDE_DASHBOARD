@@ -55,3 +55,55 @@ export async function applyCategoryMargin(category: string, margin: number, mapp
   revalidatePath("/finance");
   return { ok: true, message: `${category}: ${Number(data ?? 0)} SKU prices updated.` };
 }
+
+/**
+ * One SKU's pricing inputs. The selling price is never stored: it is worked
+ * out from these every time it is shown, so a change here moves the price on
+ * the Finance table and in the Listing Kit together and they cannot drift
+ * apart.
+ */
+export async function savePricing(input: {
+  sku: string; purchase_cost: string; gst_percent: string; hsn_code: string;
+  transport_cost: string; advertisement_percent: string; margin_percent: string;
+}): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const sku = input.sku.trim();
+  if (!sku) return { ok: false, message: "Which SKU?" };
+
+  const num = (v: string, name: string, max = 100000) => {
+    const n = Number(String(v).trim());
+    if (!Number.isFinite(n) || n < 0) return `${name} must be a number, zero or more`;
+    if (n > max) return `${name} looks too large`;
+    return n;
+  };
+
+  const purchase = num(input.purchase_cost, "Purchase cost");
+  const gst = num(input.gst_percent, "GST %", 100);
+  const transport = num(input.transport_cost, "Transport");
+  const ads = num(input.advertisement_percent, "Advertisement %", 100);
+  const margin = num(input.margin_percent, "Margin %", 100);
+  for (const v of [purchase, gst, transport, ads, margin]) {
+    if (typeof v === "string") return { ok: false, message: v };
+  }
+  // Past this point the price formula divides by (1 − (ads + margin) / 100).
+  if ((ads as number) + (margin as number) >= 100) {
+    return { ok: false, message: "Advertisement % and margin % together must stay under 100, or there is no price that covers them." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("sku_pricing").upsert(payload({
+    sku,
+    purchase_cost: purchase as number,
+    gst_percent: gst as number,
+    hsn_code: input.hsn_code.trim(),
+    transport_cost: transport as number,
+    advertisement_percent: ads as number,
+    margin_percent: margin as number,
+  }), { onConflict: "sku" });
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/finance");
+  revalidatePath("/listing-kit");
+  revalidatePath("/skus");
+  return { ok: true, message: "Pricing saved." };
+}

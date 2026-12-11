@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Trash2, TrendingDown, TrendingUp } from "lucide-react";
+import { Minus, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
 import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
-import { applyCategoryMargin, deleteExpense, saveExpense } from "./actions";
+import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 
 /** The settlement components a card can open. */
@@ -114,6 +114,7 @@ export function FinanceView(props: {
   const [payPlatform, setPayPlatform] = useState("");
   const [payFirm, setPayFirm] = useState("");
   const [payPart, setPayPart] = useState<PayoutPart | null>(null);
+  const [editPricing, setEditPricing] = useState<PricingRow | null>(null);
 
   const refresh = () => startTransition(() => router.refresh());
   const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
@@ -630,6 +631,7 @@ export function FinanceView(props: {
                 <Th className="text-right">GST %</Th><Th className="text-right">Transport</Th>
                 <Th className="text-right">Packaging</Th><Th className="text-right">Ads %</Th><Th className="text-right">Margin %</Th>
                 <Th className="text-right">Meesho price</Th><Th className="text-right">Flipkart price</Th><Th className="text-right">Mapping price</Th>
+                <Th />
               </tr></thead>
               <tbody>
                 {props.pricing.map((p) => (
@@ -646,6 +648,11 @@ export function FinanceView(props: {
                     <Td className="tabular text-right font-medium">{p.meeshoPrice == null ? <Badge tone="warn">Not set</Badge> : rupees(p.meeshoPrice)}</Td>
                     <Td className="tabular text-right font-medium">{p.flipkartPrice == null ? "—" : rupees(p.flipkartPrice)}</Td>
                     <Td className="tabular text-right text-ink-600">{p.mappingPrice == null ? "—" : rupees(p.mappingPrice)}</Td>
+                    <Td className="text-right">
+                      <Button size="sm" onClick={() => setEditPricing(p)}>
+                        <Pencil className="h-4 w-4" strokeWidth={1.75} /> Adjust
+                      </Button>
+                    </Td>
                   </Tr>
                 ))}
               </tbody>
@@ -653,6 +660,115 @@ export function FinanceView(props: {
           </TableWrap>
         </>
       )}
+
+      {editPricing ? (
+        <PricingDialog
+          row={editPricing}
+          onClose={() => setEditPricing(null)}
+          onDone={(r) => {
+            setNote({ ok: r.ok, text: r.message });
+            if (r.ok) { setEditPricing(null); startTransition(() => router.refresh()); }
+          }}
+        />
+      ) : null}
     </>
+  );
+}
+
+/**
+ * The levers behind one SKU's price. Nothing here stores a price: the price is
+ * worked out from these every time it is shown, so the figure in the table and
+ * the one in the Listing Kit move together.
+ */
+function PricingDialog({ row, onClose, onDone }: {
+  row: PricingRow;
+  onClose: () => void;
+  onDone: (r: { ok: boolean; message: string }) => void;
+}) {
+  const [purchase, setPurchase] = useState(String(row.purchase ?? ""));
+  const [gst, setGst] = useState(String(row.gstPercent ?? ""));
+  const [hsn, setHsn] = useState(row.hsn ?? "");
+  const [transport, setTransport] = useState(String(row.transport ?? ""));
+  const [ads, setAds] = useState(String(row.adPercent ?? ""));
+  const [margin, setMargin] = useState(String(row.marginPercent ?? ""));
+  const [busy, setBusy] = useState(false);
+
+  const step = (value: string, set: (v: string) => void, by: number, min = 0, max = 99) => () => {
+    const n = Number(value) || 0;
+    set(String(Math.min(max, Math.max(min, Math.round((n + by) * 100) / 100))));
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-950/50 p-4 backdrop-blur-sm sm:p-8" onClick={onClose}>
+      <div className="w-full max-w-lg rounded-card border border-ink-200 bg-white shadow-pop" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-ink-200 px-5 py-3.5">
+          <h3 className="min-w-0 text-[15px] font-semibold text-ink-900">
+            <span className="sku">{row.sku}</span>
+          </h3>
+          <button onClick={onClose} className="text-ink-400 transition-colors hover:text-ink-900" aria-label="Close">
+            <X className="h-4 w-4" strokeWidth={2} />
+          </button>
+        </div>
+
+        <div className="space-y-3 p-5">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-ink-600">Purchase cost (₹)</span>
+              <Input type="number" min="0" step="0.01" value={purchase} onChange={(e) => setPurchase(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-ink-600">Transport (₹)</span>
+              <Input type="number" min="0" step="0.01" value={transport} onChange={(e) => setTransport(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-ink-600">GST %</span>
+              <Input type="number" min="0" max="100" step="0.5" value={gst} onChange={(e) => setGst(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-ink-600">HSN code</span>
+              <Input value={hsn} onChange={(e) => setHsn(e.target.value)} className="sku" />
+            </label>
+          </div>
+
+          <Stepper label="Advertisement %" value={ads} onChange={setAds} onStep={step} />
+          <Stepper label="Margin %" value={margin} onChange={setMargin} onStep={step} />
+
+          <p className="text-xs leading-relaxed text-ink-500">
+            Advertisement and margin are taken out of the selling price, not added on top, so the two together
+            have to stay under 100. Packaging and the return burden are not here — packaging comes from the
+            recipe, and the burden from real dispatches.
+          </p>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" disabled={busy} onClick={async () => {
+              setBusy(true);
+              onDone(await savePricing({
+                sku: row.sku, purchase_cost: purchase || "0", gst_percent: gst || "0", hsn_code: hsn,
+                transport_cost: transport || "0", advertisement_percent: ads || "0", margin_percent: margin || "0",
+              }));
+              setBusy(false);
+            }}>{busy ? "Saving…" : "Save pricing"}</Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A percentage with its own plus and minus, which is how these get tuned. */
+function Stepper({ label, value, onChange, onStep }: {
+  label: string; value: string; onChange: (v: string) => void;
+  onStep: (value: string, set: (v: string) => void, by: number) => () => void;
+}) {
+  return (
+    <div className="flex items-end gap-2">
+      <label className="flex-1">
+        <span className="mb-1.5 block text-xs font-medium text-ink-600">{label}</span>
+        <Input type="number" min="0" max="100" step="0.5" value={value} onChange={(e) => onChange(e.target.value)} />
+      </label>
+      <Button size="icon" title={`${label} down 1`} onClick={onStep(value, onChange, -1)}><Minus className="h-4 w-4" strokeWidth={2} /></Button>
+      <Button size="icon" title={`${label} up 1`} onClick={onStep(value, onChange, 1)}><Plus className="h-4 w-4" strokeWidth={2} /></Button>
+    </div>
   );
 }
