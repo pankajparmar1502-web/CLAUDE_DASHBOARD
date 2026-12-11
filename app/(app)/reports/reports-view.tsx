@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, Folder, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, Search, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { SyncDriveButton } from "@/components/sync-drive-button";
@@ -387,19 +387,22 @@ export function ReportsView(props: {
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <DateRangePicker range={props.rangeKey} from={props.from} to={props.to} />
-        <Select value={payment} onChange={(e) => setPayment(e.target.value)} className="h-8 w-36 text-[13px]">
-          <option value="">Any payment</option>
-          <option value="COD">COD</option>
-          <option value="PREPAID">Prepaid</option>
-          <option value="UNKNOWN">Not readable</option>
-        </Select>
-        <Select value={risk} onChange={(e) => setRisk(e.target.value)} className="h-8 w-36 text-[13px]">
-          <option value="">Any risk</option>
-          <option value="DUPLICATE">Duplicate dispatch</option>
-          <option value="RED">High risk</option>
-          <option value="YELLOW">Review</option>
-          <option value="GREEN">Normal</option>
-        </Select>
+        {risk ? (
+          // Arriving from a Dashboard tile pre-filters the list. With the risk
+          // dropdown gone this is the only way back to the full list, so it has
+          // to be visible and clearable.
+          <button
+            onClick={() => setRisk("")}
+            title="Show every risk level"
+            className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 bg-white px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-ink-100"
+          >
+            {risk === "DUPLICATE" ? "Duplicate dispatch"
+              : risk === "RED" ? "High risk"
+              : risk === "YELLOW" ? "Review"
+              : risk === "GREEN" ? "Normal" : risk}
+            <X className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+        ) : null}
         <div className="relative min-w-56 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search order, customer, SKU, AWB, pincode"

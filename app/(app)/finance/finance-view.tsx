@@ -336,13 +336,6 @@ export function FinanceView(props: {
 
       {tab === "settlements" && (
         <>
-          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="Payment files" value={count(props.files.length)} />
-            <StatCard label="Settlement lines" value={count(props.files.reduce((a, f) => a + Number(f.line_count ?? 0), 0))} />
-            <StatCard label="Accounts" value={count(settlementTotals.length)} />
-            <StatCard label="Failed files" value={count(props.files.filter((f) => f.status !== "PROCESSED").length)}
-              tone={props.files.some((f) => f.status !== "PROCESSED") ? "warn" : "default"} />
-          </div>
           <div className="mb-4 flex flex-wrap items-end gap-3">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-ink-600">Platform</span>
