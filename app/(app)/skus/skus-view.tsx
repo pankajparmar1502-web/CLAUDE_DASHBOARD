@@ -22,10 +22,28 @@ import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, mapRawS
 export type MasterRow = {
   code: string; category: string; shopOnly: boolean; orders: number; units: number;
   merged: number; photos: number; priced: boolean; gaps: Gap[];
+  flipkart: "mapping" | "own" | "";
 };
 export type MergedRow = { raw: string; master: string; flipkartMapping: boolean; category: string };
-type Unmatched = { sku: string; orders: number; platforms: string };
+type Unmatched = { sku: string; orders: number; platforms: string; listedOn: string; flipkart: "mapping" | "own" | "" };
 type Tab = "masters" | "unmatched" | "merged";
+
+/**
+ * Where a SKU sits on Flipkart, read off the imported listing sheet: on
+ * Flipkart's own mapping (mapping margin applies), on our own listing, or not
+ * listed there at all.
+ */
+function FlipkartTag({ value, firms }: { value: "mapping" | "own" | ""; firms?: string }) {
+  if (!value) return <span className="text-ink-400">—</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5" title={firms || undefined}>
+      <Badge tone={value === "mapping" ? "ok" : "neutral"}>
+        {value === "mapping" ? "Flipkart mapping" : "Own listing"}
+      </Badge>
+      {firms ? <span className="text-[11px] text-ink-500">{firms}</span> : null}
+    </span>
+  );
+}
 
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
 
@@ -127,12 +145,14 @@ export function SkusView(props: {
     }
     if (tab === "unmatched") {
       return { title: "Unmatched SKUs", name: "unmatched-skus",
-        columns: ["Dispatched SKU", "Orders", "Platforms"],
-        rows: props.unmatched.map((u) => [u.sku, u.orders, u.platforms]) };
+        columns: ["SKU", "Orders", "Seen on", "Listed for firms", "Flipkart listing"],
+        rows: props.unmatched.map((u) => [u.sku, u.orders, u.platforms, u.listedOn,
+          u.flipkart === "mapping" ? "Flipkart mapping" : u.flipkart === "own" ? "Own listing" : ""]) };
     }
     return { title: "Master SKUs", name: "master-skus",
-      columns: ["Master SKU", "Category", "Shop / B2B only", "Orders", "Units", "Merged SKUs", "Photos", "Pricing saved", "Listing data pending"],
-      rows: masters.map((r) => [r.code, r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No", r.gaps.join(", ") || "Complete"]) };
+      columns: ["Master SKU", "Category", "Shop / B2B only", "Orders", "Units", "Merged SKUs", "Photos", "Pricing saved", "Flipkart listing", "Listing data pending"],
+      rows: masters.map((r) => [r.code, r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No",
+        r.flipkart === "mapping" ? "Flipkart mapping" : r.flipkart === "own" ? "Own listing" : "", r.gaps.join(", ") || "Complete"]) };
   };
 
   /**
@@ -308,7 +328,7 @@ export function SkusView(props: {
                 <Th>Master SKU</Th><Th>Category</Th><Th>Shop / B2B only</Th>
                 <Th className="text-right">Orders</Th><Th className="text-right">Units</Th>
                 <Th className="text-right">Merged</Th><Th className="text-right">Photos</Th>
-                <Th>Listing data</Th><Th />
+                <Th>Flipkart</Th><Th>Listing data</Th><Th />
               </tr></thead>
               <tbody>
                 {masters.map((r) => (
@@ -323,6 +343,7 @@ export function SkusView(props: {
                     <Td className="tabular text-right text-ink-600">{count(r.units)}</Td>
                     <Td className="tabular text-right text-ink-600">{count(r.merged)}</Td>
                     <Td className="tabular text-right text-ink-600">{count(r.photos)}</Td>
+                    <Td><FlipkartTag value={r.flipkart} /></Td>
                     <Td>
                       {r.gaps.length === 0
                         ? <Badge tone="ok">Complete</Badge>
@@ -344,7 +365,7 @@ export function SkusView(props: {
                     </Td>
                   </Tr>
                 ))}
-                {!masters.length ? <Empty colSpan={9}>No Master SKUs match these filters.</Empty> : null}
+                {!masters.length ? <Empty colSpan={10}>No Master SKUs match these filters.</Empty> : null}
               </tbody>
             </Table>
           </TableWrap>
@@ -354,19 +375,20 @@ export function SkusView(props: {
       {tab === "unmatched" && (
         <TableWrap>
           <Table>
-            <thead><tr><Th>Dispatched SKU</Th><Th className="text-right">Orders</Th><Th>Platforms</Th><Th>Merge into Master SKU</Th></tr></thead>
+            <thead><tr><Th>SKU</Th><Th className="text-right">Orders</Th><Th>Seen on</Th><Th>Flipkart listing</Th><Th>Merge into Master SKU</Th></tr></thead>
             <tbody>
               {props.unmatched.map((u) => (
                 <Tr key={u.sku}>
                   <Td><span className="sku">{u.sku}</span></Td>
-                  <Td className="tabular text-right">{count(u.orders)}</Td>
-                  <Td className="text-ink-600">{u.platforms}</Td>
+                  <Td className="tabular text-right">{u.orders ? count(u.orders) : "—"}</Td>
+                  <Td className="text-ink-600">{u.platforms || (u.listedOn ? "Flipkart listing" : "—")}</Td>
+                  <Td><FlipkartTag value={u.flipkart} firms={u.listedOn} /></Td>
                   <Td>
                     <MergeCell sku={u.sku} codes={props.masterCodes} onDone={after} />
                   </Td>
                 </Tr>
               ))}
-              {!props.unmatched.length ? <Empty colSpan={4}>Every dispatched SKU in this range is matched.</Empty> : null}
+              {!props.unmatched.length ? <Empty colSpan={5}>Every dispatched and listed SKU is matched.</Empty> : null}
             </tbody>
           </Table>
         </TableWrap>

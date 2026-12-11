@@ -19,7 +19,7 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
   const supabase = await createClient();
-  const [masters, mappings, listings, images, recipes, materials, pricing, orders, active] = await Promise.all([
+  const [masters, mappings, listings, images, recipes, materials, pricing, flipkartListed, orders, active] = await Promise.all([
     readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
       supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
     readAll<Mapping>((a, b) =>
@@ -35,11 +35,31 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     ).range(a, b)),
     readAll<{ sku: string; purchase_cost: number; margin_percent: number }>((a, b) =>
       supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").range(a, b)),
+    readAll<{ firm: string; sku: string; mapping: boolean }>((a, b) =>
+      supabase.from("flipkart_listing_skus").select("firm,sku,mapping").range(a, b)),
     readOrdersInRange(from, to),
     readActiveState(),
   ]);
 
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
+
+  // The Flipkart listing sheet: one row per firm, so a SKU can be on Flipkart's
+  // own mapping for one firm and on our own listing for another. "Mapping" wins,
+  // because a single mapped firm is what makes the mapping margin apply.
+  type Listed = { sku: string; firms: string[]; mapping: boolean };
+  const flipkart = new Map<string, Listed>();
+  for (const f of flipkartListed) {
+    const key = normSku(f.sku);
+    if (!key) continue;
+    const e = flipkart.get(key) ?? { sku: f.sku, firms: [], mapping: false };
+    if (!e.firms.includes(f.firm)) e.firms.push(f.firm);
+    if (f.mapping) e.mapping = true;
+    flipkart.set(key, e);
+  }
+  const flipkartFlag = (sku: string): "mapping" | "own" | "" => {
+    const e = flipkart.get(normSku(sku));
+    return e ? (e.mapping ? "mapping" : "own") : "";
+  };
   const listingBySku = new Map(listings.map((l) => [l.sku, l]));
 
   // A SKU is not short of a shipping size when its packaging recipe already
@@ -85,31 +105,47 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     photos: photoCount.get(m.code) ?? 0,
     priced: pricedSkus.has(m.code),
     gaps: listingGaps(listingBySku.get(m.code), photoCount.get(m.code) ?? 0, sized.has(m.code)),
+    flipkart: flipkartFlag(m.code),
   }));
 
   const mergedRows: MergedRow[] = mappings
     .map((m) => ({
       raw: m.raw_sku,
       master: m.master_code,
-      flipkartMapping: !!m.flipkart_mapping,
+      flipkartMapping: !!m.flipkart_mapping || flipkartFlag(m.raw_sku) === "mapping",
       category: masters.find((x) => x.code === m.master_code)?.category ?? "",
     }))
     .sort((a, b) => a.master.localeCompare(b.master) || a.raw.localeCompare(b.raw));
 
   // A dispatched SKU with no Master SKU and no mapping still needs merging.
   const known = new Set<string>([...masters.map((m) => normSku(m.code)), ...mappings.map((m) => normSku(m.raw_sku))]);
-  const unmatchedMap = new Map<string, { sku: string; orders: number; platforms: Set<string> }>();
+  const unmatchedMap = new Map<string, { sku: string; orders: number; platforms: Set<string>; listed: string[] }>();
+  const blank = (sku: string) => ({ sku, orders: 0, platforms: new Set<string>(), listed: [] as string[] });
   for (const o of live) {
     const key = normSku(o.sku);
     if (!key || known.has(key)) continue;
-    const e = unmatchedMap.get(key) ?? { sku: o.sku ?? "", orders: 0, platforms: new Set<string>() };
+    const e = unmatchedMap.get(key) ?? blank(o.sku ?? "");
     e.orders++;
     if (o.marketplace) e.platforms.add(o.marketplace);
     unmatchedMap.set(key, e);
   }
+  // A SKU listed on Flipkart still needs merging even if it has never been
+  // dispatched, so it belongs here too rather than staying invisible.
+  for (const [key, l] of flipkart) {
+    if (known.has(key)) continue;
+    const e = unmatchedMap.get(key) ?? blank(l.sku);
+    e.listed = l.firms;
+    unmatchedMap.set(key, e);
+  }
   const unmatched = [...unmatchedMap.values()]
-    .map((u) => ({ sku: u.sku, orders: u.orders, platforms: [...u.platforms].join(", ") }))
-    .sort((a, b) => b.orders - a.orders);
+    .map((u) => ({
+      sku: u.sku,
+      orders: u.orders,
+      platforms: [...u.platforms].join(", "),
+      listedOn: u.listed.join(", "),
+      flipkart: flipkartFlag(u.sku),
+    }))
+    .sort((a, b) => b.orders - a.orders || a.sku.localeCompare(b.sku));
 
   return (
     <SkusView

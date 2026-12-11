@@ -377,6 +377,27 @@ export type Database = {
           },
         ]
       }
+      flipkart_listing_skus: {
+        Row: {
+          firm: string
+          imported_at: string
+          mapping: boolean
+          sku: string
+        }
+        Insert: {
+          firm: string
+          imported_at?: string
+          mapping: boolean
+          sku: string
+        }
+        Update: {
+          firm?: string
+          imported_at?: string
+          mapping?: boolean
+          sku?: string
+        }
+        Relationships: []
+      }
       google_oauth: {
         Row: {
           connected_at: string
