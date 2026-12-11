@@ -3,11 +3,11 @@ import { rupees, count } from "@/lib/utils";
 
 /** One palette for the whole screen, so a colour means the same on every chart. */
 export const FIN = {
-  spend: "#7c5cbf",
-  short: "#c2410c",
-  over: "#2f6d4f",
-  neutral: "#64748b",
-  stack: ["#2f6d4f", "#4f9e74", "#8fbf7a", "#d9a73e", "#c2410c", "#7c5cbf"],
+  spend: "#6d5bb5",
+  short: "#b4401a",
+  over: "#176b4a",
+  neutral: "#6b776e",
+  stack: ["#0f422c", "#176b4a", "#228a5e", "#7cbe9e", "#d6a64a", "#b4401a"],
 } as const;
 
 export type BarItem = { name: string; value: number; note?: string };

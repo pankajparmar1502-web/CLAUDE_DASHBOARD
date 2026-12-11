@@ -96,7 +96,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       />
 
       {(issueCount.count ?? 0) > 0 && (
-        <Link href="/reports?tab=exceptions" className="mb-4 flex items-center gap-3 rounded-card border border-amber-200 bg-warn-bg px-4 py-3 transition-colors hover:bg-amber-100/60">
+        <Link href="/reports?tab=exceptions" className="mb-5 flex items-center gap-3 rounded-card border border-gold-line bg-warn-bg px-4 py-3.5 shadow-card transition-[background-color,box-shadow] duration-150 hover:shadow-lift">
           <AlertTriangle className="h-4 w-4 shrink-0 text-warn" strokeWidth={2} />
           <p className="flex-1 text-[13px] text-ink-800">
             <span className="font-semibold">Reading problems:</span>{" "}
@@ -140,12 +140,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <CardBody>
           <div className="flex h-2 w-full overflow-hidden rounded-full bg-ink-200">
             {red.length > 0 && <div className="bg-danger" style={{ width: `${redPc ?? 0}%` }} />}
-            {yellow.length > 0 && <div className="bg-amber-500" style={{ width: `${yellowPc ?? 0}%` }} />}
+            {yellow.length > 0 && <div className="bg-gold" style={{ width: `${yellowPc ?? 0}%` }} />}
             {green.length > 0 && <div className="bg-brand-500" style={{ width: `${greenPc ?? 0}%` }} />}
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             <RiskTile href={`/reports?risk=RED&range=${rangeKey}`} dot="bg-danger" label="High risk · manual review" value={red.length} pc={redPc ?? 0} tone="text-danger" />
-            <RiskTile href={`/reports?risk=YELLOW&range=${rangeKey}`} dot="bg-amber-500" label="Review" value={yellow.length} pc={yellowPc ?? 0} tone="text-warn" />
+            <RiskTile href={`/reports?risk=YELLOW&range=${rangeKey}`} dot="bg-gold" label="Review" value={yellow.length} pc={yellowPc ?? 0} tone="text-warn" />
             <RiskTile href={`/reports?risk=GREEN&range=${rangeKey}`} dot="bg-brand-500" label="Normal" value={green.length} pc={greenPc ?? 0} tone="text-ok" />
           </div>
         </CardBody>

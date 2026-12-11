@@ -1,22 +1,24 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-type Variant = "primary" | "outline" | "ghost" | "danger" | "excel" | "pdf";
+type Variant = "primary" | "outline" | "ghost" | "danger" | "excel" | "pdf" | "accent";
 type Size = "sm" | "md" | "lg" | "icon";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-brand-700 text-white hover:bg-brand-800 border border-transparent shadow-sm",
-  outline: "bg-white text-ink-700 border border-ink-300 hover:bg-ink-100 hover:text-ink-900",
-  ghost: "bg-transparent text-ink-600 border border-transparent hover:bg-ink-100 hover:text-ink-900",
-  danger: "bg-danger text-white hover:brightness-95 border border-transparent shadow-sm",
-  excel: "bg-white text-brand-700 border border-brand-300 hover:bg-brand-50",
-  pdf: "bg-white text-danger border border-danger/35 hover:bg-danger-bg",
+  primary: "border border-transparent bg-brand-600 text-white shadow-card hover:bg-brand-700 active:bg-brand-800",
+  accent: "border border-gold-line bg-gold-soft text-[#8a661f] hover:bg-[#f8ecd4]",
+  outline: "border border-ink-300 bg-white text-ink-700 shadow-card hover:border-ink-400 hover:bg-ink-50 hover:text-ink-900",
+  ghost: "border border-transparent bg-transparent text-ink-600 hover:bg-ink-100 hover:text-ink-900",
+  danger: "border border-transparent bg-danger text-white shadow-card hover:brightness-95",
+  excel: "border border-brand-200 bg-white text-brand-700 shadow-card hover:border-brand-300 hover:bg-brand-50",
+  pdf: "border border-danger/25 bg-white text-danger shadow-card hover:border-danger/40 hover:bg-danger-bg",
 };
+
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-[13px] gap-1.5",
-  md: "h-9 px-4 text-sm gap-2",
-  lg: "h-11 px-5 text-sm gap-2",
-  icon: "h-8 w-8 p-0",
+  sm: "h-8 gap-1.5 px-3 text-[13px]",
+  md: "h-9 gap-2 px-4 text-sm",
+  lg: "h-11 gap-2 px-5 text-sm",
+  icon: "h-9 w-9 p-0",
 };
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -30,9 +32,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex items-center justify-center rounded-md font-medium whitespace-nowrap transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-1",
-        "disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex select-none items-center justify-center whitespace-nowrap rounded-input font-medium",
+        "transition-[background-color,border-color,color,box-shadow,transform] duration-150",
+        "active:translate-y-px",
+        "disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none",
         VARIANTS[variant], SIZES[size], className,
       )}
       {...props}

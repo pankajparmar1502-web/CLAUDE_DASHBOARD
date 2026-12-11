@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, FolderTree, Store, Link2, Package, Boxes, Wallet,
-  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Sparkles,
+  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Sparkles, Leaf,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -43,15 +43,25 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
 
   const nav = (
     <nav className="flex h-full flex-col">
-      <div className="px-5 pb-5 pt-6">
-        <div className="text-[17px] font-semibold tracking-[0.18em] text-white">GARDENIUM</div>
-        <div className="mt-1 text-[10px] font-medium uppercase tracking-[0.22em] text-brand-300">Dispatch Desk</div>
+      <div className="px-5 pb-6 pt-7">
+        <div className="flex items-center gap-2.5">
+          {/* A leaf cut from the wordmark's own gold: one accent, no logo file. */}
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gold/15 ring-1 ring-gold/25">
+            <Leaf className="h-4 w-4 text-gold" strokeWidth={2} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[15px] font-semibold leading-none tracking-[0.16em] text-white">GARDENIUM</span>
+            <span className="mt-1.5 block text-[9.5px] font-medium uppercase leading-none tracking-[0.2em] text-brand-300/80">
+              Dispatch Desk
+            </span>
+          </span>
+        </div>
       </div>
 
-      <div className="scrollbar-thin flex-1 overflow-y-auto px-3 pb-4">
+      <div className="scrollbar-dark flex-1 overflow-y-auto px-3 pb-4">
         {groups.filter((g) => !g.adminOnly || isAdmin).map((group) => (
-          <div key={group.title} className="mb-5">
-            <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-brand-300/70">
+          <div key={group.title} className="mb-6">
+            <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-brand-300/60">
               {group.title}
             </div>
             <div className="space-y-0.5">
@@ -64,14 +74,25 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
                     href={item.href}
                     onClick={() => setOpen(false)}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] transition-colors",
-                      active ? "bg-white/12 font-medium text-white" : "text-brand-100/80 hover:bg-white/7 hover:text-white",
+                      "group relative flex items-center gap-3 rounded-[10px] px-3 py-2 text-[13px]",
+                      "transition-[background-color,color] duration-150",
+                      active
+                        ? "bg-white/[0.11] font-medium text-white"
+                        : "text-brand-100/70 hover:bg-white/[0.06] hover:text-white",
                     )}
                   >
-                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    {/* The current page is marked in gold on the rail, not by tinting the row. */}
+                    {active ? (
+                      <span aria-hidden className="absolute inset-y-1.5 -left-3 w-[3px] rounded-r-full bg-gold" />
+                    ) : null}
+                    <Icon
+                      className={cn("h-[17px] w-[17px] shrink-0 transition-colors",
+                        active ? "text-gold" : "text-brand-200/60 group-hover:text-brand-100")}
+                      strokeWidth={1.75}
+                    />
                     <span className="flex-1 truncate">{item.label}</span>
                     {item.badge ? (
-                      <span className="tabular rounded-full bg-amber-400/90 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950">
+                      <span className="tabular rounded-full bg-gold px-1.5 py-0.5 text-[10px] font-semibold text-brand-950">
                         {item.badge}
                       </span>
                     ) : null}
@@ -83,11 +104,11 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
         ))}
       </div>
 
-      <div className="border-t border-white/10 px-4 py-3">
-        <div className="truncate text-[11px] text-brand-200/70" title={email}>{email}</div>
+      <div className="border-t border-white/[0.08] px-5 py-4">
+        <div className="truncate text-[11px] text-brand-200/60" title={email}>{email}</div>
         <button
           onClick={async () => { await createClient().auth.signOut(); window.location.href = "/login"; }}
-          className="mt-1.5 flex items-center gap-2 text-[13px] text-brand-100/80 transition-colors hover:text-white"
+          className="mt-2 flex items-center gap-2 rounded-[8px] text-[13px] text-brand-100/75 transition-colors hover:text-white"
         >
           <LogOut className="h-4 w-4" strokeWidth={1.75} /> Sign out
         </button>
@@ -99,18 +120,18 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
     <>
       <button
         onClick={() => setOpen(true)}
-        className="fixed left-3 top-3 z-40 rounded-md border border-ink-200 bg-white p-2 shadow-sm lg:hidden"
+        className="fixed left-3 top-3 z-40 rounded-input border border-ink-200 bg-white p-2 shadow-lift lg:hidden"
         aria-label="Open menu"
       >
         <Menu className="h-4 w-4" />
       </button>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 bg-brand-950 lg:block">{nav}</aside>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-brand-900 lg:block">{nav}</aside>
 
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-ink-900/50" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 bg-brand-950">
+          <div className="absolute inset-0 bg-brand-950/60 backdrop-blur-sm" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-64 bg-brand-900 shadow-pop">
             <button onClick={() => setOpen(false)} className="absolute right-2 top-2 p-2 text-brand-200" aria-label="Close menu">
               <X className="h-4 w-4" />
             </button>

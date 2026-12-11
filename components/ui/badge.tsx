@@ -1,19 +1,25 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-type Tone = "neutral" | "ok" | "warn" | "danger" | "brand";
+type Tone = "neutral" | "ok" | "warn" | "danger" | "brand" | "accent";
+
 const TONES: Record<Tone, string> = {
-  neutral: "bg-ink-100 text-ink-700 border-ink-200",
-  ok: "bg-ok-bg text-ok border-brand-200",
-  warn: "bg-warn-bg text-warn border-amber-200",
-  danger: "bg-danger-bg text-danger border-orange-200",
-  brand: "bg-brand-700 text-white border-transparent",
+  neutral: "border-ink-200 bg-ink-100 text-ink-700",
+  ok: "border-brand-200 bg-ok-bg text-ok",
+  warn: "border-gold-line bg-warn-bg text-warn",
+  danger: "border-danger/20 bg-danger-bg text-danger",
+  brand: "border-transparent bg-brand-600 text-white",
+  accent: "border-gold-line bg-gold-soft text-[#8a661f]",
 };
 
 export function Badge({ tone = "neutral", className, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {
   return (
     <span
-      className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap", TONES[tone], className)}
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5",
+        "text-[11px] font-medium leading-5",
+        TONES[tone], className,
+      )}
       {...p}
     />
   );

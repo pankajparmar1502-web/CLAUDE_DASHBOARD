@@ -12,9 +12,9 @@ export const formatMetric = (v: number, m: Metric) => (m === "amount" ? rupees(v
 
 /** Marketplace colours, fixed so a platform reads the same on every chart. */
 export const PLATFORM_COLOUR: Record<string, string> = {
-  Flipkart: "#1d7ac4",
-  Meesho: "#c0398a",
-  Amazon: "#e08a2e",
+  Flipkart: "#2f7fc4",
+  Meesho: "#b8427f",
+  Amazon: "#d6a64a",
 };
 export const colourFor = (platform: string) => PLATFORM_COLOUR[platform] ?? "#64748b";
 

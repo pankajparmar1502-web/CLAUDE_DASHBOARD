@@ -1,65 +1,112 @@
 @import "tailwindcss";
 
 @theme {
-  /* Brand — forest green, cleaner and slightly cooler than the old olive */
-  --color-brand-50:  #eef7f1;
-  --color-brand-100: #d6ebdf;
-  --color-brand-200: #aed7bf;
-  --color-brand-300: #7dbd99;
-  --color-brand-400: #4e9f74;
-  --color-brand-500: #2f8459;
-  --color-brand-600: #1f6a46;
-  --color-brand-700: #1a543a;
-  --color-brand-800: #163f2d;
-  --color-brand-900: #122e22;
-  --color-brand-950: #0b1d16;
+  /*
+   * Greens built around the brand's primary #176B4A, running up to the forest
+   * #0B2119 the sidebar is painted in. The dark end is deliberately desaturated
+   * so large filled areas read as near-black green rather than bottle green.
+   */
+  --color-brand-50:  #eef6f1;
+  --color-brand-100: #d7ebe0;
+  --color-brand-200: #add7c2;
+  --color-brand-300: #7cbe9e;
+  --color-brand-400: #47a079;
+  --color-brand-500: #228a5e;
+  --color-brand-600: #176b4a;
+  --color-brand-700: #125739;
+  --color-brand-800: #0f422c;
+  --color-brand-900: #0b2119;
+  --color-brand-950: #071511;
 
-  /* Neutrals — very slightly warm so the UI doesn't read as clinical grey */
-  --color-ink-50:  #f8f9f8;
-  --color-ink-100: #f1f3f1;
-  --color-ink-200: #e4e7e4;
-  --color-ink-300: #cdd2ce;
-  --color-ink-400: #9aa29c;
-  --color-ink-500: #6d766f;
-  --color-ink-600: #525b54;
-  --color-ink-700: #3e4640;
-  --color-ink-800: #2a302c;
-  --color-ink-900: #181c19;
+  /* Gold, used sparingly: one accent on a page keeps it an accent. */
+  --color-gold:      #d6a64a;
+  --color-gold-soft: #fdf6e8;
+  --color-gold-line: #ecd9ae;
 
-  --color-danger: #c2410c;
-  --color-danger-bg: #fff1ea;
-  --color-warn: #a16207;
-  --color-warn-bg: #fdf6e3;
-  --color-ok: #1f6a46;
-  --color-ok-bg: #eef7f1;
+  /*
+   * Neutrals carry a trace of the brand green, so white cards sit on the page
+   * rather than floating on a cold grey.
+   */
+  --color-ink-50:  #f5f7f5;
+  --color-ink-100: #edf0ed;
+  --color-ink-200: #e0e5e1;
+  --color-ink-300: #c8d0ca;
+  --color-ink-400: #98a49b;
+  --color-ink-500: #6b776e;
+  --color-ink-600: #4f5a53;
+  --color-ink-700: #3a443e;
+  --color-ink-800: #262e29;
+  --color-ink-900: #121815;
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --color-danger: #b4401a;
+  --color-danger-bg: #fdf0ea;
+  --color-warn: #96681a;
+  --color-warn-bg: #fdf6e8;
+  --color-ok: #176b4a;
+  --color-ok-bg: #eef6f1;
 
-  --radius-card: 0.625rem;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --radius-card: 14px;
+  --radius-input: 10px;
+
+  /* Two steps only: resting, and lifted. More than that reads as noise. */
+  --shadow-card: 0 1px 2px rgba(11, 33, 25, 0.04), 0 1px 3px rgba(11, 33, 25, 0.03);
+  --shadow-lift: 0 4px 10px rgba(11, 33, 25, 0.07), 0 1px 3px rgba(11, 33, 25, 0.04);
+  --shadow-pop:  0 12px 28px rgba(11, 33, 25, 0.12), 0 2px 6px rgba(11, 33, 25, 0.06);
 }
 
 @layer base {
   * { border-color: var(--color-ink-200); }
   html { -webkit-text-size-adjust: 100%; }
+
   body {
     background: var(--color-ink-50);
     color: var(--color-ink-900);
     font-family: var(--font-sans);
     font-size: 14px;
+    font-feature-settings: "cv05" 1, "ss01" 1;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-  ::selection { background: var(--color-brand-200); }
+
+  h1, h2, h3 { letter-spacing: -0.012em; }
+
+  ::selection { background: var(--color-brand-200); color: var(--color-brand-900); }
   table { border-collapse: separate; border-spacing: 0; }
   input, select, textarea, button { font: inherit; }
-  [type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .55; }
+  [type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .5; }
+  [type="date"]::-webkit-calendar-picker-indicator:hover { opacity: .85; }
+
+  /* One ring style everywhere, so focus never looks borrowed from the browser. */
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--color-brand-500) 55%, transparent);
+    outline-offset: 2px;
+  }
+
+  /* Respect a person who has asked their system to stop animating things. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
 
 @layer utilities {
   .tabular { font-variant-numeric: tabular-nums; }
   .sku { font-family: var(--font-mono); font-size: 0.8125rem; letter-spacing: -0.01em; }
+
   .scrollbar-thin { scrollbar-width: thin; scrollbar-color: var(--color-ink-300) transparent; }
-  .scrollbar-thin::-webkit-scrollbar { height: 9px; width: 9px; }
-  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--color-ink-300); border-radius: 9999px; }
+  .scrollbar-thin::-webkit-scrollbar { height: 10px; width: 10px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--color-ink-300); border-radius: 9999px; border: 3px solid transparent; background-clip: content-box; }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: var(--color-ink-400); background-clip: content-box; }
   .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+
+  /* The sidebar's own scrollbar, on a dark ground. */
+  .scrollbar-dark { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+  .scrollbar-dark::-webkit-scrollbar { width: 8px; }
+  .scrollbar-dark::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 9999px; }
+  .scrollbar-dark::-webkit-scrollbar-track { background: transparent; }
 }
