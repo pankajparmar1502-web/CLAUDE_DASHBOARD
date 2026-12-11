@@ -220,6 +220,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     const day = l.payment_date?.slice(0, 10);
     if (!day || day < from || day > to) continue;
     if (!l.sku) continue;
+    // Only lines the platform actually paid out on. A return arrives as its own
+    // negative line and a cancelled one as a zero: counting either as a unit
+    // sold would drag the average towards a number that is neither what a sale
+    // fetches nor what a return costs, and the gap against the target price
+    // would then look like a shortfall on every sale.
+    if (Number(l.settlement ?? 0) <= 0) continue;
     const master = toMaster(l.sku);
     if (!master) continue;
     const platform = (l.platform ?? "").toLowerCase() === "flipkart" ? "Flipkart" : "Meesho";

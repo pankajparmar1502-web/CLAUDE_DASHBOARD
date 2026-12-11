@@ -614,10 +614,13 @@ export function FinanceView(props: {
             <CardHeader><CardTitle>Biggest gaps against the target price</CardTitle></CardHeader>
             <CardBody className="space-y-3">
               <DivergingBars items={gapByMaster} empty="No settlement lines matched a SKU yet." />
-              <p className="text-xs text-ink-500">
+              <p className="text-xs leading-relaxed text-ink-500">
                 Left and red is settling <strong>below</strong> the target price; right and green is above.
                 A gap is not by itself a loss &mdash; it is the difference from what the pricing sheet expects,
                 and the reason has to be read off the settlement file.
+                {" "}Only paid lines count as units here: returns arrive as their own negative lines and are
+                left out, so this compares what a <strong>sale</strong> fetches against the target. What returns
+                cost is on the Marketplace Settlements tab, under return shipping.
               </p>
             </CardBody>
           </Card>
