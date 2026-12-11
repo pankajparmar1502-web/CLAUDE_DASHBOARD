@@ -17,6 +17,20 @@ import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 
+/** The settlement components a card can open. */
+export type PayoutPart =
+  | "settlement" | "commission" | "return_charges" | "ads" | "tax" | "recovery" | "compensation";
+
+export const PART_LABEL: Record<PayoutPart, string> = {
+  settlement: "Net settlement",
+  commission: "Marketplace fees & commission",
+  return_charges: "Return shipping",
+  ads: "Advertisement",
+  tax: "Tax (TCS/TDS/GST)",
+  recovery: "Platform recovery",
+  compensation: "Compensation",
+};
+
 export type PayoutGroup = {
   platform: string; firm: string; lines: number; orders: number;
   settlement: number; commission: number; return_charges: number; ads: number;
@@ -55,16 +69,30 @@ function Money({ v }: { v: number }) {
   return <span className={v < 0 ? "text-danger" : "text-ink-900"}>{rupees(v)}</span>;
 }
 
-function MoneyCard({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
-  return (
-    <div className={strong
-      ? "rounded-card border border-ink-300 bg-ink-100/60 px-3 py-2.5"
-      : "rounded-card border border-ink-200 bg-white px-3 py-2.5"}>
+function MoneyCard({ label, value, strong, selected, onClick }: {
+  label: string; value: number; strong?: boolean; selected?: boolean; onClick?: () => void;
+}) {
+  const body = (
+    <>
       <div className="text-[12px] leading-tight text-ink-500">{label}</div>
       <div className={`tabular mt-1 text-[17px] font-semibold ${value < 0 ? "text-danger" : "text-ink-900"}`}>
         {rupees(value)}
       </div>
-    </div>
+    </>
+  );
+
+  const shell = [
+    "w-full rounded-card border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150",
+    selected ? "border-brand-500 bg-brand-50 shadow-lift ring-1 ring-brand-500/20"
+      : strong ? "border-ink-300 bg-ink-100/60" : "border-ink-200 bg-white",
+    onClick ? "cursor-pointer hover:border-brand-300 hover:shadow-lift" : "",
+  ].join(" ");
+
+  if (!onClick) return <div className={shell}>{body}</div>;
+  return (
+    <button type="button" onClick={onClick} aria-pressed={!!selected} className={shell}>
+      {body}
+    </button>
   );
 }
 
@@ -85,6 +113,7 @@ export function FinanceView(props: {
   const [stackSku, setStackSku] = useState("");
   const [payPlatform, setPayPlatform] = useState("");
   const [payFirm, setPayFirm] = useState("");
+  const [payPart, setPayPart] = useState<PayoutPart | null>(null);
 
   const refresh = () => startTransition(() => router.refresh());
   const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
@@ -354,20 +383,51 @@ export function FinanceView(props: {
           </div>
 
           <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
-            <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong />
-            <MoneyCard label="Marketplace fees & commission" value={payoutTotal.commission} />
-            <MoneyCard label="Return shipping" value={payoutTotal.return_charges} />
-            <MoneyCard label="Advertisement" value={payoutTotal.ads} />
-            <MoneyCard label="Tax (TCS/TDS/GST)" value={payoutTotal.tax} />
-            <MoneyCard label="Platform recovery" value={payoutTotal.recovery} />
-            <MoneyCard label="Compensation" value={payoutTotal.compensation} />
+            <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong
+              selected={payPart === "settlement"} onClick={() => setPayPart(payPart === "settlement" ? null : "settlement")} />
+            <MoneyCard label="Marketplace fees & commission" value={payoutTotal.commission}
+              selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
+            <MoneyCard label="Return shipping" value={payoutTotal.return_charges}
+              selected={payPart === "return_charges"} onClick={() => setPayPart(payPart === "return_charges" ? null : "return_charges")} />
+            <MoneyCard label="Advertisement" value={payoutTotal.ads}
+              selected={payPart === "ads"} onClick={() => setPayPart(payPart === "ads" ? null : "ads")} />
+            <MoneyCard label="Tax (TCS/TDS/GST)" value={payoutTotal.tax}
+              selected={payPart === "tax"} onClick={() => setPayPart(payPart === "tax" ? null : "tax")} />
+            <MoneyCard label="Platform recovery" value={payoutTotal.recovery}
+              selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />
+            <MoneyCard label="Compensation" value={payoutTotal.compensation}
+              selected={payPart === "compensation"} onClick={() => setPayPart(payPart === "compensation" ? null : "compensation")} />
           </div>
 
           <p className="mb-4 text-[13px] text-ink-600">
             Payment date wise · <strong className="tabular text-ink-900">{count(payoutTotal.lines)}</strong> order lines
             {"  ·  "}Other adjustments <strong className="tabular text-ink-900">{rupees(payoutTotal.other)}</strong>.
             A minus means the platform deducted it. These are the marketplace&rsquo;s own figures, added up as reported.
+            {" "}Click a card to see which accounts it came from.
           </p>
+
+          {payPart ? (
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>{PART_LABEL[payPart]} &middot; by account</CardTitle>
+                <Button size="sm" onClick={() => setPayPart(null)}>Close</Button>
+              </CardHeader>
+              <CardBody>
+                <BarList
+                  items={payoutRows
+                    .map((p) => ({ name: `${p.firm} · ${p.platform}`, value: p[payPart] }))
+                    .filter((x) => x.value !== 0)}
+                  colour={payPart === "settlement" || payPart === "compensation" ? FIN.over : FIN.short}
+                  limit={20}
+                  empty="Nothing under this heading in the chosen range."
+                />
+                <p className="mt-3 text-xs text-ink-500">
+                  Bars are drawn on the size of each figure, so a deduction and a credit of the same size look
+                  the same length; the amount beside it carries the sign.
+                </p>
+              </CardBody>
+            </Card>
+          ) : null}
 
           <Card className="mb-4">
             <CardHeader><CardTitle>Firm-wise payout</CardTitle></CardHeader>
