@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleAlert, Copy, Download, ExternalLink, Images, RefreshCw, Save, Search } from "lucide-react";
+import { Check, CircleAlert, Copy, Download, ExternalLink, Images, RefreshCw, Save } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SkuPicker } from "@/components/ui/sku-picker";
 import { Badge } from "@/components/ui/badge";
 import { rupees } from "@/lib/utils";
 import { formatParcel, type Parcel, type Weight } from "@/lib/parcel";
@@ -173,7 +174,12 @@ export function ListingKitView({
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SkuPicker masters={masters} sku={sku} onPick={(code) => router.push(`/listing-kit?sku=${encodeURIComponent(code)}`)} />
+        <SkuPicker
+          className="w-80"
+          options={masters.map((m) => ({ code: m.code, hint: m.category }))}
+          value={sku}
+          onPick={(code) => router.push(`/listing-kit?sku=${encodeURIComponent(code)}`)}
+        />
         {photos ? <Badge tone="ok">{photos} photos</Badge> : <Badge tone="warn">No photos</Badge>}
         {priced ? null : <Badge tone="warn">No price in Finance</Badge>}
       </div>
@@ -303,60 +309,6 @@ export function ListingKitView({
         </Card>
       </div>
     </>
-  );
-}
-
-/**
- * Typing filters the list, which beats scrolling a dropdown of a few hundred
- * Master SKUs. The box shows the SKU currently open and clears to a search the
- * moment it is focused.
- */
-function SkuPicker({ masters, sku, onPick }: {
-  masters: MasterRow[]; sku: string; onPick: (code: string) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-
-  const q = query.trim().toLowerCase();
-  const matches = q
-    ? masters.filter((m) => m.code.toLowerCase().includes(q) || m.category.toLowerCase().includes(q)).slice(0, 40)
-    : masters.slice(0, 40);
-
-  return (
-    <div className="relative w-80">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-      <Input
-        value={open ? query : sku}
-        placeholder="Search Master SKU"
-        className="h-9 pl-9 text-[13px]"
-        onFocus={() => { setOpen(true); setQuery(""); }}
-        // A click lands before the list can be used, so closing waits a moment.
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && matches[0]) { e.preventDefault(); onPick(matches[0].code); setOpen(false); }
-          if (e.key === "Escape") setOpen(false);
-        }}
-      />
-      {open ? (
-        <ul className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-card border border-ink-200 bg-white py-1 shadow-lg">
-          {matches.map((m) => (
-            <li key={m.code}>
-              <button
-                className={m.code === sku
-                  ? "flex w-full items-center justify-between gap-2 bg-brand-50 px-3 py-1.5 text-left text-[13px] text-ink-900"
-                  : "flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[13px] text-ink-700 hover:bg-ink-100"}
-                onMouseDown={(e) => { e.preventDefault(); onPick(m.code); setOpen(false); }}
-              >
-                <span className="sku truncate">{m.code}</span>
-                <span className="shrink-0 text-[11px] text-ink-400">{m.category}</span>
-              </button>
-            </li>
-          ))}
-          {!matches.length ? <li className="px-3 py-2 text-[13px] text-ink-500">No Master SKU matches that.</li> : null}
-        </ul>
-      ) : null}
-    </div>
   );
 }
 

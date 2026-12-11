@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
 import { Donut, ProgressRows, StackedRows } from "@/components/ui/charts";
+import { SkuPicker } from "@/components/ui/sku-picker";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { TabStrip } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -27,6 +28,42 @@ type Unmatched = { sku: string; orders: number; platforms: string };
 type Tab = "masters" | "unmatched" | "merged";
 
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
+
+/**
+ * Choosing no longer maps on its own. Picking a master only fills the box;
+ * Merge is what writes it — a stray click on a dropdown used to map a SKU
+ * instantly, and undoing that means hunting it down on the Merged tab.
+ */
+function MergeCell({ sku, codes, onDone }: {
+  sku: string; codes: string[]; onDone: (r: { ok: boolean; message: string }) => void;
+}) {
+  const [chosen, setChosen] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <div className="flex items-center gap-2">
+      <SkuPicker
+        className="w-64"
+        options={codes.map((code) => ({ code }))}
+        value={chosen}
+        near={sku}
+        onPick={setChosen}
+        placeholder="Search Master SKU…"
+      />
+      <Button
+        size="sm"
+        variant={chosen ? "primary" : "outline"}
+        disabled={!chosen || busy}
+        onClick={async () => {
+          setBusy(true);
+          onDone(await mapRawSku(sku, chosen));
+          setBusy(false);
+          setChosen("");
+        }}
+      >{busy ? "Merging…" : "Merge"}</Button>
+    </div>
+  );
+}
 
 export function SkusView(props: {
   rangeKey: RangeKey; from: string; to: string; initialTab: string;
@@ -325,14 +362,7 @@ export function SkusView(props: {
                   <Td className="tabular text-right">{count(u.orders)}</Td>
                   <Td className="text-ink-600">{u.platforms}</Td>
                   <Td>
-                    <Select
-                      defaultValue=""
-                      className="h-8 max-w-xs text-[13px]"
-                      onChange={async (e) => { if (e.target.value) after(await mapRawSku(u.sku, e.target.value)); }}
-                    >
-                      <option value="">Choose a Master SKU&hellip;</option>
-                      {props.masterCodes.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </Select>
+                    <MergeCell sku={u.sku} codes={props.masterCodes} onDone={after} />
                   </Td>
                 </Tr>
               ))}
