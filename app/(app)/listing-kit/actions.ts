@@ -13,7 +13,13 @@ const numOrNull = (v: FormDataEntryValue | null) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** Listing content for one Master SKU: the title, copy and box it ships in. */
+/**
+ * Listing content for one Master SKU.
+ *
+ * The per-marketplace sizes are overrides: left empty they stay null, and the
+ * parcel falls back to whatever the packaging recipe says, which is where the
+ * size should normally come from.
+ */
 export async function saveListing(form: FormData): Promise<Result> {
   await requireStaff();
   const sku = String(form.get("sku") ?? "").trim();
@@ -24,11 +30,13 @@ export async function saveListing(form: FormData): Promise<Result> {
     product_title: String(form.get("product_title") ?? "").trim(),
     description: String(form.get("description") ?? "").trim(),
     keywords: String(form.get("keywords") ?? "").trim(),
-    listing_category: String(form.get("listing_category") ?? "").trim() || "General",
-    length_cm: numOrNull(form.get("length_cm")),
-    width_cm: numOrNull(form.get("width_cm")),
-    height_cm: numOrNull(form.get("height_cm")),
     weight_g: numOrNull(form.get("weight_g")),
+    meesho_length_cm: numOrNull(form.get("meesho_length_cm")),
+    meesho_width_cm: numOrNull(form.get("meesho_width_cm")),
+    meesho_height_cm: numOrNull(form.get("meesho_height_cm")),
+    flipkart_length_cm: numOrNull(form.get("flipkart_length_cm")),
+    flipkart_width_cm: numOrNull(form.get("flipkart_width_cm")),
+    flipkart_height_cm: numOrNull(form.get("flipkart_height_cm")),
     updated_at: new Date().toISOString(),
   };
 

@@ -134,7 +134,7 @@ export function SkusView(props: {
         { name: "Title", done: done("Title") },
         { name: "Description", done: done("Description") },
         { name: "Keywords", done: done("Keywords") },
-        { name: "Dimensions", done: done("Dimensions") },
+        { name: "Shipping size", done: done("Shipping size") },
         { name: "Price saved", done: ecom.filter((m) => m.priced).length },
       ],
     };

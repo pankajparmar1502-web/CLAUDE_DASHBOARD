@@ -1,29 +1,107 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CircleAlert, Download, ExternalLink, Images, RefreshCw, Save } from "lucide-react";
+import { Check, CircleAlert, Copy, Download, ExternalLink, Images, RefreshCw, Save } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { listingGaps } from "@/lib/listing-kit";
+import { rupees } from "@/lib/utils";
+import { formatParcel, type Parcel, type Weight } from "@/lib/parcel";
 import type { ImageGallery } from "@/lib/listing-images";
 import { saveListing } from "./actions";
 
-export type MasterRow = { code: string; category: string | null; shop_only: boolean | null };
+export type MasterRow = { code: string; category: string; shopOnly: boolean };
+
 export type ListingRow = {
   sku: string; product_title: string | null; description: string | null; keywords: string | null;
-  listing_category: string | null;
-  length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_g: number | null;
+  weight_g: number | null;
+  length_cm: number | null; width_cm: number | null; height_cm: number | null;
+  meesho_length_cm: number | null; meesho_width_cm: number | null; meesho_height_cm: number | null;
+  flipkart_length_cm: number | null; flipkart_width_cm: number | null; flipkart_height_cm: number | null;
 };
 
-type SyncReply = {
-  ok?: boolean; error?: string;
-  counts?: { added: number; updated: number; unchanged: number; missing: number };
-  withoutFolder?: string[];
-};
+export type PlatformFacts = { price: number | null; parcel: Parcel | null; weight: Weight | null };
 
-export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]; listing: ListingRow | null; sku: string }) {
+/** Copies the bare value, which is what a marketplace form wants pasted in. */
+function CopyButton({ value, label }: { value: string | null; label: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 1400);
+    return () => clearTimeout(t);
+  }, [done]);
+
+  return (
+    <Button
+      size="sm"
+      disabled={!value}
+      title={value ? `Copy ${label}` : `${label} is not worked out yet`}
+      onClick={async () => {
+        if (!value) return;
+        try { await navigator.clipboard.writeText(value); setDone(true); }
+        catch { window.prompt(`Copy ${label}`, value); }
+      }}
+    >
+      {done ? <Check className="h-4 w-4 text-ok" strokeWidth={2} /> : <Copy className="h-4 w-4" strokeWidth={1.75} />}
+      {done ? "Copied" : "Copy"}
+    </Button>
+  );
+}
+
+function Fact({ label, value, copy, note }: {
+  label: string; value: React.ReactNode; copy: string | null; note?: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-ink-100 py-2.5 last:border-0">
+      <div className="min-w-0">
+        <div className="text-[13px] text-ink-500">{label}</div>
+        <div className="tabular mt-0.5 text-[15px] font-semibold text-ink-900">{value}</div>
+        {note ? <div className="mt-0.5 text-[12px] text-ink-500">{note}</div> : null}
+      </div>
+      <CopyButton value={copy} label={label} />
+    </div>
+  );
+}
+
+function PlatformCard({ name, facts, priced }: { name: string; facts: PlatformFacts; priced: boolean }) {
+  const { price, parcel, weight } = facts;
+  return (
+    <Card>
+      <CardHeader><CardTitle>{name}</CardTitle></CardHeader>
+      <CardBody className="py-0">
+        <Fact
+          label={`${name} selling price`}
+          value={price == null ? <span className="text-ink-400">—</span> : rupees(price)}
+          copy={price == null ? null : price.toFixed(2)}
+          note={priced ? undefined : "No purchase cost saved in Finance yet"}
+        />
+        <Fact
+          label={`${name} parcel size (L × W × H)`}
+          value={parcel ? formatParcel(parcel) : <span className="text-ink-400">—</span>}
+          copy={parcel ? `${parcel.lengthCm} x ${parcel.widthCm} x ${parcel.heightCm}` : null}
+          note={parcel ? parcel.from : "Set the packaging recipe, or enter a size below"}
+        />
+        <Fact
+          label={`${name} listing weight`}
+          value={weight ? `${weight.listingG} g` : <span className="text-ink-400">—</span>}
+          copy={weight ? String(weight.listingG) : null}
+          note={weight
+            ? `${weight.actualG == null ? "Actual not available" : `Actual ${weight.actualG} g`} · Volumetric ${weight.volumetricG} g`
+            : undefined}
+        />
+      </CardBody>
+    </Card>
+  );
+}
+
+export function ListingKitView({
+  masters, sku, listing, hsn, gstPercent, priced, meesho, flipkart,
+}: {
+  masters: MasterRow[]; sku: string; listing: ListingRow | null;
+  hsn: string; gstPercent: number | null; priced: boolean; marginPercent: number;
+  meesho: PlatformFacts; flipkart: PlatformFacts;
+}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -50,16 +128,6 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
   }, [sku]);
 
   const photos = gallery ? gallery.sets.reduce((n, s) => n + s.images.length, 0) + gallery.common.length : 0;
-  const gaps = listingGaps({
-    sku,
-    product_title: listing?.product_title ?? null,
-    description: listing?.description ?? null,
-    keywords: listing?.keywords ?? null,
-    length_cm: listing?.length_cm ?? null,
-    width_cm: listing?.width_cm ?? null,
-    height_cm: listing?.height_cm ?? null,
-    weight_g: listing?.weight_g ?? null,
-  }, photos);
 
   async function sync() {
     setSyncing(true);
@@ -68,12 +136,10 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
       const res = await fetch("/api/listing-images", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sku }),
       });
-      const body = (await res.json()) as SyncReply;
+      const body = (await res.json()) as { error?: string; counts?: { added: number; updated: number; unchanged: number; missing: number } };
       if (!res.ok || body.error) throw new Error(body.error || "Sync failed");
       const c = body.counts;
-      setPhotoNote(c
-        ? `${c.added} new, ${c.updated} changed, ${c.unchanged} unchanged${c.missing ? `, ${c.missing} no longer in Drive` : ""}.`
-        : "Done.");
+      setPhotoNote(c ? `${c.added} new, ${c.updated} changed, ${c.unchanged} unchanged${c.missing ? `, ${c.missing} no longer in Drive` : ""}.` : "Done.");
       startTransition(() => router.refresh());
     } catch (e) {
       setPhotoNote(e instanceof Error ? e.message : "Sync failed");
@@ -85,21 +151,39 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Select
-          value={sku}
-          onChange={(e) => router.push(`/listing-kit?sku=${encodeURIComponent(e.target.value)}`)}
-          className="h-9 w-72 text-[13px]"
-        >
+        <Select value={sku} onChange={(e) => router.push(`/listing-kit?sku=${encodeURIComponent(e.target.value)}`)}
+          className="h-9 w-72 text-[13px]">
           {masters.map((m) => <option key={m.code} value={m.code}>{m.code}</option>)}
         </Select>
-        {gaps.length === 0
-          ? <Badge tone="ok">Ready to list</Badge>
-          : <span className="flex flex-wrap gap-1">{gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
+        {photos ? <Badge tone="ok">{photos} photos</Badge> : <Badge tone="warn">No photos</Badge>}
+        {priced ? null : <Badge tone="warn">No price in Finance</Badge>}
       </div>
 
       {note ? (
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}
+
+      <Card className="mb-4">
+        <CardHeader><CardTitle>Tax</CardTitle></CardHeader>
+        <CardBody className="py-0">
+          <Fact label="HSN code" value={hsn || <span className="text-ink-400">—</span>} copy={hsn || null} />
+          <Fact label="GST %" value={gstPercent == null ? <span className="text-ink-400">—</span> : `${gstPercent}%`}
+            copy={gstPercent == null ? null : String(gstPercent)} />
+        </CardBody>
+      </Card>
+
+      <div className="mb-4 grid gap-4 lg:grid-cols-2">
+        <PlatformCard name="Meesho" facts={meesho} priced={priced} />
+        <PlatformCard name="Flipkart" facts={flipkart} priced={priced} />
+      </div>
+
+      <p className="mb-4 text-xs leading-relaxed text-ink-500">
+        Price comes from the Finance pricing breakdown, HSN and GST from the same place, and the parcel size
+        from the packaging recipe — the box if one is packed, otherwise that marketplace&rsquo;s courier bag,
+        converted from inches. Listing weight is the greater of the actual weight and the volumetric weight
+        (L × W × H ÷ 5000 × 1000). The price shown here leaves out the return burden, which the Finance
+        screen works out against real dispatches.
+      </p>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
         <Card>
@@ -117,43 +201,57 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
             >
               <input type="hidden" name="sku" value={sku} />
 
-              <Field label="Product title">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-ink-600">Product title</span>
                 <Input name="product_title" defaultValue={listing?.product_title ?? ""} placeholder="What a buyer sees first" />
-              </Field>
+              </label>
 
-              <Field label="Listing category">
-                <Input name="listing_category" defaultValue={listing?.listing_category ?? ""} placeholder="e.g. Seeds, Plants, Tools" />
-              </Field>
-
-              <Field label="Description">
-                <textarea
-                  name="description"
-                  defaultValue={listing?.description ?? ""}
-                  rows={7}
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-ink-600">Description</span>
+                <textarea name="description" defaultValue={listing?.description ?? ""} rows={7}
                   placeholder="What it is, what it does, how to use it, what arrives in the box."
-                  className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
-                />
-              </Field>
+                  className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              </label>
 
-              <Field label="Keywords">
-                <textarea
-                  name="keywords"
-                  defaultValue={listing?.keywords ?? ""}
-                  rows={3}
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-ink-600">Keywords</span>
+                <textarea name="keywords" defaultValue={listing?.keywords ?? ""} rows={3}
                   placeholder="The words a buyer would actually search for, separated by commas."
-                  className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
-                />
-              </Field>
+                  className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              </label>
 
               <div>
-                <span className="mb-1 block text-xs font-medium text-ink-600">Shipping box</span>
-                <div className="grid grid-cols-4 gap-2">
-                  <Input name="length_cm" type="number" step="0.1" min="0" defaultValue={listing?.length_cm ?? ""} placeholder="L cm" />
-                  <Input name="width_cm" type="number" step="0.1" min="0" defaultValue={listing?.width_cm ?? ""} placeholder="W cm" />
-                  <Input name="height_cm" type="number" step="0.1" min="0" defaultValue={listing?.height_cm ?? ""} placeholder="H cm" />
-                  <Input name="weight_g" type="number" step="1" min="0" defaultValue={listing?.weight_g ?? ""} placeholder="g" />
+                <span className="mb-1 block text-xs font-medium text-ink-600">Actual product weight</span>
+                <Input name="weight_g" type="number" step="1" min="0" defaultValue={listing?.weight_g ?? ""} placeholder="grams" className="w-40" />
+                <p className="mt-1 text-xs text-ink-500">
+                  Leave it empty and the volumetric weight stands alone, and the cards say so.
+                </p>
+              </div>
+
+              <div className="space-y-2 rounded-card border border-ink-200 p-3">
+                <span className="block text-xs font-medium text-ink-600">Shipping material size</span>
+                <p className="text-xs text-ink-500">
+                  Only fill these in to override the packaging recipe. Each marketplace ships in its own bag,
+                  so the two are kept apart.
+                </p>
+
+                <div>
+                  <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-ink-500">Meesho</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Input name="meesho_length_cm" type="number" step="0.1" min="0" defaultValue={listing?.meesho_length_cm ?? ""} placeholder="L cm" />
+                    <Input name="meesho_width_cm" type="number" step="0.1" min="0" defaultValue={listing?.meesho_width_cm ?? ""} placeholder="W cm" />
+                    <Input name="meesho_height_cm" type="number" step="0.1" min="0" defaultValue={listing?.meesho_height_cm ?? ""} placeholder="H cm" />
+                  </div>
                 </div>
-                <p className="mt-1 text-xs text-ink-500">Centimetres and grams, as the parcel actually ships.</p>
+
+                <div>
+                  <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-ink-500">Flipkart</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Input name="flipkart_length_cm" type="number" step="0.1" min="0" defaultValue={listing?.flipkart_length_cm ?? ""} placeholder="L cm" />
+                    <Input name="flipkart_width_cm" type="number" step="0.1" min="0" defaultValue={listing?.flipkart_width_cm ?? ""} placeholder="W cm" />
+                    <Input name="flipkart_height_cm" type="number" step="0.1" min="0" defaultValue={listing?.flipkart_height_cm ?? ""} placeholder="H cm" />
+                  </div>
+                </div>
               </div>
 
               <Button type="submit" variant="primary" disabled={saving}>
@@ -173,12 +271,6 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
             </Button>
           </CardHeader>
           <CardBody className="space-y-4">
-            <p className="text-[13px] leading-relaxed text-ink-600">
-              The photos stay in Drive. This screen reads them live and keeps a register of which file belongs
-              to this SKU, so the counts on the SKUs screen are right. Nothing here copies, moves or deletes a
-              file in Drive.
-            </p>
-
             {photoNote ? <p className="text-[13px] text-ink-700">{photoNote}</p> : null}
 
             {gallery?.sets.map((set) => (
@@ -189,10 +281,8 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
                     <span className="ml-2 text-xs font-normal text-ink-500">{set.images.length} own + {gallery.common.length} shared</span>
                   </h3>
                   {set.images.length || gallery.common.length ? (
-                    <a
-                      href={`/api/listing-images/zip?sku=${encodeURIComponent(sku)}&firm=${encodeURIComponent(set.firm)}&catalog=${encodeURIComponent(set.name)}`}
-                      className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-700 hover:underline"
-                    >
+                    <a href={`/api/listing-images/zip?sku=${encodeURIComponent(sku)}&firm=${encodeURIComponent(set.firm)}&catalog=${encodeURIComponent(set.name)}`}
+                      className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-700 hover:underline">
                       <Download className="h-3.5 w-3.5" strokeWidth={1.75} /> ZIP
                     </a>
                   ) : null}
@@ -229,15 +319,6 @@ export function ListingKitView({ masters, listing, sku }: { masters: MasterRow[]
         </Card>
       </div>
     </>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium text-ink-600">{label}</span>
-      {children}
-    </label>
   );
 }
 

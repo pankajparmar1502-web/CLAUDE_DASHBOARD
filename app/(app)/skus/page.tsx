@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { readOrdersInRange, readActiveState, readAll } from "@/lib/orders";
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
 import { listingGaps, type ListingContent } from "@/lib/listing-kit";
+import { parcelFor } from "@/lib/parcel";
+import type { Material, RecipeItem } from "@/lib/packaging";
 import { resolveRange, type RangeKey } from "@/lib/ist";
 import { SkusView, type MasterRow, type MergedRow } from "./skus-view";
 
@@ -17,7 +19,7 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
   const supabase = await createClient();
-  const [masters, mappings, listings, images, pricing, orders, active] = await Promise.all([
+  const [masters, mappings, listings, images, recipes, materials, pricing, orders, active] = await Promise.all([
     readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
       supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
     readAll<Mapping>((a, b) =>
@@ -26,6 +28,11 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
       supabase.from("sku_listings").select("sku,product_title,description,keywords,length_cm,width_cm,height_cm,weight_g").range(a, b)),
     readAll<{ sku: string; firm: string; status: string }>((a, b) =>
       supabase.from("listing_images").select("sku,firm,status").eq("status", "active").range(a, b)),
+    readAll<{ sku: string; items: unknown }>((a, b) =>
+      supabase.from("packaging_recipes").select("sku,items").range(a, b)),
+    readAll<Material>((a, b) => supabase.from("packaging_materials").select(
+      "id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size",
+    ).range(a, b)),
     readAll<{ sku: string; purchase_cost: number; margin_percent: number }>((a, b) =>
       supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").range(a, b)),
     readOrdersInRange(from, to),
@@ -34,6 +41,17 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
 
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
   const listingBySku = new Map(listings.map((l) => [l.sku, l]));
+
+  // A SKU is not short of a shipping size when its packaging recipe already
+  // gives one for either marketplace; the size is read off the recipe rather
+  // than typed in per listing.
+  const sized = new Set(
+    recipes.flatMap((r) => {
+      const items = Array.isArray(r.items) ? (r.items as RecipeItem[]) : [];
+      const has = parcelFor(items, materials, "meesho") ?? parcelFor(items, materials, "flipkart");
+      return has ? [r.sku] : [];
+    }),
+  );
   const pricedSkus = new Set(pricing.map((p) => p.sku));
 
   const photoCount = new Map<string, number>();
@@ -66,7 +84,7 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     merged: (mergedByMaster.get(m.code) ?? []).length,
     photos: photoCount.get(m.code) ?? 0,
     priced: pricedSkus.has(m.code),
-    gaps: listingGaps(listingBySku.get(m.code), photoCount.get(m.code) ?? 0),
+    gaps: listingGaps(listingBySku.get(m.code), photoCount.get(m.code) ?? 0, sized.has(m.code)),
   }));
 
   const mergedRows: MergedRow[] = mappings

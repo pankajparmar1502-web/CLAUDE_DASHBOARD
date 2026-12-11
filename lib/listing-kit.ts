@@ -14,19 +14,25 @@ export type ListingContent = {
   weight_g: number | null;
 };
 
-export type Gap = "Title" | "Description" | "Keywords" | "Dimensions" | "Product photos";
+export type Gap = "Title" | "Description" | "Keywords" | "Shipping size" | "Product photos";
 
+/**
+ * `hasPackagingSize` is true when the SKU has a packaging recipe that gives a
+ * parcel size on its own. The shipping size is normally read off that recipe,
+ * so a SKU with one is not short of anything just because nobody typed the
+ * centimetres in by hand.
+ */
 export function listingGaps(
   content: ListingContent | undefined,
   photoCount: number,
+  hasPackagingSize = false,
 ): Gap[] {
   const gaps: Gap[] = [];
   const has = (v: string | null | undefined) => !!v && v.trim().length > 0;
   if (!has(content?.product_title)) gaps.push("Title");
   if (!has(content?.description)) gaps.push("Description");
   if (!has(content?.keywords)) gaps.push("Keywords");
-  const dims = content && content.length_cm && content.width_cm && content.height_cm && content.weight_g;
-  if (!dims) gaps.push("Dimensions");
+  if (!hasPackagingSize) gaps.push("Shipping size");
   if (photoCount <= 0) gaps.push("Product photos");
   return gaps;
 }
