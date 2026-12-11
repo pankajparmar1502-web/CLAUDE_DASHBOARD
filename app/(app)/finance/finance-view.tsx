@@ -17,6 +17,12 @@ import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 
+export type PayoutGroup = {
+  platform: string; firm: string; lines: number; orders: number;
+  settlement: number; commission: number; return_charges: number; ads: number;
+  tax: number; recovery: number; compensation: number; other: number;
+};
+
 export type ExpenseRow = {
   id: string; expense_date: string; firm: string; category: string; amount: number;
   payment_mode: string; paid_to: string; bill_number: string; remark: string;
@@ -43,9 +49,28 @@ const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staf
 const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque", "Other"];
 type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
 
+/** Deductions arrive negative from the marketplace, so red follows the sign. */
+function Money({ v }: { v: number }) {
+  if (!v) return <span className="text-ink-400">—</span>;
+  return <span className={v < 0 ? "text-danger" : "text-ink-900"}>{rupees(v)}</span>;
+}
+
+function MoneyCard({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
+  return (
+    <div className={strong
+      ? "rounded-card border border-ink-300 bg-ink-100/60 px-3 py-2.5"
+      : "rounded-card border border-ink-200 bg-white px-3 py-2.5"}>
+      <div className="text-[12px] leading-tight text-ink-500">{label}</div>
+      <div className={`tabular mt-1 text-[17px] font-semibold ${value < 0 ? "text-danger" : "text-ink-900"}`}>
+        {rupees(value)}
+      </div>
+    </div>
+  );
+}
+
 export function FinanceView(props: {
   rangeKey: RangeKey; from: string; to: string; initialTab: string;
-  expenses: ExpenseRow[]; files: SettlementFileRow[];
+  expenses: ExpenseRow[]; files: SettlementFileRow[]; payout: PayoutGroup[];
   pricing: PricingRow[]; skuSettlement: SkuSettlementRow[];
   categories: string[]; margins: { category: string; margin: number; mapping: number }[];
 }) {
@@ -58,6 +83,8 @@ export function FinanceView(props: {
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
   const [stackSku, setStackSku] = useState("");
+  const [payPlatform, setPayPlatform] = useState("");
+  const [payFirm, setPayFirm] = useState("");
 
   const refresh = () => startTransition(() => router.refresh());
   const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
@@ -138,6 +165,20 @@ export function FinanceView(props: {
       segments: [...costs, { name: "Ads + margin", value: Math.max(0, row.meeshoPrice - spent) }],
     };
   }, [pricedSkus, stackSku]);
+
+  /** The payout rows the platform and firm pickers leave in view. */
+  const payoutRows = useMemo(() => props.payout.filter((p) =>
+    (!payPlatform || p.platform === payPlatform) && (!payFirm || p.firm === payFirm)),
+  [props.payout, payPlatform, payFirm]);
+
+  const payoutTotal = useMemo(() => payoutRows.reduce((t, p) => ({
+    lines: t.lines + p.lines, orders: t.orders + p.orders,
+    settlement: t.settlement + p.settlement, commission: t.commission + p.commission,
+    return_charges: t.return_charges + p.return_charges, ads: t.ads + p.ads,
+    tax: t.tax + p.tax, recovery: t.recovery + p.recovery,
+    compensation: t.compensation + p.compensation, other: t.other + p.other,
+  }), { lines: 0, orders: 0, settlement: 0, commission: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0 }),
+  [payoutRows]);
 
   const settlementTotals = useMemo(() => {
     const m = new Map<string, { files: number; lines: number }>();
@@ -302,6 +343,72 @@ export function FinanceView(props: {
             <StatCard label="Failed files" value={count(props.files.filter((f) => f.status !== "PROCESSED").length)}
               tone={props.files.some((f) => f.status !== "PROCESSED") ? "warn" : "default"} />
           </div>
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-ink-600">Platform</span>
+              <Select value={payPlatform} onChange={(e) => setPayPlatform(e.target.value)} className="h-9 w-48 text-[13px]">
+                <option value="">All platforms</option>
+                {[...new Set(props.payout.map((p) => p.platform))].sort().map((p) => <option key={p} value={p}>{p}</option>)}
+              </Select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-ink-600">Firm</span>
+              <Select value={payFirm} onChange={(e) => setPayFirm(e.target.value)} className="h-9 w-64 text-[13px]">
+                <option value="">All firms</option>
+                {[...new Set(props.payout.map((p) => p.firm))].sort().map((f) => <option key={f} value={f}>{f}</option>)}
+              </Select>
+            </label>
+          </div>
+
+          <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+            <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong />
+            <MoneyCard label="Marketplace fees & commission" value={payoutTotal.commission} />
+            <MoneyCard label="Return shipping" value={payoutTotal.return_charges} />
+            <MoneyCard label="Advertisement" value={payoutTotal.ads} />
+            <MoneyCard label="Tax (TCS/TDS/GST)" value={payoutTotal.tax} />
+            <MoneyCard label="Platform recovery" value={payoutTotal.recovery} />
+            <MoneyCard label="Compensation" value={payoutTotal.compensation} />
+          </div>
+
+          <p className="mb-4 text-[13px] text-ink-600">
+            Payment date wise · <strong className="tabular text-ink-900">{count(payoutTotal.lines)}</strong> order lines
+            {"  ·  "}Other adjustments <strong className="tabular text-ink-900">{rupees(payoutTotal.other)}</strong>.
+            A minus means the platform deducted it. These are the marketplace&rsquo;s own figures, added up as reported.
+          </p>
+
+          <Card className="mb-4">
+            <CardHeader><CardTitle>Firm-wise payout</CardTitle></CardHeader>
+            <CardBody className="p-0">
+              <TableWrap>
+                <Table>
+                  <thead><tr>
+                    <Th>Firm</Th><Th>Platform</Th>
+                    <Th className="text-right">Orders</Th><Th className="text-right">Return shipping</Th>
+                    <Th className="text-right">Fees</Th><Th className="text-right">Ads</Th>
+                    <Th className="text-right">Tax</Th><Th className="text-right">Recovery</Th>
+                    <Th className="text-right">Net amount</Th>
+                  </tr></thead>
+                  <tbody>
+                    {payoutRows.map((p) => (
+                      <Tr key={`${p.platform}-${p.firm}`}>
+                        <Td className="font-medium">{p.firm}</Td>
+                        <Td className="text-ink-600">{p.platform}</Td>
+                        <Td className="tabular text-right">{count(p.orders)}</Td>
+                        <Td className="tabular text-right"><Money v={p.return_charges} /></Td>
+                        <Td className="tabular text-right"><Money v={p.commission} /></Td>
+                        <Td className="tabular text-right"><Money v={p.ads} /></Td>
+                        <Td className="tabular text-right"><Money v={p.tax} /></Td>
+                        <Td className="tabular text-right"><Money v={p.recovery} /></Td>
+                        <Td className="tabular text-right font-semibold"><Money v={p.settlement} /></Td>
+                      </Tr>
+                    ))}
+                    {!payoutRows.length ? <Empty colSpan={9}>No settlement lines paid in this range.</Empty> : null}
+                  </tbody>
+                </Table>
+              </TableWrap>
+            </CardBody>
+          </Card>
+
           <Card className="mb-4">
             <CardHeader><CardTitle>Settlement lines by account</CardTitle></CardHeader>
             <CardBody>

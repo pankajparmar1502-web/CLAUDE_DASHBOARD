@@ -12,6 +12,13 @@ import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, 
 
 export const dynamic = "force-dynamic";
 
+type SettlementLine = {
+  sku: string | null; ref: string | null; platform: string; firm: string;
+  settlement: number; return_charges: number; commission: number; ads: number;
+  tax: number; recovery: number; compensation: number; other: number;
+  payment_date: string | null;
+};
+
 type Search = { range?: string; from?: string; to?: string; tab?: string };
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -29,8 +36,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       readAll<SettlementFileRow>((a, b) =>
         supabase.from("settlement_files").select("drive_file_id,file_name,drive_path,platform,firm,status,line_count,synced_at")
           .order("synced_at", { ascending: false }).range(a, b)),
-      readAll<{ sku: string | null; platform: string; firm: string; settlement: number; return_charges: number; payment_date: string | null }>((a, b) =>
-        supabase.from("settlement_lines").select("sku,platform,firm,settlement,return_charges,payment_date").range(a, b)),
+      readAll<SettlementLine>((a, b) =>
+        supabase.from("settlement_lines").select(
+          "sku,ref,platform,firm,settlement,return_charges,commission,ads,tax,recovery,compensation,other,payment_date",
+        ).range(a, b)),
       readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
         supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
       readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
@@ -108,6 +117,55 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     }).sellingPrice;
   };
 
+  /**
+   * Settlement components for the chosen range, grouped by account. Grouping
+   * here rather than on the screen keeps tens of thousands of lines on the
+   * server; the screen only needs to add a few dozen rows together.
+   *
+   * Signs are left exactly as the marketplace reported them: a deduction is
+   * already negative in the file, so nothing is flipped on the way through.
+   */
+  const payoutGroups = (() => {
+    type Group = {
+      platform: string; firm: string; lines: number; orders: number;
+      settlement: number; commission: number; return_charges: number; ads: number;
+      tax: number; recovery: number; compensation: number; other: number;
+    };
+    const map = new Map<string, Group>();
+    const refs = new Map<string, Set<string>>();
+
+    for (const l of lines) {
+      const day = l.payment_date?.slice(0, 10);
+      if (!day || day < from || day > to) continue;
+      const platform = l.platform || "Unknown";
+      const firm = l.firm || "Unassigned";
+      const key = `${platform}|${firm}`;
+      const g = map.get(key) ?? {
+        platform, firm, lines: 0, orders: 0,
+        settlement: 0, commission: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0,
+      };
+      g.lines += 1;
+      g.settlement += Number(l.settlement ?? 0);
+      g.commission += Number(l.commission ?? 0);
+      g.return_charges += Number(l.return_charges ?? 0);
+      g.ads += Number(l.ads ?? 0);
+      g.tax += Number(l.tax ?? 0);
+      g.recovery += Number(l.recovery ?? 0);
+      g.compensation += Number(l.compensation ?? 0);
+      g.other += Number(l.other ?? 0);
+      map.set(key, g);
+
+      if (l.ref) {
+        const seen = refs.get(key) ?? new Set<string>();
+        seen.add(l.ref);
+        refs.set(key, seen);
+      }
+    }
+
+    for (const [key, g] of map) g.orders = refs.get(key)?.size ?? 0;
+    return [...map.values()].sort((a, b) => b.settlement - a.settlement);
+  })();
+
   const pricing: PricingRow[] = masters.map((m) => {
     const saved = inputBySku.get(m.code);
     const rule = categoryMargin(margins, m.category);
@@ -178,6 +236,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "expenses"}
       expenses={expenses}
       files={files}
+      payout={payoutGroups}
       pricing={pricing}
       skuSettlement={skuSettlement}
       categories={[...new Set(masters.map((m) => m.category))].sort()}
