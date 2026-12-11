@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, FolderTree, Store, Link2, Package, Boxes, Wallet,
-  ListTodo, CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Sparkles, Leaf,
+  CalendarClock, Settings, Users, LogOut, Menu, X, DatabaseBackup, Sparkles, Leaf,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -31,7 +31,6 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
     ]},
     { title: "Accounts", items: [{ href: "/finance", label: "Finance", icon: Wallet }] },
     { title: "Team", items: [
-      { href: "/tasks", label: "Tasks", icon: ListTodo },
       { href: "/attendance", label: "Attendance & Salary", icon: CalendarClock },
     ]},
     { title: "Admin", adminOnly: true, items: [
