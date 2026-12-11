@@ -87,7 +87,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     custReturns.set(key, (custReturns.get(key) ?? 0) + 1);
   }
 
-  // Average cost of a charged return, per platform, from the settlement sheets.
+  /**
+   * Average cost of a charged return, per platform, from every settlement
+   * sheet rather than the chosen range. This feeds the price, and a price that
+   * moved every time someone looked at a different week would be useless — a
+   * return rate needs history behind it.
+   */
   const platformReturnCost = new Map<string, { total: number; n: number }>();
   for (const l of lines) {
     const charge = Math.abs(Number(l.return_charges ?? 0));
@@ -202,8 +207,18 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
   // Settlement received per merged SKU, split by own listing and mapped listing.
   const mapped = mappingSkuKeys(mappings);
+  /**
+   * Settlement against the target price, for the chosen range only.
+   *
+   * The range reads the payment date, which is the day the money arrived, not
+   * the day the parcel went out — a settlement file pays for dispatches from
+   * weeks earlier, so those are the two different questions and this screen
+   * answers the first.
+   */
   const cells = new Map<string, { own: Cell; mapped: Cell; master: string; platform: string; sku: string }>();
   for (const l of lines) {
+    const day = l.payment_date?.slice(0, 10);
+    if (!day || day < from || day > to) continue;
     if (!l.sku) continue;
     const master = toMaster(l.sku);
     if (!master) continue;

@@ -550,7 +550,10 @@ export function FinanceView(props: {
           <p className="mb-4 text-[13px] leading-relaxed text-ink-600">
             Average of what the platform actually paid out, per delivered unit. One paid line is one unit;
             returns and RTOs arrive as negative lines and are left out rather than subtracted, so this stays
-            the figure a sale fetches. The date range reads the payment date, not the dispatch date.
+            the figure a sale fetches.
+            {" "}Everything on this tab reads the <strong className="text-ink-800">payment date</strong> — the day the
+            money arrived, not the day the parcel went out. A settlement file pays for dispatches from weeks
+            earlier, so the two never line up.
           </p>
 
           <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
