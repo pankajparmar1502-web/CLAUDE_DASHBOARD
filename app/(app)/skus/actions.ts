@@ -4,7 +4,7 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { payload } from "@/lib/rows";
 
-const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"] as const;
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"] as const;
 
 export async function setShopOnly(code: string, value: boolean): Promise<{ ok: boolean; message: string }> {
   await requireStaff();

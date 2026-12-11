@@ -23,7 +23,7 @@ export type MaterialRow = {
   rollWidthCm: number | null; rollLengthM: number | null;
 };
 
-const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
 /** The kinds a recipe can hold. Printing is charged once per order, not here. */
 const RECIPE_KINDS = MATERIAL_KINDS.filter((k) => k !== "printing");
 const dash = (v: string) => v || "—";

@@ -151,6 +151,7 @@ export function ListingKitView({
   }, [sku]);
 
   const photos = gallery ? gallery.sets.reduce((n, s) => n + s.images.length, 0) + gallery.common.length : 0;
+  const shopOnly = masters.find((m) => m.code === sku)?.shopOnly ?? false;
 
   async function sync() {
     setSyncing(true);
@@ -176,12 +177,23 @@ export function ListingKitView({
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SkuPicker
           className="w-full sm:w-80"
-          options={masters.map((m) => ({ code: m.code, hint: m.category }))}
+          // Shop-only SKUs sink to the bottom and say why they are there, so
+          // a catch-all like MISLENIOUS stops reading as a listing that is
+          // short of its title and photos.
+          options={[...masters]
+            .sort((a, b) => Number(a.shopOnly) - Number(b.shopOnly) || a.code.localeCompare(b.code))
+            .map((m) => ({ code: m.code, hint: m.shopOnly ? "Shop only — not listed" : m.category }))}
           value={sku}
           onPick={(code) => router.push(`/listing-kit?sku=${encodeURIComponent(code)}`)}
         />
-        {photos ? <Badge tone="ok">{photos} photos</Badge> : <Badge tone="warn">No photos</Badge>}
-        {priced ? null : <Badge tone="warn">No price in Finance</Badge>}
+        {shopOnly ? (
+          <Badge tone="neutral">Shop only — not listed on a marketplace</Badge>
+        ) : (
+          <>
+            {photos ? <Badge tone="ok">{photos} photos</Badge> : <Badge tone="warn">No photos</Badge>}
+            {priced ? null : <Badge tone="warn">No price in Finance</Badge>}
+          </>
+        )}
       </div>
 
       {note ? (

@@ -46,7 +46,7 @@ function FlipkartTag({ value, firms }: { value: "mapping" | "own" | ""; firms?: 
   );
 }
 
-const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
 
 /**
  * Choosing no longer maps on its own. Picking a master only fills the box;
@@ -153,7 +153,8 @@ export function SkusView(props: {
     return { title: "Master SKUs", name: "master-skus",
       columns: ["Master SKU", "Category", "Shop / B2B only", "Orders", "Units", "Merged SKUs", "Photos", "Pricing saved", "Flipkart listing", "Listing data pending"],
       rows: masters.map((r) => [r.code, r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No",
-        r.flipkart === "mapping" ? "Flipkart mapping" : r.flipkart === "own" ? "Own listing" : "", r.gaps.join(", ") || "Complete"]) };
+        r.flipkart === "mapping" ? "Flipkart mapping" : r.flipkart === "own" ? "Own listing" : "",
+        r.shopOnly ? "Not listed" : r.gaps.join(", ") || "Complete"]) };
   };
 
   /**
@@ -346,9 +347,14 @@ export function SkusView(props: {
                     <Td className="tabular text-right text-ink-600">{count(r.photos)}</Td>
                     <Td><FlipkartTag value={r.flipkart} /></Td>
                     <Td>
-                      {r.gaps.length === 0
-                        ? <Badge tone="ok">Complete</Badge>
-                        : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
+                      {/* A shop-only SKU is never listed on a marketplace, so
+                          asking it for a title, photos or a shipping size is
+                          noise. It says so plainly instead. */}
+                      {r.shopOnly
+                        ? <Badge tone="neutral">Not listed</Badge>
+                        : r.gaps.length === 0
+                          ? <Badge tone="ok">Complete</Badge>
+                          : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
                     </Td>
                     <Td className="text-right">
                       <a

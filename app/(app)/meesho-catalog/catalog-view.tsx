@@ -17,7 +17,7 @@ export type CatalogItem = {
 };
 
 const LIVE = ["Live", "Active"];
-const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation"];
+const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
 
 export function CatalogView({ platform, rows, pending, accounts }: {
   platform: string; rows: CatalogItem[]; pending: CatalogItem[]; accounts: string[];
