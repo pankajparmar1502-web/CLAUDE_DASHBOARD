@@ -84,7 +84,7 @@ export function ProgressRows({ rows, total, colour = "#176b4a" }: {
       {rows.map((r) => {
         const pct = Math.round((r.done / total) * 100);
         return (
-          <li key={r.name} className="grid grid-cols-[9rem_1fr_7rem] items-center gap-3">
+          <li key={r.name} className="grid grid-cols-[5.5rem_1fr_6rem] items-center gap-2 sm:grid-cols-[9rem_1fr_7rem] sm:gap-3">
             <span className="truncate text-[13px] text-ink-700">{r.name}</span>
             <span className="h-2.5 overflow-hidden rounded-full bg-ink-100">
               <span className="block h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: colour }} />
@@ -123,7 +123,7 @@ export function StackedRows({ rows, keys, colours, limit = 10, empty }: {
     <div className="space-y-3">
       <ul className="space-y-2">
         {sized.map((r) => (
-          <li key={r.name} className="grid grid-cols-[9rem_1fr_3.5rem] items-center gap-3">
+          <li key={r.name} className="grid grid-cols-[6rem_1fr_3.5rem] items-center gap-2 sm:grid-cols-[9rem_1fr_3.5rem] sm:gap-3">
             <span className="truncate text-[13px] text-ink-700" title={r.name}>{r.name}</span>
             <span className="flex h-4 overflow-hidden rounded" style={{ width: `${(r.total / top) * 100}%` }}>
               {keys.map((k) => {

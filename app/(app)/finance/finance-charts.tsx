@@ -30,7 +30,7 @@ export function BarList({ items, colour = FIN.spend, limit = 10, money = true, e
   return (
     <ul className="space-y-2">
       {rows.map((r) => (
-        <li key={r.name} className="grid grid-cols-[11rem_1fr_6.5rem_3rem] items-center gap-3">
+        <li key={r.name} className="grid grid-cols-[5rem_1fr_5.5rem_2.5rem] items-center gap-2 sm:grid-cols-[11rem_1fr_6.5rem_3rem] sm:gap-3">
           <span className="truncate text-[13px] text-ink-700" title={r.name}>{r.name}</span>
           <span className="h-2.5 overflow-hidden rounded-full bg-ink-100">
             <span className="block h-full rounded-full" style={{ width: `${(Math.abs(r.value) / top) * 100}%`, background: colour }} />
@@ -63,7 +63,7 @@ export function DivergingBars({ items, limit = 12, empty }: {
         const short = r.value < 0;
         const width = (Math.abs(r.value) / top) * 50;
         return (
-          <li key={r.name} className="grid grid-cols-[11rem_1fr_7rem] items-center gap-3"
+          <li key={r.name} className="grid grid-cols-[5.5rem_1fr_6rem] items-center gap-2 sm:grid-cols-[11rem_1fr_7rem] sm:gap-3"
             title={r.note ? `${r.name} — ${r.note}` : r.name}>
             <span className="truncate text-[13px] text-ink-700">{r.name}</span>
             <span className="relative flex h-3 items-center">

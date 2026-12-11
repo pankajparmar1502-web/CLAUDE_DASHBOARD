@@ -174,7 +174,7 @@ export function FirmBars({ firms, platforms, metric }: {
   return (
     <ul className="space-y-2.5">
       {firms.map((f) => (
-        <li key={`${id}-${f.firm}`} className="grid grid-cols-[8.5rem_1fr_5.5rem] items-center gap-3">
+        <li key={`${id}-${f.firm}`} className="grid grid-cols-[5.5rem_1fr_5rem] items-center gap-2 sm:grid-cols-[8.5rem_1fr_5.5rem] sm:gap-3">
           <span className="truncate text-[13px] text-ink-700" title={f.firm}>{f.firm}</span>
           <span className="flex h-6 overflow-hidden rounded">
             {platforms.map((p) => {
@@ -219,7 +219,7 @@ export function RankedBars({ rows, metric, colour, limit = 10, empty }: {
         return (
           <li
             key={r.name}
-            className="grid grid-cols-[1.25rem_11rem_1fr_5.5rem] items-center gap-3 py-2"
+            className="grid grid-cols-[1.25rem_6rem_1fr_4.5rem] items-center gap-2 py-2 sm:grid-cols-[1.25rem_11rem_1fr_5.5rem] sm:gap-3"
             title={`${r.name} — ${count(r.total.orders)} orders, ${count(r.total.units)} units, ${rupees(r.total.amount)}`}
           >
             <span className="tabular text-[12px] text-ink-400">{i + 1}</span>
