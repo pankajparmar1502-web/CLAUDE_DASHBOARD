@@ -31,7 +31,7 @@ export function DateRangePicker({ range, from, to, showDates = true }: {
           key={p.key}
           onClick={() => push({ range: p.key, from: "", to: "" })}
           className={cn(
-            "rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
+            "shrink-0 rounded-md border px-3 py-2 text-[13px] font-medium transition-colors sm:py-1.5",
             range === p.key
               ? "border-transparent bg-brand-700 text-white"
               : "border-ink-200 bg-white text-ink-600 hover:bg-ink-100 hover:text-ink-900",
@@ -41,17 +41,17 @@ export function DateRangePicker({ range, from, to, showDates = true }: {
         </button>
       ))}
       {showDates && (
-        <div className="ml-1 flex items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 sm:ml-1 sm:w-auto">
           <input
             type="date" value={from} max={to}
             onChange={(e) => push({ range: "custom", from: e.target.value, to })}
-            className="h-8 rounded-md border border-ink-300 bg-white px-2 text-[13px] text-ink-800 focus:border-brand-500 focus:outline-none"
+            className="h-9 w-full rounded-md border border-ink-300 bg-white px-2 text-[13px] text-ink-800 focus:border-brand-500 focus:outline-none sm:h-8 sm:w-auto"
           />
           <span className="text-xs text-ink-400">to</span>
           <input
             type="date" value={to} min={from}
             onChange={(e) => push({ range: "custom", from, to: e.target.value })}
-            className="h-8 rounded-md border border-ink-300 bg-white px-2 text-[13px] text-ink-800 focus:border-brand-500 focus:outline-none"
+            className="h-9 w-full rounded-md border border-ink-300 bg-white px-2 text-[13px] text-ink-800 focus:border-brand-500 focus:outline-none sm:h-8 sm:w-auto"
           />
         </div>
       )}

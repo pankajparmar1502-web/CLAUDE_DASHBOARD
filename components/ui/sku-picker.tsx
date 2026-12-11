@@ -65,7 +65,7 @@ export function SkuPicker({ options, value, onPick, placeholder = "Search Master
         }}
       />
       {open ? (
-        <ul className="scrollbar-thin absolute z-30 mt-1 max-h-72 w-full min-w-64 overflow-y-auto rounded-card border border-ink-200 bg-white py-1 shadow-pop">
+        <ul className="scrollbar-thin absolute z-30 mt-1 max-h-72 w-full sm:min-w-64 overflow-y-auto rounded-card border border-ink-200 bg-white py-1 shadow-pop">
           {matches.map((o) => (
             <li key={o.code}>
               <button

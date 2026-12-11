@@ -36,7 +36,7 @@ export function PendingPanel({ pending, openTickets }: { pending: PendingOrder[]
           </CardBody>
         ) : (
           <CardBody className="pt-4">
-            <TableWrap className="border-0">
+            <TableWrap inset className="border-0">
               <Table>
                 <thead>
                   <tr>

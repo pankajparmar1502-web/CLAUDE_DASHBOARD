@@ -426,7 +426,7 @@ export function FinanceView(props: {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-ink-600">Firm</span>
-              <Select value={payFirm} onChange={(e) => setPayFirm(e.target.value)} className="h-9 w-64 text-[13px]">
+              <Select value={payFirm} onChange={(e) => setPayFirm(e.target.value)} className="h-9 w-full sm:w-64 text-[13px]">
                 <option value="">All firms</option>
                 {[...new Set(props.payout.map((p) => p.firm))].sort().map((f) => <option key={f} value={f}>{f}</option>)}
               </Select>
@@ -483,7 +483,7 @@ export function FinanceView(props: {
           <Card className="mb-4">
             <CardHeader><CardTitle>Firm-wise payout</CardTitle></CardHeader>
             <CardBody className="p-0">
-              <TableWrap>
+              <TableWrap inset>
                 <Table>
                   <thead><tr>
                     <Th>Firm</Th><Th>Platform</Th>
@@ -665,7 +665,7 @@ export function FinanceView(props: {
                 <CardTitle>Where one selling price goes</CardTitle>
                 <p className="mt-0.5 text-[13px] text-ink-500">Meesho price, broken into what it has to cover</p>
               </div>
-              <Select value={stack?.row.sku ?? ""} onChange={(e) => setStackSku(e.target.value)} className="h-9 w-72 text-[13px]">
+              <Select value={stack?.row.sku ?? ""} onChange={(e) => setStackSku(e.target.value)} className="h-9 w-full sm:w-72 text-[13px]">
                 {pricedSkus.map((p) => <option key={p.sku} value={p.sku}>{p.sku}</option>)}
               </Select>
             </CardHeader>
@@ -686,7 +686,7 @@ export function FinanceView(props: {
               <span className="text-[11px] text-ink-500">Applying writes the business margin onto every priced SKU of that category</span>
             </CardHeader>
             <CardBody className="p-0">
-              <TableWrap className="border-0">
+              <TableWrap inset className="border-0">
                 <Table>
                   <thead><tr><Th>Category</Th><Th className="text-right">Business margin %</Th><Th className="text-right">Flipkart mapping margin %</Th><Th /></tr></thead>
                   <tbody>

@@ -111,7 +111,7 @@ export function OrderFileImport() {
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-ink-600">Firm</span>
-          <Select value={firm} onChange={(e) => setFirm(e.target.value)} disabled={busy} className="h-9 w-64 text-[13px]">
+          <Select value={firm} onChange={(e) => setFirm(e.target.value)} disabled={busy} className="h-9 w-full sm:w-64 text-[13px]">
             {firms.map((f) => <option key={f} value={f}>{f}</option>)}
           </Select>
         </label>

@@ -118,22 +118,41 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
 
   return (
     <>
-      <button
-        onClick={() => setOpen(true)}
-        className="fixed left-3 top-3 z-40 rounded-input border border-ink-200 bg-white p-2 shadow-lift lg:hidden"
-        aria-label="Open menu"
-      >
-        <Menu className="h-4 w-4" />
-      </button>
+      {/* On a phone the rail becomes a drawer, so the top bar carries the
+          wordmark and the way back to it. Fixed rather than floating, so no
+          button sits on top of the page's own content. */}
+      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-3 border-b border-brand-800 bg-brand-900 px-3 lg:hidden">
+        <button
+          onClick={() => setOpen(true)}
+          className="-m-1 flex h-10 w-10 items-center justify-center rounded-input text-brand-100 transition-colors hover:bg-brand-800 hover:text-white"
+          aria-label="Open menu"
+        >
+          <Menu className="h-5 w-5" strokeWidth={2} />
+        </button>
+        <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-gold/15 ring-1 ring-gold/25">
+            <Leaf className="h-3.5 w-3.5 text-gold" strokeWidth={2} />
+          </span>
+          <span className="truncate text-[13px] font-semibold tracking-[0.14em] text-white">GARDENIUM</span>
+        </Link>
+        {reviewCount ? (
+          <Link
+            href="/dashboard"
+            className="ml-auto shrink-0 rounded-full bg-gold/20 px-2.5 py-1 text-[11px] font-semibold text-gold ring-1 ring-gold/30"
+          >
+            {reviewCount.toLocaleString("en-IN")} to review
+          </Link>
+        ) : null}
+      </header>
 
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-brand-900 lg:block">{nav}</aside>
 
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-brand-950/60 backdrop-blur-sm" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 bg-brand-900 shadow-pop">
-            <button onClick={() => setOpen(false)} className="absolute right-2 top-2 p-2 text-brand-200" aria-label="Close menu">
-              <X className="h-4 w-4" />
+          <aside className="absolute inset-y-0 left-0 w-[17rem] max-w-[85vw] bg-brand-900 shadow-pop">
+            <button onClick={() => setOpen(false)} className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-input text-brand-200 hover:bg-brand-800 hover:text-white" aria-label="Close menu">
+              <X className="h-5 w-5" strokeWidth={2} />
             </button>
             {nav}
           </aside>

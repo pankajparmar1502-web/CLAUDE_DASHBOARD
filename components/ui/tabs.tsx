@@ -15,7 +15,11 @@ export function TabStrip<T extends string>({ tabs, value, onChange, className }:
 }) {
   return (
     <div
-      className={cn("inline-flex max-w-full flex-wrap items-center gap-1 rounded-card border border-ink-200 bg-ink-100/70 p-1", className)}
+      className={cn(
+        "scrollbar-thin -mx-4 flex max-w-full items-center gap-1 overflow-x-auto px-4 py-1 sm:mx-0 sm:inline-flex sm:flex-wrap",
+        "sm:rounded-card sm:border sm:border-ink-200 sm:bg-ink-100/70 sm:px-1",
+        className,
+      )}
       role="tablist"
     >
       {tabs.map((t) => {
@@ -27,11 +31,11 @@ export function TabStrip<T extends string>({ tabs, value, onChange, className }:
             aria-selected={active}
             onClick={() => onChange(t.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-[9px] px-3.5 py-1.5 text-[13px] font-medium",
+              "inline-flex shrink-0 items-center gap-1.5 rounded-[9px] border border-ink-200 px-3 py-2 text-[13px] font-medium sm:border-0 sm:px-3.5 sm:py-1.5",
               "transition-[background-color,color,box-shadow] duration-150",
               active
-                ? "bg-brand-600 text-white shadow-card"
-                : "text-ink-600 hover:bg-white hover:text-ink-900",
+                ? "border-brand-600 bg-brand-600 text-white shadow-card"
+                : "bg-white text-ink-600 hover:bg-white hover:text-ink-900 sm:bg-transparent",
             )}
           >
             {t.label}
@@ -55,7 +59,7 @@ export function UnderlineTabs<T extends string>({ tabs, value, onChange, classNa
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-6 border-b border-ink-200", className)} role="tablist">
+    <div className={cn("scrollbar-thin -mx-4 flex items-center gap-5 overflow-x-auto border-b border-ink-200 px-4 sm:mx-0 sm:flex-wrap sm:gap-6 sm:px-0", className)} role="tablist">
       {tabs.map((t) => {
         const active = t.value === value;
         return (
@@ -65,7 +69,7 @@ export function UnderlineTabs<T extends string>({ tabs, value, onChange, classNa
             aria-selected={active}
             onClick={() => onChange(t.value)}
             className={cn(
-              "-mb-px border-b-2 pb-3 pt-1 text-sm font-medium transition-colors duration-150",
+              "-mb-px shrink-0 whitespace-nowrap border-b-2 pb-3 pt-1 text-sm font-medium transition-colors duration-150",
               active ? "border-brand-600 text-brand-700" : "border-transparent text-ink-500 hover:border-ink-300 hover:text-ink-800",
             )}
           >

@@ -175,7 +175,7 @@ export function ListingKitView({
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SkuPicker
-          className="w-80"
+          className="w-full sm:w-80"
           options={masters.map((m) => ({ code: m.code, hint: m.category }))}
           value={sku}
           onPick={(code) => router.push(`/listing-kit?sku=${encodeURIComponent(code)}`)}

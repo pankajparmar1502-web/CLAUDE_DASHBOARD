@@ -50,13 +50,13 @@ export function AddCancelForm() {
       <CardBody className="space-y-2.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">Add cancel / NSZ</h3>
         <div className="flex flex-wrap items-center gap-2">
-          <Input value={keys} onChange={(e) => setKeys(e.target.value)} placeholder={PASTE} className="h-9 min-w-72 flex-1 text-[13px]" />
-          <Select value={reason} onChange={(e) => setReason(e.target.value)} className="h-9 w-64 text-[13px]">
+          <Input value={keys} onChange={(e) => setKeys(e.target.value)} placeholder={PASTE} className="h-9 w-full sm:min-w-72 flex-1 text-[13px]" />
+          <Select value={reason} onChange={(e) => setReason(e.target.value)} className="h-9 w-full sm:w-64 text-[13px]">
             {CANCEL_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
           </Select>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="Remark (optional)" className="h-9 w-72 text-[13px]" />
+          <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="Remark (optional)" className="h-9 w-full sm:w-72 text-[13px]" />
           <Button variant="primary" disabled={busy || !keys.trim()} onClick={async () => {
             setBusy(true);
             const r = await addCancellations({ keys, reason, remark });
@@ -88,7 +88,7 @@ export function AddReturnForm() {
       <CardBody className="space-y-2.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">Add return</h3>
         <div className="flex flex-wrap items-center gap-2">
-          <Input value={keys} onChange={(e) => setKeys(e.target.value)} placeholder={PASTE} className="h-9 min-w-72 flex-1 text-[13px]" />
+          <Input value={keys} onChange={(e) => setKeys(e.target.value)} placeholder={PASTE} className="h-9 w-full sm:min-w-72 flex-1 text-[13px]" />
           <Select value={type} onChange={(e) => setType(e.target.value)} className="h-9 w-56 text-[13px]">
             {RETURN_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </Select>
@@ -103,7 +103,7 @@ export function AddReturnForm() {
           <Input type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} className="h-9 w-44 text-[13px]" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="Remark (optional)" className="h-9 w-72 text-[13px]" />
+          <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="Remark (optional)" className="h-9 w-full sm:w-72 text-[13px]" />
           <Button variant="primary" disabled={busy || !keys.trim()} onClick={async () => {
             setBusy(true);
             const r = await addReturns({ keys, type, reason, condition, remark, receivedOn });
@@ -164,7 +164,7 @@ export function AddShopSaleForm({ skus }: { skus: SkuOption[] }) {
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
           <Input list="shop-sale-skus" value={sku} onChange={(e) => chooseSku(e.target.value)}
-            placeholder="SKU" className="h-9 w-64 text-[13px]" />
+            placeholder="SKU" className="h-9 w-full sm:w-64 text-[13px]" />
           <datalist id="shop-sale-skus">
             {options.map((s) => <option key={s.code} value={s.code} />)}
           </datalist>
@@ -175,7 +175,7 @@ export function AddShopSaleForm({ skus }: { skus: SkuOption[] }) {
             className="h-9 w-20 text-[13px]" />
           <Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
             placeholder="Amount \u20b9" className="h-9 w-40 text-[13px]" />
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="h-9 w-64 text-[13px]" />
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="h-9 w-full sm:w-64 text-[13px]" />
           <Button variant="primary" disabled={busy || !sku.trim() || !amount.trim()} onClick={async () => {
             setBusy(true);
             const r = await addShopSale({ saleDate, sku, category, qty, amount, customer, note });

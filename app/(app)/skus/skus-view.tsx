@@ -62,7 +62,7 @@ function MergeCell({ sku, codes, onDone }: {
   return (
     <div className="flex items-center gap-2">
       <SkuPicker
-        className="w-64"
+        className="w-full sm:w-64"
         options={codes.map((code) => ({ code }))}
         value={chosen}
         near={sku}

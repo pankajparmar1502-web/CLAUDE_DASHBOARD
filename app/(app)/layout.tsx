@@ -21,7 +21,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen">
       <Sidebar email={staff.email} isAdmin={staff.isAdmin} reviewCount={count ?? 0} />
       <main className="lg:pl-64">
-        <div className="mx-auto max-w-[1600px] px-4 pb-20 pt-16 sm:px-6 lg:px-8 lg:pt-8">{children}</div>
+        <div className="mx-auto max-w-[1600px] px-4 pb-20 pt-[4.5rem] sm:px-6 lg:px-8 lg:pt-8">{children}</div>
       </main>
     </div>
   );

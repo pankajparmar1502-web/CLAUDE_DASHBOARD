@@ -109,7 +109,7 @@ export function PackagingView({ rows, materials, printing }: {
       {tab === "skus" ? (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            <div className="relative w-72">
+            <div className="relative w-full sm:w-72">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
               <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SKU" className="h-10 pl-9" />
             </div>
@@ -371,7 +371,7 @@ function MaterialDialog({ material, onClose, onDone }: {
             </label>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-ink-600">Roll price (₹)</span>
               <Input name="purchase_price" type="number" min="0" step="0.01" defaultValue={material?.purchasePrice ?? ""} className="h-9 text-[13px]" />
