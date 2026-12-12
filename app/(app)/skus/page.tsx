@@ -20,8 +20,8 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
 
   const supabase = await createClient();
   const [masters, mappings, listings, images, recipes, materials, pricing, flipkartListed, orders, active] = await Promise.all([
-    readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
-      supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
+    readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
+      supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),
     readAll<Mapping>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
     readAll<ListingContent>((a, b) =>
@@ -99,6 +99,7 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     code: m.code,
     category: m.category,
     shopOnly: m.shop_only,
+    product: m.product_group,
     orders: orderCount.get(m.code) ?? 0,
     units: unitCount.get(m.code) ?? 0,
     merged: (mergedByMaster.get(m.code) ?? []).length,

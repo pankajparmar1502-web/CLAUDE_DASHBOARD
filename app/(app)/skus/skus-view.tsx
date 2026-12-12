@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { SyncPhotosButton } from "@/components/sync-photos-button";
 import { DateRangePicker } from "@/components/date-range";
@@ -15,13 +15,16 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { count } from "@/lib/utils";
+import { cn, count } from "@/lib/utils";
 import type { RangeKey } from "@/lib/ist";
 import type { Gap } from "@/lib/listing-kit";
 import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, mapRawSku } from "./actions";
 
 export type MasterRow = {
-  code: string; category: string; shopOnly: boolean; orders: number; units: number;
+  code: string; category: string; shopOnly: boolean;
+  /** The product this size belongs to, or null when the SKU stands alone. */
+  product: string | null;
+  orders: number; units: number;
   merged: number; photos: number; priced: boolean; gaps: Gap[];
   flipkart: "mapping" | "own" | "";
 };
@@ -43,6 +46,50 @@ function FlipkartTag({ value, firms }: { value: "mapping" | "own" | ""; firms?: 
       </Badge>
       {firms ? <span className="text-[11px] text-ink-500">{firms}</span> : null}
     </span>
+  );
+}
+
+/** One Master SKU — one size — whether it stands alone or sits under a product. */
+function MasterTr({ r, after, indent = false }: {
+  r: MasterRow; after: (res: { ok: boolean; message: string }) => void; indent?: boolean;
+}) {
+  return (
+    <Tr className={indent ? "bg-ink-50/50" : ""}>
+      <Td className={indent ? "pl-9" : undefined}><span className="sku font-medium">{r.code}</span></Td>
+      <Td className="text-ink-600">{r.category}</Td>
+      <Td>
+        <Switch checked={r.shopOnly} label={`Shop only: ${r.code}`}
+          onChange={async (v) => after(await setShopOnly(r.code, v))} />
+      </Td>
+      <Td className="tabular text-right">{count(r.orders)}</Td>
+      <Td className="tabular text-right text-ink-600">{count(r.units)}</Td>
+      <Td className="tabular text-right text-ink-600">{count(r.merged)}</Td>
+      <Td className="tabular text-right text-ink-600">{count(r.photos)}</Td>
+      <Td><FlipkartTag value={r.flipkart} /></Td>
+      <Td>
+        {/* A shop-only SKU is never listed on a marketplace, so asking it for a
+            title, photos or a shipping size is noise. It says so plainly. */}
+        {r.shopOnly
+          ? <Badge tone="neutral">Not listed</Badge>
+          : r.gaps.length === 0
+            ? <Badge tone="ok">Complete</Badge>
+            : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
+      </Td>
+      <Td className="text-right">
+        <a
+          href={`/listing-kit?sku=${encodeURIComponent(r.code)}`}
+          className="mr-3 text-[12px] font-medium text-brand-700 hover:underline"
+        >Listing Kit</a>
+        <button
+          className="text-ink-400 transition-colors hover:text-danger"
+          title={`Delete ${r.code}`}
+          onClick={async () => {
+            if (!window.confirm(`Delete ${r.code}? Its mappings, pricing and packaging go with it.`)) return;
+            after(await deleteMasterSku(r.code));
+          }}
+        ><Trash2 className="h-4 w-4" strokeWidth={1.75} /></button>
+      </Td>
+    </Tr>
   );
 }
 
@@ -94,6 +141,8 @@ export function SkusView(props: {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [channel, setChannel] = useState<"" | "ecom" | "shop">("");
+  const [grouped, setGrouped] = useState(true);
+  const [openProducts, setOpenProducts] = useState<Set<string>>(new Set());
   const [listing, setListing] = useState<"" | "pending" | "complete">("");
   const [sort, setSort] = useState<"orders" | "code">("orders");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -116,6 +165,9 @@ export function SkusView(props: {
   const ecomCount = props.masters.filter((m) => !m.shopOnly).length;
   const shopCount = props.masters.length - ecomCount;
   const pendingCount = props.masters.filter((m) => !m.shopOnly && m.gaps.length > 0).length;
+  // What the list reads as once sizes are folded in: a product for each family,
+  // plus every SKU that belongs to no family.
+  const productCount = new Set(props.masters.map((m) => m.product ?? `solo:${m.code}`)).size;
 
   const masters = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -130,6 +182,31 @@ export function SkusView(props: {
     out.sort((a, b) => (sort === "orders" ? b.orders - a.orders || a.code.localeCompare(b.code) : a.code.localeCompare(b.code)));
     return out;
   }, [props.masters, query, category, channel, listing, sort]);
+
+  /**
+   * The same rows, read as products: one line per product with its sizes
+   * folded underneath, and a SKU that belongs to no family left as it is.
+   *
+   * Only the reading changes. Stock, price, parcel size and every mapping stay
+   * on the Master SKU, because a 25 m pipe and a 300 m pipe are different
+   * things to hold and to price — the roll-up adds their orders and units, and
+   * leaves everything else to the size that owns it.
+   */
+  const masterGroups = useMemo(() => {
+    if (!grouped) return masters.map((r) => ({ key: r.code, product: null as string | null, rows: [r] }));
+    const byProduct = new Map<string, MasterRow[]>();
+    const out: { key: string; product: string | null; rows: MasterRow[] }[] = [];
+    for (const r of masters) {
+      if (!r.product) { out.push({ key: r.code, product: null, rows: [r] }); continue; }
+      const list = byProduct.get(r.product);
+      if (list) { list.push(r); continue; }
+      const fresh = [r];
+      byProduct.set(r.product, fresh);
+      out.push({ key: `product:${r.product}`, product: r.product, rows: fresh });
+    }
+    // A family the filters have cut down to one size is not worth a parent row.
+    return out.map((g) => (g.rows.length > 1 ? g : { ...g, key: g.rows[0]!.code, product: null }));
+  }, [masters, grouped]);
 
   const merged = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -151,8 +228,8 @@ export function SkusView(props: {
           u.flipkart === "mapping" ? "Flipkart mapping" : u.flipkart === "own" ? "Own listing" : ""]) };
     }
     return { title: "Master SKUs", name: "master-skus",
-      columns: ["Master SKU", "Category", "Shop / B2B only", "Orders", "Units", "Merged SKUs", "Photos", "Pricing saved", "Flipkart listing", "Listing data pending"],
-      rows: masters.map((r) => [r.code, r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No",
+      columns: ["Master SKU", "Product", "Category", "Shop / B2B only", "Orders", "Units", "Merged SKUs", "Photos", "Pricing saved", "Flipkart listing", "Listing data pending"],
+      rows: masters.map((r) => [r.code, r.product ?? "", r.category, r.shopOnly ? "Yes" : "No", r.orders, r.units, r.merged, r.photos, r.priced ? "Yes" : "No",
         r.flipkart === "mapping" ? "Flipkart mapping" : r.flipkart === "own" ? "Own listing" : "",
         r.shopOnly ? "Not listed" : r.gaps.join(", ") || "Complete"]) };
   };
@@ -255,6 +332,10 @@ export function SkusView(props: {
               <Pill active={channel === "ecom"} onClick={() => setChannel(channel === "ecom" ? "" : "ecom")}>E-commerce ({count(ecomCount)})</Pill>
               <Pill active={channel === "shop"} onClick={() => setChannel(channel === "shop" ? "" : "shop")}>Shop / B2B only ({count(shopCount)})</Pill>
               <span className="mx-1 h-4 w-px bg-ink-200" />
+              <span className="text-[11px] uppercase tracking-wider text-ink-500">View</span>
+              <Pill active={grouped} onClick={() => setGrouped(true)}>By product ({count(productCount)})</Pill>
+              <Pill active={!grouped} onClick={() => setGrouped(false)}>Every SKU ({count(props.masters.length)})</Pill>
+              <span className="mx-1 h-4 w-px bg-ink-200" />
               <span className="text-[11px] uppercase tracking-wider text-ink-500">Listing data</span>
               <Pill active={!listing} onClick={() => setListing("")}>All</Pill>
               <Pill active={listing === "pending"} onClick={() => setListing(listing === "pending" ? "" : "pending")}>Pending ({count(pendingCount)})</Pill>
@@ -333,43 +414,56 @@ export function SkusView(props: {
                 <Th>Flipkart</Th><Th>Listing data</Th><Th />
               </tr></thead>
               <tbody>
-                {masters.map((r) => (
-                  <Tr key={r.code}>
-                    <Td><span className="sku font-medium">{r.code}</span></Td>
-                    <Td className="text-ink-600">{r.category}</Td>
-                    <Td>
-                      <Switch checked={r.shopOnly} label={`Shop only: ${r.code}`}
-                        onChange={async (v) => after(await setShopOnly(r.code, v))} />
-                    </Td>
-                    <Td className="tabular text-right">{count(r.orders)}</Td>
-                    <Td className="tabular text-right text-ink-600">{count(r.units)}</Td>
-                    <Td className="tabular text-right text-ink-600">{count(r.merged)}</Td>
-                    <Td className="tabular text-right text-ink-600">{count(r.photos)}</Td>
-                    <Td><FlipkartTag value={r.flipkart} /></Td>
-                    <Td>
-                      {/* A shop-only SKU is never listed on a marketplace, so
-                          asking it for a title, photos or a shipping size is
-                          noise. It says so plainly instead. */}
-                      {r.shopOnly
-                        ? <Badge tone="neutral">Not listed</Badge>
-                        : r.gaps.length === 0
-                          ? <Badge tone="ok">Complete</Badge>
-                          : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
-                    </Td>
-                    <Td className="text-right">
-                      <a
-                        href={`/listing-kit?sku=${encodeURIComponent(r.code)}`}
-                        className="mr-3 text-[12px] font-medium text-brand-700 hover:underline"
-                      >Listing Kit</a>
-                      <button
-                        className="text-ink-400 transition-colors hover:text-danger"
-                        title={`Delete ${r.code}`}
-                        onClick={async () => {
-                          if (!window.confirm(`Delete ${r.code}? Its mappings, pricing and packaging go with it.`)) return;
-                          after(await deleteMasterSku(r.code));
-                        }}
-                      ><Trash2 className="h-4 w-4" strokeWidth={1.75} /></button>
-                    </Td>
+                {masterGroups.map((g) => {
+                  if (!g.product) return <MasterTr key={g.key} r={g.rows[0]!} after={after} />;
+                  const open = openProducts.has(g.product);
+                  const orders = g.rows.reduce((a, r) => a + r.orders, 0);
+                  const units = g.rows.reduce((a, r) => a + r.units, 0);
+                  const photos = g.rows.reduce((a, r) => a + r.photos, 0);
+                  const mergedCount = g.rows.reduce((a, r) => a + r.merged, 0);
+                  const pending = g.rows.filter((r) => !r.shopOnly && r.gaps.length > 0).length;
+                  const cats = [...new Set(g.rows.map((r) => r.category))];
+                  return (
+                    <Fragment key={g.key}>
+                      <Tr className={open ? "bg-brand-50/40" : ""}>
+                        <Td>
+                          <button
+                            onClick={() => setOpenProducts((prev) => {
+                              const next = new Set(prev);
+                              if (!next.delete(g.product!)) next.add(g.product!);
+                              return next;
+                            })}
+                            className="flex items-center gap-1.5 text-left"
+                            aria-expanded={open}
+                          >
+                            <ChevronRight
+                              className={cn("h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform", open && "rotate-90")}
+                              strokeWidth={2.5}
+                            />
+                            <span className="sku font-medium">{g.product}</span>
+                            <span className="rounded-full bg-ink-100 px-2 py-0.5 text-[10px] font-medium text-ink-600">
+                              {g.rows.length} sizes
+                            </span>
+                          </button>
+                        </Td>
+                        <Td className="text-ink-600">{cats.join(", ")}</Td>
+                        <Td className="text-[11px] text-ink-400">per size</Td>
+                        <Td className="tabular text-right font-medium">{count(orders)}</Td>
+                        <Td className="tabular text-right text-ink-600">{count(units)}</Td>
+                        <Td className="tabular text-right text-ink-600">{count(mergedCount)}</Td>
+                        <Td className="tabular text-right text-ink-600">{count(photos)}</Td>
+                        <Td className="text-[11px] text-ink-400">per size</Td>
+                        <Td>
+                          {pending === 0
+                            ? <Badge tone="ok">Complete</Badge>
+                            : <Badge tone="warn">{pending} of {g.rows.length} pending</Badge>}
+                        </Td>
+                        <Td />
+                      </Tr>
+                      {open ? g.rows.map((r) => <MasterTr key={r.code} r={r} after={after} indent />) : null}
+                    </Fragment>
+                  );
+                })}
                   </Tr>
                 ))}
                 {!masters.length ? <Empty colSpan={10}>No Master SKUs match these filters.</Empty> : null}

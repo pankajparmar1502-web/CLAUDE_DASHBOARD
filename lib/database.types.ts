@@ -648,6 +648,7 @@ export type Database = {
           code: string
           created_at: string
           flipkart_mapping: boolean
+          product_group: string | null
           shop_only: boolean
         }
         Insert: {
@@ -655,6 +656,7 @@ export type Database = {
           code: string
           created_at?: string
           flipkart_mapping?: boolean
+          product_group?: string | null
           shop_only?: boolean
         }
         Update: {
@@ -662,6 +664,7 @@ export type Database = {
           code?: string
           created_at?: string
           flipkart_mapping?: boolean
+          product_group?: string | null
           shop_only?: boolean
         }
         Relationships: []
