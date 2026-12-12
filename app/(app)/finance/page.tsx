@@ -48,8 +48,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       readAll<{ platform: string | null; return_charges: number | null }>((a, b) =>
         supabase.from("settlement_lines").select("platform,return_charges")
           .not("return_charges", "is", null).neq("return_charges", 0).range(a, b)),
-      readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
-        supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
+      readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
+        supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),
       readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
       readAll<{ sku: string; mapping: boolean }>((a, b) =>
         supabase.from("flipkart_listing_skus").select("sku,mapping").eq("mapping", true).range(a, b)),
@@ -198,6 +198,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     }) : null;
     return {
       sku: m.code, category: m.category, shopOnly: m.shop_only,
+      product: m.product_group,
       saved: !!saved,
       purchase: base?.purchase_cost ?? null,
       hsn: base?.hsn_code ?? "",

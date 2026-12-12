@@ -1,13 +1,14 @@
 "use client";
 import { Fragment, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
+import { Plus, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { SyncPhotosButton } from "@/components/sync-photos-button";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
 import { Donut, ProgressRows, StackedRows } from "@/components/ui/charts";
 import { SkuPicker } from "@/components/ui/sku-picker";
+import { useProductGroups, ProductName, PerSize } from "@/components/ui/product-group";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { TabStrip } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { cn, count } from "@/lib/utils";
+import { count } from "@/lib/utils";
 import type { RangeKey } from "@/lib/ist";
 import type { Gap } from "@/lib/listing-kit";
 import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, mapRawSku } from "./actions";
@@ -93,6 +94,9 @@ function MasterTr({ r, after, indent = false }: {
   );
 }
 
+const productOfMaster = (m: MasterRow) => m.product;
+const codeOfMaster = (m: MasterRow) => m.code;
+
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
 
 /**
@@ -141,8 +145,6 @@ export function SkusView(props: {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [channel, setChannel] = useState<"" | "ecom" | "shop">("");
-  const [grouped, setGrouped] = useState(true);
-  const [openProducts, setOpenProducts] = useState<Set<string>>(new Set());
   const [listing, setListing] = useState<"" | "pending" | "complete">("");
   const [sort, setSort] = useState<"orders" | "code">("orders");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -165,10 +167,6 @@ export function SkusView(props: {
   const ecomCount = props.masters.filter((m) => !m.shopOnly).length;
   const shopCount = props.masters.length - ecomCount;
   const pendingCount = props.masters.filter((m) => !m.shopOnly && m.gaps.length > 0).length;
-  // What the list reads as once sizes are folded in: a product for each family,
-  // plus every SKU that belongs to no family.
-  const productCount = new Set(props.masters.map((m) => m.product ?? `solo:${m.code}`)).size;
-
   const masters = useMemo(() => {
     const q = query.trim().toLowerCase();
     const out = props.masters.filter((r) => {
@@ -183,30 +181,11 @@ export function SkusView(props: {
     return out;
   }, [props.masters, query, category, channel, listing, sort]);
 
-  /**
-   * The same rows, read as products: one line per product with its sizes
-   * folded underneath, and a SKU that belongs to no family left as it is.
-   *
-   * Only the reading changes. Stock, price, parcel size and every mapping stay
-   * on the Master SKU, because a 25 m pipe and a 300 m pipe are different
-   * things to hold and to price — the roll-up adds their orders and units, and
-   * leaves everything else to the size that owns it.
-   */
-  const masterGroups = useMemo(() => {
-    if (!grouped) return masters.map((r) => ({ key: r.code, product: null as string | null, rows: [r] }));
-    const byProduct = new Map<string, MasterRow[]>();
-    const out: { key: string; product: string | null; rows: MasterRow[] }[] = [];
-    for (const r of masters) {
-      if (!r.product) { out.push({ key: r.code, product: null, rows: [r] }); continue; }
-      const list = byProduct.get(r.product);
-      if (list) { list.push(r); continue; }
-      const fresh = [r];
-      byProduct.set(r.product, fresh);
-      out.push({ key: `product:${r.product}`, product: r.product, rows: fresh });
-    }
-    // A family the filters have cut down to one size is not worth a parent row.
-    return out.map((g) => (g.rows.length > 1 ? g : { ...g, key: g.rows[0]!.code, product: null }));
-  }, [masters, grouped]);
+  // What the list reads as once sizes are folded in: a product for each family,
+  // plus every SKU that belongs to no family.
+  const {
+    groups: masterGroups, grouped, setGrouped, products: productCount, isOpen, toggle,
+  } = useProductGroups(masters, productOfMaster, codeOfMaster, props.masters);
 
   const merged = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -416,7 +395,7 @@ export function SkusView(props: {
               <tbody>
                 {masterGroups.map((g) => {
                   if (!g.product) return <MasterTr key={g.key} r={g.rows[0]!} after={after} />;
-                  const open = openProducts.has(g.product);
+                  const open = isOpen(g.product);
                   const orders = g.rows.reduce((a, r) => a + r.orders, 0);
                   const units = g.rows.reduce((a, r) => a + r.units, 0);
                   const photos = g.rows.reduce((a, r) => a + r.photos, 0);
@@ -427,32 +406,15 @@ export function SkusView(props: {
                     <Fragment key={g.key}>
                       <Tr className={open ? "bg-brand-50/40" : ""}>
                         <Td>
-                          <button
-                            onClick={() => setOpenProducts((prev) => {
-                              const next = new Set(prev);
-                              if (!next.delete(g.product!)) next.add(g.product!);
-                              return next;
-                            })}
-                            className="flex items-center gap-1.5 text-left"
-                            aria-expanded={open}
-                          >
-                            <ChevronRight
-                              className={cn("h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform", open && "rotate-90")}
-                              strokeWidth={2.5}
-                            />
-                            <span className="sku font-medium">{g.product}</span>
-                            <span className="rounded-full bg-ink-100 px-2 py-0.5 text-[10px] font-medium text-ink-600">
-                              {g.rows.length} sizes
-                            </span>
-                          </button>
+                          <ProductName product={g.product} sizes={g.rows.length} open={open} onToggle={() => toggle(g.product!)} />
                         </Td>
                         <Td className="text-ink-600">{cats.join(", ")}</Td>
-                        <Td className="text-[11px] text-ink-400">per size</Td>
+                        <Td><PerSize /></Td>
                         <Td className="tabular text-right font-medium">{count(orders)}</Td>
                         <Td className="tabular text-right text-ink-600">{count(units)}</Td>
                         <Td className="tabular text-right text-ink-600">{count(mergedCount)}</Td>
                         <Td className="tabular text-right text-ink-600">{count(photos)}</Td>
-                        <Td className="text-[11px] text-ink-400">per size</Td>
+                        <Td><PerSize /></Td>
                         <Td>
                           {pending === 0
                             ? <Badge tone="ok">Complete</Badge>

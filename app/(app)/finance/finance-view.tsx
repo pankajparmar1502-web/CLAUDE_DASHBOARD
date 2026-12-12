@@ -7,6 +7,7 @@ import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { UnderlineTabs } from "@/components/ui/tabs";
+import { useProductGroups, ProductName, PerSize } from "@/components/ui/product-group";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Label } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
@@ -47,6 +48,8 @@ export type SettlementFileRow = {
 };
 export type PricingRow = {
   sku: string; category: string; shopOnly: boolean; saved: boolean;
+  /** The product this size belongs to, or null when the SKU stands alone. */
+  product: string | null;
   purchase: number | null; hsn: string; gstPercent: number | null; transport: number | null;
   adPercent: number | null; marginPercent: number | null; mappingMargin: number;
   packagingMeesho: number | null; packagingFlipkart: number | null;
@@ -132,6 +135,40 @@ function MoneyCard({ label, value, strong, selected, onClick }: {
   );
 }
 
+
+const productOfPricing = (p: PricingRow) => p.product;
+const skuOfPricing = (p: PricingRow) => p.sku;
+
+/** One SKU's price levers — one size, whether alone or under a product. */
+function PricingTr({ p, onEdit, indent = false }: {
+  p: PricingRow; onEdit: (p: PricingRow) => void; indent?: boolean;
+}) {
+  return (
+    <Tr className={indent ? "bg-ink-50/50" : ""}>
+      <Td className={indent ? "pl-9" : undefined}>
+        <span className="sku font-medium">{p.sku}</span>
+        {p.shopOnly ? <Badge className="ml-2">Shop only</Badge> : null}
+      </Td>
+      <Td className="text-ink-600">{p.category}</Td>
+      <Td className="tabular text-right">{p.purchase == null ? "—" : inr(p.purchase)}</Td>
+      <Td className="sku text-[12px]">{p.hsn || "—"}</Td>
+      <Td className="tabular text-right">{p.gstPercent == null ? "—" : p.gstPercent}</Td>
+      <Td className="tabular text-right">{p.transport == null ? "—" : inr(p.transport)}</Td>
+      <Td className="tabular text-right text-ink-600">{p.packagingMeesho == null ? "—" : inr(p.packagingMeesho)}</Td>
+      <Td className="tabular text-right text-ink-600">{p.adPercent ?? "—"}</Td>
+      <Td className="tabular text-right text-ink-600">{p.marginPercent ?? "—"}</Td>
+      <Td className="tabular text-right font-medium">{p.meeshoPrice == null ? <Badge tone="warn">Not set</Badge> : rupees(p.meeshoPrice)}</Td>
+      <Td className="tabular text-right font-medium">{p.flipkartPrice == null ? "—" : rupees(p.flipkartPrice)}</Td>
+      <Td className="tabular text-right text-ink-600">{p.mappingPrice == null ? "—" : rupees(p.mappingPrice)}</Td>
+      <Td className="text-right">
+        <Button size="sm" onClick={() => onEdit(p)}>
+          <Pencil className="h-4 w-4" strokeWidth={1.75} /> Adjust
+        </Button>
+      </Td>
+    </Tr>
+  );
+}
+
 export function FinanceView(props: {
   rangeKey: RangeKey; from: string; to: string; initialTab: string;
   expenses: ExpenseRow[]; files: SettlementFileRow[]; payout: PayoutGroup[];
@@ -148,6 +185,10 @@ export function FinanceView(props: {
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
   const [openMasters, setOpenMasters] = useState<Set<string>>(new Set());
+  const {
+    groups: pricingGroups, grouped: pricingGrouped, setGrouped: setPricingGrouped,
+    products: pricingProducts, isOpen: pricingOpen, toggle: togglePricing,
+  } = useProductGroups(props.pricing, productOfPricing, skuOfPricing);
   const [stackSku, setStackSku] = useState("");
   const [payPlatform, setPayPlatform] = useState("");
   const [payFirm, setPayFirm] = useState("");
@@ -822,6 +863,19 @@ export function FinanceView(props: {
             </CardBody>
           </Card>
 
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] uppercase tracking-wider text-ink-500">View</span>
+            <button
+              onClick={() => setPricingGrouped(true)}
+              className={cn("rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
+                pricingGrouped ? "border-transparent bg-brand-700 text-white" : "border-ink-200 bg-white text-ink-600 hover:bg-ink-100")}
+            >By product ({count(pricingProducts)})</button>
+            <button
+              onClick={() => setPricingGrouped(false)}
+              className={cn("rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
+                !pricingGrouped ? "border-transparent bg-brand-700 text-white" : "border-ink-200 bg-white text-ink-600 hover:bg-ink-100")}
+            >Every SKU ({count(props.pricing.length)})</button>
+          </div>
           <TableWrap>
             <Table>
               <thead><tr>
@@ -832,27 +886,40 @@ export function FinanceView(props: {
                 <Th />
               </tr></thead>
               <tbody>
-                {props.pricing.map((p) => (
-                  <Tr key={p.sku}>
-                    <Td><span className="sku font-medium">{p.sku}</span>{p.shopOnly ? <Badge className="ml-2">Shop only</Badge> : null}</Td>
-                    <Td className="text-ink-600">{p.category}</Td>
-                    <Td className="tabular text-right">{p.purchase == null ? "—" : inr(p.purchase)}</Td>
-                    <Td className="sku text-[12px]">{p.hsn || "—"}</Td>
-                    <Td className="tabular text-right">{p.gstPercent == null ? "—" : p.gstPercent}</Td>
-                    <Td className="tabular text-right">{p.transport == null ? "—" : inr(p.transport)}</Td>
-                    <Td className="tabular text-right text-ink-600">{p.packagingMeesho == null ? "—" : inr(p.packagingMeesho)}</Td>
-                    <Td className="tabular text-right text-ink-600">{p.adPercent ?? "—"}</Td>
-                    <Td className="tabular text-right text-ink-600">{p.marginPercent ?? "—"}</Td>
-                    <Td className="tabular text-right font-medium">{p.meeshoPrice == null ? <Badge tone="warn">Not set</Badge> : rupees(p.meeshoPrice)}</Td>
-                    <Td className="tabular text-right font-medium">{p.flipkartPrice == null ? "—" : rupees(p.flipkartPrice)}</Td>
-                    <Td className="tabular text-right text-ink-600">{p.mappingPrice == null ? "—" : rupees(p.mappingPrice)}</Td>
-                    <Td className="text-right">
-                      <Button size="sm" onClick={() => setEditPricing(p)}>
-                        <Pencil className="h-4 w-4" strokeWidth={1.75} /> Adjust
-                      </Button>
-                    </Td>
-                  </Tr>
-                ))}
+                {pricingGroups.map((g) => {
+                  if (!g.product) return <PricingTr key={g.key} p={g.rows[0]!} onEdit={setEditPricing} />;
+                  const open = pricingOpen(g.product);
+                  // Only the purchase cost is worth adding up across sizes; a
+                  // selling price or a GST rate belongs to the size that has it.
+                  const purchase = g.rows.reduce((a, p) => a + (p.purchase ?? 0), 0);
+                  const unpriced = g.rows.filter((p) => p.meeshoPrice == null).length;
+                  const cats = [...new Set(g.rows.map((p) => p.category))];
+                  return (
+                    <Fragment key={g.key}>
+                      <Tr className={open ? "bg-brand-50/40" : ""}>
+                        <Td>
+                          <ProductName product={g.product} sizes={g.rows.length} open={open}
+                            onToggle={() => togglePricing(g.product!)} />
+                        </Td>
+                        <Td className="text-ink-600">{cats.join(", ")}</Td>
+                        <Td className="tabular text-right text-ink-600">{purchase ? inr(purchase) : "—"}</Td>
+                        <Td><PerSize /></Td>
+                        <Td className="text-right"><PerSize /></Td>
+                        <Td className="text-right"><PerSize /></Td>
+                        <Td className="text-right"><PerSize /></Td>
+                        <Td className="text-right"><PerSize /></Td>
+                        <Td className="text-right"><PerSize /></Td>
+                        <Td className="text-right" colSpan={3}>
+                          {unpriced === 0
+                            ? <Badge tone="ok">All {g.rows.length} priced</Badge>
+                            : <Badge tone="warn">{unpriced} of {g.rows.length} not set</Badge>}
+                        </Td>
+                        <Td />
+                      </Tr>
+                      {open ? g.rows.map((p) => <PricingTr key={p.sku} p={p} onEdit={setEditPricing} indent />) : null}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </Table>
           </TableWrap>
