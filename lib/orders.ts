@@ -3,19 +3,53 @@ import { dispatchScope } from "@/lib/dispatch-scope";
 import { dispatchDateFromPath } from "@/lib/ist";
 
 const PAGE = 1000;
+// How many of those pages to ask for at once once we know there are more.
+const LANES = 8;
 
-/** Supabase caps a response at 1000 rows, so every full read is paged. */
+/**
+ * Read a whole table through the REST API, which hands back at most `PAGE`
+ * rows per request.
+ *
+ * Walking those pages one after another is what made Finance slow: 46,549
+ * settlement lines is 47 requests, and each one waits for the last. The first
+ * page is still fetched alone — most tables here fit in it and should cost
+ * exactly one request — and only once that comes back full are the remaining
+ * windows asked for in parallel, `LANES` at a time.
+ *
+ * Pages are contiguous, so a short page means the data ran out; everything
+ * after it in the same batch is empty and appending in order stays correct.
+ */
 export async function readAll<T>(
   build: (from: number, to: number) => PromiseLike<unknown>,
   cap = 60000,
 ): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; from < cap; from += PAGE) {
-    const res = (await build(from, from + PAGE - 1)) as { data: T[] | null; error: { message: string } | null };
+  type Res = { data: T[] | null; error: { message: string } | null };
+  const take = (r: unknown): T[] => {
+    const res = r as Res;
     if (res.error) throw new Error(res.error.message);
-    const rows = res.data ?? [];
-    out.push(...rows);
-    if (rows.length < PAGE) break;
+    return res.data ?? [];
+  };
+
+  const out: T[] = [];
+  const first = take(await build(0, PAGE - 1));
+  out.push(...first);
+  if (first.length < PAGE) return out;
+
+  for (let start = PAGE; start < cap; start += PAGE * LANES) {
+    const windows = [];
+    for (let i = 0; i < LANES; i++) {
+      const from = start + i * PAGE;
+      if (from >= cap) break;
+      windows.push(build(from, from + PAGE - 1));
+    }
+    if (!windows.length) break;
+
+    let ended = false;
+    for (const rows of (await Promise.all(windows)).map(take)) {
+      out.push(...rows);
+      if (rows.length < PAGE) ended = true;
+    }
+    if (ended) break;
   }
   return out;
 }

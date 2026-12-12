@@ -28,7 +28,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
   const supabase = await createClient();
-  const [expenses, files, lines, masters, mappings, flipkartListed, pricingRows, marginRows, materials, recipesRaw, orders, active] =
+  const [expenses, files, lines, returnCharged, masters, mappings, flipkartListed, pricingRows, marginRows, materials, recipesRaw, orders, active] =
     await Promise.all([
       readAll<ExpenseRow>((a, b) =>
         supabase.from("expenses").select("id,expense_date,firm,category,amount,payment_mode,paid_to,bill_number,remark")
@@ -36,10 +36,18 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       readAll<SettlementFileRow>((a, b) =>
         supabase.from("settlement_files").select("drive_file_id,file_name,drive_path,platform,firm,status,line_count,synced_at")
           .order("synced_at", { ascending: false }).range(a, b)),
+      // Everything settled inside the chosen range. Three of the four passes
+      // below discard anything outside it anyway, so reading the other 44,000
+      // lines only to skip them was most of this page's wait.
       readAll<SettlementLine>((a, b) =>
         supabase.from("settlement_lines").select(
           "sku,ref,platform,firm,settlement,return_charges,commission,ads,tax,recovery,compensation,other,payment_date",
-        ).range(a, b)),
+        ).gte("payment_date", from).lte("payment_date", to).range(a, b)),
+      // The one figure that needs all of history: the average return charge a
+      // platform levies. Only lines that carry such a charge can inform it.
+      readAll<{ platform: string | null; return_charges: number | null }>((a, b) =>
+        supabase.from("settlement_lines").select("platform,return_charges")
+          .not("return_charges", "is", null).neq("return_charges", 0).range(a, b)),
       readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
         supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
       readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
@@ -96,7 +104,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
    * return rate needs history behind it.
    */
   const platformReturnCost = new Map<string, { total: number; n: number }>();
-  for (const l of lines) {
+  for (const l of returnCharged) {
     const charge = Math.abs(Number(l.return_charges ?? 0));
     if (charge <= 0) continue;
     const key = (l.platform ?? "").toLowerCase();
