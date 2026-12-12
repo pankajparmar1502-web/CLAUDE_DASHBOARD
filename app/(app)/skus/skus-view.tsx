@@ -464,8 +464,6 @@ export function SkusView(props: {
                     </Fragment>
                   );
                 })}
-                  </Tr>
-                ))}
                 {!masters.length ? <Empty colSpan={10}>No Master SKUs match these filters.</Empty> : null}
               </tbody>
             </Table>
