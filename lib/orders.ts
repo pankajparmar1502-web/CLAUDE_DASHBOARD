@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { dispatchScope, orderScopeFilter, pathScopeFilter } from "@/lib/dispatch-scope";
+import { dispatchScope } from "@/lib/dispatch-scope";
 import { dispatchDateFromPath } from "@/lib/ist";
 
 const PAGE = 1000;
@@ -56,7 +56,7 @@ export async function readOrdersInRange(from: string, to: string): Promise<Order
 
   const rows = scope
     ? await readAll<OrderRow>((a, b) =>
-        supabase.from("orders").select(ORDER_COLUMNS).or(orderScopeFilter(scope)).range(a, b))
+        supabase.from("orders").select(ORDER_COLUMNS).in("dispatch_month", scope.monthKeys).range(a, b))
         .catch(async () => readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b)))
     : await readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b));
 
@@ -106,8 +106,16 @@ export async function readParcelLabelsInRange(from: string, to: string): Promise
   if (!scope) {
     return readAll((a, b) => supabase.from("order_parcel_labels").select(columns).range(a, b));
   }
-  return readAll((a, b) =>
-    supabase.from("order_parcel_labels").select(columns).or(pathScopeFilter(scope)).range(a, b));
+  const rows = await readAll<ParcelLabel>((a, b) =>
+    supabase.from("order_parcel_labels").select(columns).in("dispatch_month", scope.monthKeys).range(a, b));
+  // The month prefilter is deliberately wider than the range, and a parcel map
+  // is keyed on order number alone — so an order dispatched twice in the same
+  // month would otherwise lend its other day's tracking number to this one.
+  // The folder date decides, exactly as it does for orders.
+  return rows.filter((l) => {
+    const day = dispatchDateFromPath(l.drive_path);
+    return !!day && day >= from && day <= to;
+  });
 }
 
 /** Every label, for the places that genuinely need all of them. */
