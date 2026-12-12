@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Minus, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
+import { ChevronRight, Minus, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select, Label } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { count, inr, rupees } from "@/lib/utils";
+import { cn, count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
 import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
@@ -147,6 +147,7 @@ export function FinanceView(props: {
   const [expenseCategory, setExpenseCategory] = useState("");
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
+  const [openMasters, setOpenMasters] = useState<Set<string>>(new Set());
   const [stackSku, setStackSku] = useState("");
   const [payPlatform, setPayPlatform] = useState("");
   const [payFirm, setPayFirm] = useState("");
@@ -178,6 +179,38 @@ export function FinanceView(props: {
     const q = query.trim().toLowerCase();
     return q ? rows.filter((r) => r.sku.toLowerCase().includes(q) || r.master.toLowerCase().includes(q)) : rows;
   }, [props.skuSettlement, gapFilter, query, settlePlatform]);
+
+  /**
+   * One row per Master SKU, with its listed SKUs folded underneath.
+   *
+   * A Master SKU is usually sold under several listed SKUs — the same 8" pot
+   * is "8 inch 6 qt" on one listing and "(T) 8 NR BLK-6pcs" on another — and
+   * seeing the same master repeated once per listing hides what it is really
+   * settling at. Target and per-unit figures are weighted by units, because a
+   * listing that sold 1,296 units should not count the same as one that sold 7.
+   */
+  const gapGroups = useMemo(() => {
+    const byMaster = new Map<string, SkuSettlementRow[]>();
+    for (const r of gaps) byMaster.set(r.master, [...(byMaster.get(r.master) ?? []), r]);
+    const groups = [...byMaster.entries()].map(([master, children]) => {
+      const units = children.reduce((a, r) => a + r.units, 0);
+      const received = children.reduce((a, r) => a + r.received, 0);
+      const total = children.reduce((a, r) => a + r.total, 0);
+      const targetTotal = children.reduce((a, r) => a + r.target * r.units, 0);
+      return {
+        master, children: [...children].sort((a, b) => b.units - a.units),
+        platforms: [...new Set(children.map((r) => r.platform))].sort(),
+        mapping: children.some((r) => r.mapping),
+        units, received, total,
+        target: units ? targetTotal / units : 0,
+        receivedPerUnit: units ? received / units : 0,
+        perUnit: units ? total / units : 0,
+      };
+    });
+    return gapFilter === "minus"
+      ? groups.sort((a, b) => a.total - b.total)
+      : groups.sort((a, b) => b.total - a.total);
+  }, [gaps, gapFilter]);
 
   const plusTotal = props.skuSettlement.filter((r) => r.total > 0).reduce((a, r) => a + r.total, 0);
   const minusTotal = props.skuSettlement.filter((r) => r.total < 0).reduce((a, r) => a + r.total, 0);
@@ -638,25 +671,68 @@ export function FinanceView(props: {
             <Table>
               <thead><tr><Th>Master SKU</Th><Th>Listed SKU</Th><Th>Platform</Th><Th>Listing</Th><Th className="text-right">Units</Th><Th className="text-right">Target price</Th><Th className="text-right">Received / unit</Th><Th className="text-right">Received</Th><Th className="text-right">Per unit</Th><Th className="text-right">Total</Th></tr></thead>
               <tbody>
-                {(gapFilter === "minus" ? [...gaps].sort((a, b) => a.total - b.total) : gaps).slice(0, 400).map((r) => (
-                  <Tr key={`${r.master}|${r.sku}|${r.platform}`}>
-                    <Td><span className="sku font-medium">{r.master}</span></Td>
-                    <Td><span className="sku text-ink-600">{r.sku}</span></Td>
-                    <Td>{r.platform}</Td>
-                    <Td>{r.mapping ? <Badge tone="warn">Mapping</Badge> : <Badge>Own</Badge>}</Td>
-                    <Td className="tabular text-right">{count(r.units)}</Td>
-                    <Td className="tabular text-right text-ink-600">{rupees(r.target)}</Td>
-                    {/* What actually landed in the bank for these units. */}
-                    <Td className="tabular text-right text-ink-800">{rupees(r.receivedPerUnit)}</Td>
-                    <Td className="tabular text-right font-medium text-ink-900">{rupees(r.received)}</Td>
-                    <Td className={r.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
-                      {r.perUnit >= 0 ? "+" : ""}{inr(r.perUnit)}
-                    </Td>
-                    <Td className={r.total >= 0 ? "tabular text-right font-semibold text-ok" : "tabular text-right font-semibold text-danger"}>
-                      {r.total >= 0 ? "+" : ""}{inr(r.total)}
-                    </Td>
-                  </Tr>
-                ))}
+                {gapGroups.slice(0, 400).map((g) => {
+                  const open = openMasters.has(g.master);
+                  const only = g.children.length === 1;
+                  return (
+                    <Fragment key={g.master}>
+                      <Tr className={open ? "bg-brand-50/40" : ""}>
+                        <Td>
+                          <button
+                            onClick={() => setOpenMasters((prev) => {
+                              const next = new Set(prev);
+                              if (!next.delete(g.master)) next.add(g.master);
+                              return next;
+                            })}
+                            disabled={only}
+                            className="flex items-center gap-1.5 text-left disabled:cursor-default"
+                            aria-expanded={open}
+                          >
+                            <ChevronRight
+                              className={cn("h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform", open && "rotate-90", only && "invisible")}
+                              strokeWidth={2.5}
+                            />
+                            <span className="sku font-medium">{g.master}</span>
+                          </button>
+                        </Td>
+                        <Td className="text-ink-500">
+                          {only ? <span className="sku text-ink-600">{g.children[0]!.sku}</span>
+                                : `${g.children.length} listed SKUs`}
+                        </Td>
+                        <Td>{g.platforms.join(", ")}</Td>
+                        <Td>{g.mapping ? <Badge tone="warn">Mapping</Badge> : <Badge>Own</Badge>}</Td>
+                        <Td className="tabular text-right">{count(g.units)}</Td>
+                        <Td className="tabular text-right text-ink-600">{rupees(g.target)}</Td>
+                        <Td className="tabular text-right text-ink-800">{rupees(g.receivedPerUnit)}</Td>
+                        <Td className="tabular text-right font-medium text-ink-900">{rupees(g.received)}</Td>
+                        <Td className={g.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
+                          {g.perUnit >= 0 ? "+" : ""}{inr(g.perUnit)}
+                        </Td>
+                        <Td className={g.total >= 0 ? "tabular text-right font-semibold text-ok" : "tabular text-right font-semibold text-danger"}>
+                          {g.total >= 0 ? "+" : ""}{inr(g.total)}
+                        </Td>
+                      </Tr>
+                      {open && !only ? g.children.map((r) => (
+                        <Tr key={`${r.master}|${r.sku}|${r.platform}`} className="bg-ink-50/50">
+                          <Td />
+                          <Td className="pl-6"><span className="sku text-ink-700">{r.sku}</span></Td>
+                          <Td className="text-ink-600">{r.platform}</Td>
+                          <Td>{r.mapping ? <Badge tone="warn">Mapping</Badge> : <Badge>Own</Badge>}</Td>
+                          <Td className="tabular text-right text-ink-700">{count(r.units)}</Td>
+                          <Td className="tabular text-right text-ink-600">{rupees(r.target)}</Td>
+                          <Td className="tabular text-right text-ink-700">{rupees(r.receivedPerUnit)}</Td>
+                          <Td className="tabular text-right text-ink-800">{rupees(r.received)}</Td>
+                          <Td className={r.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
+                            {r.perUnit >= 0 ? "+" : ""}{inr(r.perUnit)}
+                          </Td>
+                          <Td className={r.total >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
+                            {r.total >= 0 ? "+" : ""}{inr(r.total)}
+                          </Td>
+                        </Tr>
+                      )) : null}
+                    </Fragment>
+                  );
+                })}
                 {!gaps.length ? <Empty colSpan={10}>No settlement lines can be compared yet. Prices must be saved for the SKU first.</Empty> : null}
               </tbody>
             </Table>
