@@ -9,7 +9,7 @@ const TONES: Record<Tone, string> = {
   warn: "border-gold-line bg-warn-bg text-warn",
   danger: "border-danger/20 bg-danger-bg text-danger",
   brand: "border-transparent bg-brand-600 text-white",
-  accent: "border-gold-line bg-gold-soft text-[#8a661f]",
+  accent: "border-gold-line bg-gold-soft text-[#7d5c10]",
 };
 
 export function Badge({ tone = "neutral", className, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {

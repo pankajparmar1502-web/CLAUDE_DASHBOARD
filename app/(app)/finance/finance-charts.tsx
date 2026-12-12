@@ -5,9 +5,9 @@ import { rupees, count } from "@/lib/utils";
 export const FIN = {
   spend: "#6d5bb5",
   short: "#b4401a",
-  over: "#176b4a",
-  neutral: "#6b776e",
-  stack: ["#0f422c", "#176b4a", "#228a5e", "#7cbe9e", "#d6a64a", "#b4401a"],
+  over: "#3c5a24",
+  neutral: "#716c61",
+  stack: ["#253817", "#3c5a24", "#5e8437", "#a5c384", "#b8923f", "#b4401a"],
 } as const;
 
 export type BarItem = { name: string; value: number; note?: string };

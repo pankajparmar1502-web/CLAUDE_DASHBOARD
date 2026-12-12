@@ -14,7 +14,7 @@ export const formatMetric = (v: number, m: Metric) => (m === "amount" ? rupees(v
 export const PLATFORM_COLOUR: Record<string, string> = {
   Flipkart: "#2f7fc4",
   Meesho: "#b8427f",
-  Amazon: "#d6a64a",
+  Amazon: "#b8923f",
 };
 export const colourFor = (platform: string) => PLATFORM_COLOUR[platform] ?? "#64748b";
 

@@ -174,9 +174,9 @@ export function SkusView(props: {
     return {
       total: ecom.length,
       slices: [
-        { name: "Ready to list", value: ready, colour: "#176b4a" },
+        { name: "Ready to list", value: ready, colour: "#3c5a24" },
         { name: "No photos", value: noPhotos, colour: "#b4401a" },
-        { name: "No price", value: noPrice, colour: "#d6a64a" },
+        { name: "No price", value: noPrice, colour: "#b8923f" },
         { name: "Content missing", value: noContent, colour: "#6d5bb5" },
       ],
     };
@@ -299,7 +299,7 @@ export function SkusView(props: {
                 <StackedRows
                   rows={readyByCategory}
                   keys={["Ready", "Needs work"]}
-                  colours={{ Ready: "#176b4a", "Needs work": "#d6a64a" }}
+                  colours={{ Ready: "#3c5a24", "Needs work": "#b8923f" }}
                   empty="No Master SKUs yet."
                 />
               </CardBody>

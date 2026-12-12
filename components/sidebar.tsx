@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, FolderTree, Store, Link2, Package, Boxes, Wallet,
-  CalendarClock, ClipboardList, Settings, Users, LogOut, Menu, X, DatabaseBackup, Sparkles, Leaf,
+  CalendarClock, ClipboardList, Settings, Users, LogOut, Menu, X, DatabaseBackup, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -45,9 +46,10 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
     <nav className="flex h-full flex-col">
       <div className="px-5 pb-6 pt-7">
         <div className="flex items-center gap-2.5">
-          {/* A leaf cut from the wordmark's own gold: one accent, no logo file. */}
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gold/15 ring-1 ring-gold/25">
-            <Leaf className="h-4 w-4 text-gold" strokeWidth={2} />
+          {/* The mark itself, on the cream it was drawn against — its leaves
+              are too dark to read directly on the forest-green rail. */}
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-[#f0e6d6] ring-1 ring-gold/30">
+            <Image src="/gardenium-mark.png" alt="" width={36} height={36} className="h-full w-full object-cover" priority />
           </span>
           <span className="min-w-0">
             <span className="block text-[15px] font-semibold leading-none tracking-[0.16em] text-white">GARDENIUM</span>
@@ -130,8 +132,8 @@ export function Sidebar({ email, isAdmin, reviewCount }: { email: string; isAdmi
           <Menu className="h-5 w-5" strokeWidth={2} />
         </button>
         <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-gold/15 ring-1 ring-gold/25">
-            <Leaf className="h-3.5 w-3.5 text-gold" strokeWidth={2} />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-[#f0e6d6] ring-1 ring-gold/30">
+            <Image src="/gardenium-mark.png" alt="" width={32} height={32} className="h-full w-full object-cover" />
           </span>
           <span className="truncate text-[13px] font-semibold tracking-[0.14em] text-white">GARDENIUM</span>
         </Link>

@@ -75,7 +75,7 @@ export function Donut({ slices, centreLabel, centreValue, size = 164 }: {
  * question is not "which is biggest" but "how much is still missing", because
  * each bar is read against the same whole rather than against each other.
  */
-export function ProgressRows({ rows, total, colour = "#176b4a" }: {
+export function ProgressRows({ rows, total, colour = "#3c5a24" }: {
   rows: { name: string; done: number }[]; total: number; colour?: string;
 }) {
   if (!total) return <p className="py-8 text-center text-sm text-ink-500">Nothing to measure yet.</p>;
@@ -130,7 +130,7 @@ export function StackedRows({ rows, keys, colours, limit = 10, empty }: {
                 const v = r.parts.find((p) => p.key === k)?.value ?? 0;
                 if (v <= 0) return null;
                 return <span key={k} title={`${k}: ${count(v)}`}
-                  style={{ width: `${(v / r.total) * 100}%`, background: colours[k] ?? "#6b776e" }} />;
+                  style={{ width: `${(v / r.total) * 100}%`, background: colours[k] ?? "#716c61" }} />;
               })}
             </span>
             <span className="tabular text-right text-[13px] font-medium text-ink-900">{count(r.total)}</span>
@@ -140,7 +140,7 @@ export function StackedRows({ rows, keys, colours, limit = 10, empty }: {
       <ul className="flex flex-wrap gap-x-4 gap-y-1">
         {keys.map((k) => (
           <li key={k} className="flex items-center gap-1.5 text-[12px] text-ink-600">
-            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: colours[k] ?? "#6b776e" }} />{k}
+            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: colours[k] ?? "#716c61" }} />{k}
           </li>
         ))}
       </ul>

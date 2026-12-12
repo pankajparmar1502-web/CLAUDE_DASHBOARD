@@ -54,10 +54,10 @@ export function CatalogView({ platform, rows, pending, accounts }: {
 
   /** Live, blocked, out of stock and never listed, as one whole. */
   const healthSlices = useMemo(() => [
-    { name: "Live", value: live, colour: "#176b4a" },
-    { name: "Out of stock", value: outOfStock, colour: "#d6a64a" },
+    { name: "Live", value: live, colour: "#3c5a24" },
+    { name: "Out of stock", value: outOfStock, colour: "#b8923f" },
     { name: "Blocked / other", value: rows.length - live - outOfStock, colour: "#b4401a" },
-    { name: "Not listed", value: pending.length, colour: "#98a49b" },
+    { name: "Not listed", value: pending.length, colour: "#9d978a" },
   ], [live, outOfStock, rows.length, pending.length]);
 
   /** Per seller account, how its listings are doing and how much is missing. */
@@ -135,7 +135,7 @@ export function CatalogView({ platform, rows, pending, accounts }: {
             <StackedRows
               rows={byAccount}
               keys={["Live", "Out of stock", "Blocked / other", "Not listed"]}
-              colours={{ Live: "#176b4a", "Out of stock": "#d6a64a", "Blocked / other": "#b4401a", "Not listed": "#98a49b" }}
+              colours={{ Live: "#3c5a24", "Out of stock": "#b8923f", "Blocked / other": "#b4401a", "Not listed": "#9d978a" }}
               empty="No listings synced yet."
             />
           </CardBody>
@@ -146,7 +146,7 @@ export function CatalogView({ platform, rows, pending, accounts }: {
             <StackedRows
               rows={byCategory}
               keys={["Listed", "Not listed"]}
-              colours={{ Listed: "#176b4a", "Not listed": "#98a49b" }}
+              colours={{ Listed: "#3c5a24", "Not listed": "#9d978a" }}
               empty="No listings synced yet."
             />
           </CardBody>

@@ -2,48 +2,49 @@
 
 @theme {
   /*
-   * Greens built around the brand's primary #176B4A, running up to the forest
-   * #0B2119 the sidebar is painted in. The dark end is deliberately desaturated
-   * so large filled areas read as near-black green rather than bottle green.
+   * The greens are taken from the Gardenium mark itself — the leaf faces run
+   * #303818 to #404828 and the wordmark sits near #203010, a warm olive forest
+   * rather than the bottle green a generic palette would reach for. #3c5a24
+   * carries white text at 7.8:1, so it can do real work as the primary.
    */
-  --color-brand-50:  #eef6f1;
-  --color-brand-100: #d7ebe0;
-  --color-brand-200: #add7c2;
-  --color-brand-300: #7cbe9e;
-  --color-brand-400: #47a079;
-  --color-brand-500: #228a5e;
-  --color-brand-600: #176b4a;
-  --color-brand-700: #125739;
-  --color-brand-800: #0f422c;
-  --color-brand-900: #0b2119;
-  --color-brand-950: #071511;
+  --color-brand-50:  #f3f7ec;
+  --color-brand-100: #e4edd6;
+  --color-brand-200: #c8dbb1;
+  --color-brand-300: #a5c384;
+  --color-brand-400: #80a457;
+  --color-brand-500: #5e8437;
+  --color-brand-600: #3c5a24;
+  --color-brand-700: #314a1d;
+  --color-brand-800: #253817;
+  --color-brand-900: #1a2710;
+  --color-brand-950: #10180a;
 
-  /* Gold, used sparingly: one accent on a page keeps it an accent. */
-  --color-gold:      #d6a64a;
-  --color-gold-soft: #fdf6e8;
-  --color-gold-line: #ecd9ae;
+  /* The mark's metallic gold, #a88038–#b08840. Sparingly: one accent a page. */
+  --color-gold:      #b8923f;
+  --color-gold-soft: #fbf4e6;
+  --color-gold-line: #e7d4a8;
 
   /*
-   * Neutrals carry a trace of the brand green, so white cards sit on the page
-   * rather than floating on a cold grey.
+   * Neutrals warmed towards the cream the logo is set on, so the page reads as
+   * the same material as the mark instead of a cold grey behind it.
    */
-  --color-ink-50:  #f5f7f5;
-  --color-ink-100: #edf0ed;
-  --color-ink-200: #e0e5e1;
-  --color-ink-300: #c8d0ca;
-  --color-ink-400: #98a49b;
-  --color-ink-500: #6b776e;
-  --color-ink-600: #4f5a53;
-  --color-ink-700: #3a443e;
-  --color-ink-800: #262e29;
-  --color-ink-900: #121815;
+  --color-ink-50:  #f7f5f0;
+  --color-ink-100: #f0ede5;
+  --color-ink-200: #e3ded2;
+  --color-ink-300: #cbc5b5;
+  --color-ink-400: #9d978a;
+  --color-ink-500: #716c61;
+  --color-ink-600: #555148;
+  --color-ink-700: #3f3c35;
+  --color-ink-800: #2a2823;
+  --color-ink-900: #14130f;
 
   --color-danger: #b4401a;
   --color-danger-bg: #fdf0ea;
-  --color-warn: #96681a;
-  --color-warn-bg: #fdf6e8;
-  --color-ok: #176b4a;
-  --color-ok-bg: #eef6f1;
+  --color-warn: #8a6512;
+  --color-warn-bg: #fbf4e6;
+  --color-ok: #3c5a24;
+  --color-ok-bg: #eff4e7;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
@@ -52,10 +53,11 @@
   --radius-input: 10px;
 
   /* Two steps only: resting, and lifted. More than that reads as noise. */
-  --shadow-card: 0 1px 2px rgba(11, 33, 25, 0.04), 0 1px 3px rgba(11, 33, 25, 0.03);
-  --shadow-lift: 0 4px 10px rgba(11, 33, 25, 0.07), 0 1px 3px rgba(11, 33, 25, 0.04);
-  --shadow-pop:  0 12px 28px rgba(11, 33, 25, 0.12), 0 2px 6px rgba(11, 33, 25, 0.06);
+  --shadow-card: 0 1px 2px rgba(26, 39, 16, 0.05), 0 1px 3px rgba(26, 39, 16, 0.04);
+  --shadow-lift: 0 4px 10px rgba(26, 39, 16, 0.08), 0 1px 3px rgba(26, 39, 16, 0.05);
+  --shadow-pop:  0 12px 28px rgba(26, 39, 16, 0.13), 0 2px 6px rgba(26, 39, 16, 0.07);
 }
+
 
 @layer base {
   * { border-color: var(--color-ink-200); }
