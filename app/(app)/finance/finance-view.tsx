@@ -8,6 +8,7 @@ import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { UnderlineTabs } from "@/components/ui/tabs";
 import { useProductGroups, ProductName, PerSize } from "@/components/ui/product-group";
+import { suggestSizePrices } from "@/lib/product-groups";
 import { SkuPicker } from "@/components/ui/sku-picker";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Label } from "@/components/ui/input";
@@ -935,6 +936,9 @@ export function FinanceView(props: {
       {editPricing ? (
         <PricingDialog
           row={editPricing}
+          siblings={editPricing.product
+            ? props.pricing.filter((p) => p.product === editPricing.product && p.sku !== editPricing.sku)
+            : []}
           onClose={() => setEditPricing(null)}
           onDone={(r) => {
             setNote({ ok: r.ok, text: r.message });
@@ -951,18 +955,25 @@ export function FinanceView(props: {
  * worked out from these every time it is shown, so the figure in the table and
  * the one in the Listing Kit move together.
  */
-function PricingDialog({ row, onClose, onDone }: {
+function PricingDialog({ row, siblings, onClose, onDone }: {
   row: PricingRow;
+  /** The other sizes of the same product, so one cost can fill them all in. */
+  siblings: PricingRow[];
   onClose: () => void;
   onDone: (r: { ok: boolean; message: string }) => void;
 }) {
   const [purchase, setPurchase] = useState(String(row.purchase ?? ""));
+  const [apply, setApply] = useState<Set<string>>(new Set());
   const [gst, setGst] = useState(String(row.gstPercent ?? ""));
   const [hsn, setHsn] = useState(row.hsn ?? "");
   const [transport, setTransport] = useState(String(row.transport ?? ""));
   const [ads, setAds] = useState(String(row.adPercent ?? ""));
   const [margin, setMargin] = useState(String(row.marginPercent ?? ""));
   const [busy, setBusy] = useState(false);
+
+  // What the same rate per metre, kilo or piece comes to for the other sizes.
+  const spread = suggestSizePrices(row.sku, Number(purchase) || 0,
+    siblings.map((p) => ({ sku: p.sku, purchase: p.purchase })));
 
   const step = (value: string, set: (v: string) => void, by: number, min = 0, max = 99) => () => {
     const n = Number(value) || 0;
@@ -1001,6 +1012,43 @@ function PricingDialog({ row, onClose, onDone }: {
             </label>
           </div>
 
+          {spread ? (
+            <div className="rounded-input border border-ink-200 bg-ink-50/60 p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-xs font-medium text-ink-700">Other sizes of {row.product}</span>
+                <span className="tabular text-[11px] text-ink-500">
+                  {rupees(spread.rate)} per unit, from this size
+                </span>
+              </div>
+              <ul className="mt-2 space-y-1.5">
+                {spread.rows.map((r) => (
+                  <li key={r.sku} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+                    <input
+                      type="checkbox" className="h-3.5 w-3.5 accent-brand-600 disabled:opacity-40"
+                      checked={apply.has(r.sku)} disabled={!!r.warning}
+                      onChange={() => setApply((prev) => {
+                        const next = new Set(prev);
+                        if (!next.delete(r.sku)) next.add(r.sku);
+                        return next;
+                      })}
+                    />
+                    <span className="sku min-w-0 flex-1 truncate text-ink-700">{r.sku}</span>
+                    <span className="tabular text-ink-500">
+                      now {r.current == null ? "—" : inr(r.current)}
+                    </span>
+                    <span className="tabular w-20 text-right font-medium text-ink-900">{inr(r.suggested)}</span>
+                    {r.warning ? <Badge tone="warn" className="w-full sm:w-auto">{r.warning}</Badge> : null}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-500">
+                Scaled from the number at the end of the code. That number carries no unit — 0.9 kg and 400 g
+                both read as a number — so a row that looks wrong is flagged and cannot be ticked. Nothing is
+                written until you save.
+              </p>
+            </div>
+          ) : null}
+
           <Stepper label="Advertisement %" value={ads} onChange={setAds} onStep={step} />
           <Stepper label="Margin %" value={margin} onChange={setMargin} onStep={step} />
 
@@ -1014,10 +1062,31 @@ function PricingDialog({ row, onClose, onDone }: {
             <Button onClick={onClose}>Cancel</Button>
             <Button variant="primary" disabled={busy} onClick={async () => {
               setBusy(true);
-              onDone(await savePricing({
+              const res = await savePricing({
                 sku: row.sku, purchase_cost: purchase || "0", gst_percent: gst || "0", hsn_code: hsn,
                 transport_cost: transport || "0", advertisement_percent: ads || "0", margin_percent: margin || "0",
-              }));
+              });
+              // Each ticked size keeps its own GST, HSN, transport and margins;
+              // only the purchase cost comes from the rate.
+              let alsoSaved = 0;
+              if (res.ok) {
+                for (const r of apply) {
+                  const sib = siblings.find((p) => p.sku === r);
+                  const cost = spread?.rows.find((x) => x.sku === r)?.suggested;
+                  if (!sib || cost == null) continue;
+                  const out = await savePricing({
+                    sku: sib.sku, purchase_cost: String(cost),
+                    gst_percent: String(sib.gstPercent ?? 0), hsn_code: sib.hsn ?? "",
+                    transport_cost: String(sib.transport ?? 0),
+                    advertisement_percent: String(sib.adPercent ?? 0),
+                    margin_percent: String(sib.marginPercent ?? 0),
+                  });
+                  if (out.ok) alsoSaved++;
+                }
+              }
+              onDone(alsoSaved
+                ? { ok: res.ok, message: `${res.message} ${alsoSaved} other size${alsoSaved === 1 ? "" : "s"} updated.` }
+                : res);
               setBusy(false);
             }}>{busy ? "Saving…" : "Save pricing"}</Button>
           </div>
