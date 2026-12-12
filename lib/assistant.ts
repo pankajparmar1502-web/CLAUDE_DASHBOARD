@@ -10,7 +10,7 @@
  */
 import { readActiveState, readOrdersInRange, type OrderRow } from "./orders";
 import { parcelAwbMap, expandParcels } from "./parcels";
-import { readAll } from "./orders";
+import { readAllByKey } from "./orders";
 import { createClient } from "./supabase/server";
 import { addDays, dispatchDateFromPath, istToday } from "./ist";
 
@@ -35,8 +35,9 @@ export async function buildSnapshot(): Promise<Snapshot> {
     readActiveState(),
     (async () => {
       const supabase = await createClient();
-      return readAll<{ order_number: string; awb: string }>((a, b) =>
-        supabase.from("order_parcel_labels").select("order_number,awb").range(a, b));
+      return readAllByKey<{ id: string; order_number: string; awb: string }>((after, limit) =>
+        supabase.from("order_parcel_labels").select("id,order_number,awb")
+          .gt("id", after).order("id").limit(limit));
     })(),
   ]);
 

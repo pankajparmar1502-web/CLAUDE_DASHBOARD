@@ -1,7 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readAll, readActiveState, type OrderRow } from "@/lib/orders";
-import { ORDER_COLUMNS } from "@/lib/orders";
+import { readAll, readAllOrders, readActiveState, type OrderRow } from "@/lib/orders";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { computeStock, type Item, type Movement, type Link, type Dispatch, type ReturnEvent } from "@/lib/inventory";
 import { dispatchDateFromPath } from "@/lib/ist";
@@ -25,8 +24,9 @@ export default async function InventoryPage() {
     readActiveState(),
   ]);
 
-  // Stock needs the whole dispatch history, not a date range.
-  const orders = await readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b));
+  // Stock needs the whole dispatch history, not a date range — walked by key,
+  // because paging 26,885 rows by offset is a full scan for every page.
+  const orders = await readAllOrders();
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
 
   const dispatches: Dispatch[] = [];

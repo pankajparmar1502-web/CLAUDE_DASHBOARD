@@ -3,53 +3,60 @@ import { dispatchScope } from "@/lib/dispatch-scope";
 import { dispatchDateFromPath } from "@/lib/ist";
 
 const PAGE = 1000;
-// How many of those pages to ask for at once once we know there are more.
-const LANES = 8;
 
 /**
  * Read a whole table through the REST API, which hands back at most `PAGE`
  * rows per request.
  *
- * Walking those pages one after another is what made Finance slow: 46,549
- * settlement lines is 47 requests, and each one waits for the last. The first
- * page is still fetched alone — most tables here fit in it and should cost
- * exactly one request — and only once that comes back full are the remaining
- * windows asked for in parallel, `LANES` at a time.
- *
- * Pages are contiguous, so a short page means the data ran out; everything
- * after it in the same batch is empty and appending in order stays correct.
+ * Still used for short reads and for anything narrowed by a filter. It walks
+ * pages with an offset, which the database answers by counting past every row
+ * it skips — fine for a few thousand rows, ruinous for a large table. For
+ * those, use `readAllByKey`.
  */
 export async function readAll<T>(
   build: (from: number, to: number) => PromiseLike<unknown>,
   cap = 60000,
 ): Promise<T[]> {
-  type Res = { data: T[] | null; error: { message: string } | null };
-  const take = (r: unknown): T[] => {
-    const res = r as Res;
-    if (res.error) throw new Error(res.error.message);
-    return res.data ?? [];
-  };
-
   const out: T[] = [];
-  const first = take(await build(0, PAGE - 1));
-  out.push(...first);
-  if (first.length < PAGE) return out;
+  for (let from = 0; from < cap; from += PAGE) {
+    const res = (await build(from, from + PAGE - 1)) as { data: T[] | null; error: { message: string } | null };
+    if (res.error) throw new Error(res.error.message);
+    const rows = res.data ?? [];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
 
-  for (let start = PAGE; start < cap; start += PAGE * LANES) {
-    const windows = [];
-    for (let i = 0; i < LANES; i++) {
-      const from = start + i * PAGE;
-      if (from >= cap) break;
-      windows.push(build(from, from + PAGE - 1));
-    }
-    if (!windows.length) break;
+/** The id a keyset read starts before; every real uuid sorts after it. */
+export const FIRST_ID = "00000000-0000-0000-0000-000000000000";
 
-    let ended = false;
-    for (const rows of (await Promise.all(windows)).map(take)) {
-      out.push(...rows);
-      if (rows.length < PAGE) ended = true;
-    }
-    if (ended) break;
+/**
+ * Read a whole table by walking its primary key instead of counting past rows.
+ *
+ * `range(20000, 20999)` on `orders` is a sequential scan of 21,000 rows every
+ * time — measured at 2.4 seconds a page, and twenty-seven of those is how a
+ * page of this dashboard used to spend its minute. Asking for `id > last`
+ * instead is an index range scan: the same page comes back in under two
+ * milliseconds, and the work no longer grows with how deep into the table the
+ * read has reached.
+ *
+ * Pages follow one another by construction, so a row cannot be skipped or
+ * served twice the way an unordered offset read can.
+ */
+export async function readAllByKey<T extends { id: string }>(
+  build: (after: string, limit: number) => PromiseLike<unknown>,
+  cap = 60000,
+): Promise<T[]> {
+  const out: T[] = [];
+  let after = FIRST_ID;
+  while (out.length < cap) {
+    const res = (await build(after, PAGE)) as { data: T[] | null; error: { message: string } | null };
+    if (res.error) throw new Error(res.error.message);
+    const rows = res.data ?? [];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+    after = rows[rows.length - 1]!.id;
   }
   return out;
 }
@@ -91,13 +98,20 @@ export async function readOrdersInRange(from: string, to: string): Promise<Order
   const rows = scope
     ? await readAll<OrderRow>((a, b) =>
         supabase.from("orders").select(ORDER_COLUMNS).in("dispatch_month", scope.monthKeys).range(a, b))
-        .catch(async () => readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b)))
-    : await readAll<OrderRow>((a, b) => supabase.from("orders").select(ORDER_COLUMNS).range(a, b));
+        .catch(async () => readAllOrders())
+    : await readAllOrders();
 
   return rows.filter((o) => {
     const day = dispatchDateFromPath(o.drive_path);
     return !!day && day >= from && day <= to;
   });
+}
+
+/** Every order ever dispatched, walked by primary key. */
+export async function readAllOrders(): Promise<OrderRow[]> {
+  const supabase = await createClient();
+  return readAllByKey<OrderRow>((after, limit) =>
+    supabase.from("orders").select(ORDER_COLUMNS).gt("id", after).order("id").limit(limit));
 }
 
 export type ActiveState = {
@@ -155,8 +169,10 @@ export async function readParcelLabelsInRange(from: string, to: string): Promise
 /** Every label, for the places that genuinely need all of them. */
 export async function readParcelLabels(): Promise<ParcelLabel[]> {
   const supabase = await createClient();
-  return readAll((a, b) =>
-    supabase.from("order_parcel_labels").select("order_number,awb,platform,drive_path").range(a, b));
+  const rows = await readAllByKey<ParcelLabel & { id: string }>((after, limit) =>
+    supabase.from("order_parcel_labels").select("id,order_number,awb,platform,drive_path")
+      .gt("id", after).order("id").limit(limit));
+  return rows;
 }
 
 /**
