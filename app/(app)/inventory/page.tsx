@@ -15,8 +15,9 @@ export default async function InventoryPage() {
   const [items, movements, links, mappings, masters, active] = await Promise.all([
     readAll<Item>((a, b) =>
       supabase.from("inventory_items").select("id,name,unit,bag_size,low_stock,tracking_from").order("name").range(a, b)),
-    readAll<Movement>((a, b) =>
-      supabase.from("inventory_movements").select("item_id,movement_date,qty,kind").range(a, b)),
+    readAll<Movement & { id: string; note: string | null }>((a, b) =>
+      supabase.from("inventory_movements").select("id,item_id,movement_date,qty,kind,note")
+        .order("movement_date", { ascending: false }).range(a, b)),
     readAll<Link>((a, b) =>
       supabase.from("inventory_sku_links").select("sku,item_id,qty_per_unit").range(a, b)),
     readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").range(a, b)),
@@ -56,6 +57,12 @@ export default async function InventoryPage() {
     added: s.added, adjusted: s.adjusted, damaged: s.damaged,
     dispatched: s.dispatched, returned: s.returned,
     current: s.current, bags: s.bags, linkedSkus: s.linkedSkus,
+    // The movements behind the total, newest first — the only way to see that
+    // a figure is wrong because something was entered twice.
+    history: movements
+      .filter((m) => m.item_id === s.item.id)
+      .map((m) => ({ id: m.id, date: m.movement_date, qty: Number(m.qty), kind: m.kind, note: m.note }))
+      .sort((a, b) => b.date.localeCompare(a.date)),
   }));
 
   return <InventoryView rows={rows} masterCodes={masters.map((m) => m.code)} today={istToday()} />;

@@ -45,6 +45,19 @@ export async function addMovement(form: FormData): Promise<Result> {
   if (kind !== "adjust") qty = Math.abs(qty);
 
   const supabase = await createClient();
+
+  // A double-click or a retried request used to land the same movement twice,
+  // and stock is a running total, so it silently doubled. An identical entry
+  // within the last minute is almost certainly that, not two real deliveries.
+  const { data: recent } = await supabase
+    .from("inventory_movements").select("id")
+    .eq("item_id", itemId).eq("kind", kind).eq("movement_date", date).eq("qty", qty)
+    .gte("created_at", new Date(Date.now() - 60_000).toISOString())
+    .limit(1);
+  if (recent?.length) {
+    return { ok: false, message: "That exact movement was just recorded — nothing added a second time." };
+  }
+
   const { error } = await supabase.from("inventory_movements").insert(payload({
     item_id: itemId, movement_date: date, qty, kind,
     note: note || null, created_by: staff.id ?? null,
@@ -54,6 +67,16 @@ export async function addMovement(form: FormData): Promise<Result> {
   revalidatePath("/inventory");
   const word = kind === "purchase" ? "added" : kind === "damage" ? "written off" : "corrected by";
   return { ok: true, message: `Stock ${word} ${Math.abs(qty)}.` };
+}
+
+/** Remove a movement that was entered by mistake. The running total follows. */
+export async function deleteMovement(id: string): Promise<Result> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.from("inventory_movements").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/inventory");
+  return { ok: true, message: "Movement removed." };
 }
 
 /**

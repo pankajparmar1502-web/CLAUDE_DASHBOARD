@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Minus, Plus, Search, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -8,7 +8,7 @@ import { Card, CardBody, StatCard } from "@/components/ui/card";
 import { Input, Select, Label } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { SkuPicker } from "@/components/ui/sku-picker";
-import { addMovement, addItem, linkSku, unlinkSku } from "./actions";
+import { addMovement, addItem, linkSku, unlinkSku, deleteMovement } from "./actions";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { count, inr } from "@/lib/utils";
@@ -19,6 +19,7 @@ export type StockRow = {
   added: number; adjusted: number; damaged: number;
   dispatched: number; returned: number; current: number;
   bags: number | null; linkedSkus: string[];
+  history: { id: string; date: string; qty: number; kind: "purchase" | "adjust" | "damage"; note: string | null }[];
 };
 
 const qty = (n: number, unit: string) => `${inr(n, Number.isInteger(n) ? 0 : 1)} ${unit}`;
@@ -140,7 +141,14 @@ export function InventoryView({ rows, masterCodes, today }: {
         </Table>
       </TableWrap>
 
-      {move ? <MovementDialog row={move.row} kind={move.kind} today={today} onClose={() => setMove(null)} onDone={after} /> : null}
+      {move ? (
+        <MovementDialog
+          row={rows.find((r) => r.id === move.row.id) ?? move.row}
+          kind={move.kind} today={today}
+          onClose={() => setMove(null)} onDone={after}
+          onChanged={(r) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) startTransition(() => router.refresh()); }}
+        />
+      ) : null}
       {adding ? <ItemDialog today={today} onClose={() => setAdding(false)} onDone={after} /> : null}
       {links ? (
         <LinksDialog row={links} masterCodes={masterCodes}
@@ -174,12 +182,18 @@ function Shell({ title, onClose, children }: { title: string; onClose: () => voi
  * one dated before the item's tracking date would be counted while the
  * dispatches that used it are not.
  */
-function MovementDialog({ row, kind: initial, today, onClose, onDone }: {
+function MovementDialog({ row, kind: initial, today, onClose, onDone, onChanged }: {
   row: StockRow; kind: "purchase" | "damage" | "adjust"; today: string;
-  onClose: () => void; onDone: (r: { ok: boolean; message: string }) => void;
+  onClose: () => void;
+  onDone: (r: { ok: boolean; message: string }) => void;
+  onChanged: (r: { ok: boolean; message: string }) => void;
 }) {
   const [kind, setKind] = useState(initial);
   const [busy, setBusy] = useState(false);
+  // `disabled` arrives a render too late to stop a double-click: both submits
+  // fire before React re-renders. This flag is set in the same tick, so the
+  // second one finds the door already shut.
+  const sending = useRef(false);
   const help = kind === "purchase"
     ? "Stock that arrived. Enter how much came in."
     : kind === "damage"
@@ -189,7 +203,14 @@ function MovementDialog({ row, kind: initial, today, onClose, onDone }: {
   return (
     <Shell title={row.name} onClose={onClose}>
       <form
-        action={async (fd) => { setBusy(true); onDone(await addMovement(fd)); setBusy(false); }}
+        action={async (fd) => {
+          if (sending.current) return;
+          sending.current = true;
+          setBusy(true);
+          onDone(await addMovement(fd));
+          sending.current = false;
+          setBusy(false);
+        }}
         className="space-y-3"
       >
         <input type="hidden" name="item_id" value={row.id} />
@@ -227,6 +248,38 @@ function MovementDialog({ row, kind: initial, today, onClose, onDone }: {
           <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Save movement"}</Button>
         </div>
       </form>
+
+      {row.history.length ? (
+        <div className="border-t border-ink-200 pt-3">
+          <div className="mb-1.5 text-xs font-medium text-ink-700">Stock history</div>
+          <ul className="scrollbar-thin max-h-56 space-y-1 overflow-y-auto">
+            {row.history.map((h) => (
+              <li key={h.id} className="flex items-center gap-2 rounded-input border border-ink-200 px-2.5 py-1.5 text-[12px]">
+                <span className="w-20 shrink-0 text-ink-500">{prettyDay(h.date)}</span>
+                <span className={`w-16 shrink-0 font-medium ${h.kind === "purchase" ? "text-ok" : h.kind === "damage" ? "text-danger" : "text-ink-700"}`}>
+                  {h.kind === "purchase" ? "Stock in" : h.kind === "damage" ? "Damaged" : "Correction"}
+                </span>
+                <span className="tabular w-16 shrink-0 text-right font-medium text-ink-900">
+                  {h.kind === "damage" ? "-" : h.kind === "adjust" && h.qty > 0 ? "+" : ""}{inr(h.qty, Number.isInteger(h.qty) ? 0 : 1)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-ink-500">{h.note ?? ""}</span>
+                <button
+                  className="shrink-0 text-ink-400 transition-colors hover:text-danger"
+                  title="Remove this movement"
+                  onClick={async () => {
+                    if (!window.confirm(`Remove ${h.kind === "purchase" ? "stock in" : h.kind} of ${h.qty} on ${prettyDay(h.date)}?`)) return;
+                    onChanged(await deleteMovement(h.id));
+                  }}
+                ><X className="h-3.5 w-3.5" strokeWidth={2} /></button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-ink-500">
+            Stock is added up from these, so removing one changes the total.
+          </p>
+        </div>
+      ) : null}
+
     </Shell>
   );
 }
