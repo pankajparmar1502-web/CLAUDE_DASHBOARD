@@ -8,6 +8,7 @@ import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { UnderlineTabs } from "@/components/ui/tabs";
 import { useProductGroups, ProductName, PerSize } from "@/components/ui/product-group";
+import { SkuPicker } from "@/components/ui/sku-picker";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Label } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
@@ -815,9 +816,14 @@ export function FinanceView(props: {
                 <CardTitle>Where one selling price goes</CardTitle>
                 <p className="mt-0.5 text-[13px] text-ink-500">Meesho price, broken into what it has to cover</p>
               </div>
-              <Select value={stack?.row.sku ?? ""} onChange={(e) => setStackSku(e.target.value)} className="h-9 w-full sm:w-72 text-[13px]">
-                {pricedSkus.map((p) => <option key={p.sku} value={p.sku}>{p.sku}</option>)}
-              </Select>
+              {/* 223 priced SKUs is too many to hunt through in a dropdown. */}
+              <SkuPicker
+                className="w-full sm:w-72"
+                options={pricedSkus.map((p) => ({ code: p.sku, hint: p.product ?? p.category }))}
+                value={stack?.row.sku ?? ""}
+                onPick={(code) => setStackSku(code)}
+                placeholder="Search a priced SKU…"
+              />
             </CardHeader>
             <CardBody>
               {stack ? (
