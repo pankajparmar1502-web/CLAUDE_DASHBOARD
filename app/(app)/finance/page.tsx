@@ -28,7 +28,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
   const supabase = await createClient();
-  const [expenses, files, lines, masters, mappings, pricingRows, marginRows, materials, recipesRaw, orders, active] =
+  const [expenses, files, lines, masters, mappings, flipkartListed, pricingRows, marginRows, materials, recipesRaw, orders, active] =
     await Promise.all([
       readAll<ExpenseRow>((a, b) =>
         supabase.from("expenses").select("id,expense_date,firm,category,amount,payment_mode,paid_to,bill_number,remark")
@@ -43,6 +43,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
         supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
       readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+      readAll<{ sku: string; mapping: boolean }>((a, b) =>
+        supabase.from("flipkart_listing_skus").select("sku,mapping").eq("mapping", true).range(a, b)),
       readAll<PricingInput>((a, b) =>
         supabase.from("sku_pricing").select("sku,purchase_cost,hsn_code,gst_percent,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg").range(a, b)),
       readAll<{ category: string; margin_percent: number; mapping_margin_percent: number }>((a, b) =>
@@ -206,7 +208,18 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   });
 
   // Settlement received per merged SKU, split by own listing and mapped listing.
+  /**
+   * Which listings settle at Flipkart's mapping margin rather than our own.
+   *
+   * The switch on the Merged tab is the first source, but it can only exist on
+   * a merged SKU — and the imported Flipkart listing sheet also marks SKUs that
+   * are a Master code in their own right, or not merged yet. Merging one also
+   * creates a fresh row whose switch starts off. Reading the sheet alongside
+   * the switch keeps all of them on the mapping margin instead of silently
+   * comparing them against the own-listing price.
+   */
   const mapped = mappingSkuKeys(mappings);
+  for (const f of flipkartListed) mapped.add(normSku(f.sku));
   /**
    * Settlement against the target price, for the chosen range only.
    *

@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { payload } from "@/lib/rows";
+import { normSku } from "@/lib/sku";
 
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"] as const;
 
@@ -64,10 +65,26 @@ export async function deleteMasterSku(code: string): Promise<{ ok: boolean; mess
 export async function mapRawSku(rawSku: string, masterCode: string): Promise<{ ok: boolean; message: string }> {
   await requireStaff();
   const supabase = await createClient();
+
+  // If the imported Flipkart listing sheet says this SKU sells on Flipkart's
+  // mapping, the new row starts with that switch already on. Otherwise merging
+  // a mapped listing would quietly drop it to the own-listing margin, and its
+  // settlement would then be compared against the wrong target price.
+  const { data: listed } = await supabase
+    .from("flipkart_listing_skus").select("sku").eq("mapping", true);
+  const key = normSku(rawSku);
+  const onMapping = (listed ?? []).some((f) => normSku((f as { sku: string }).sku) === key);
+
   const { error } = await supabase.from("sku_mappings").upsert(
-    payload({ raw_sku: rawSku, master_code: masterCode }), { onConflict: "raw_sku" },
+    payload({ raw_sku: rawSku, master_code: masterCode, ...(onMapping ? { flipkart_mapping: true } : {}) }),
+    { onConflict: "raw_sku" },
   );
   if (error) return { ok: false, message: error.message };
   revalidatePath("/skus");
-  return { ok: true, message: `${rawSku} merged into ${masterCode}.` };
+  return {
+    ok: true,
+    message: onMapping
+      ? `${rawSku} merged into ${masterCode}, on Flipkart mapping.`
+      : `${rawSku} merged into ${masterCode}.`,
+  };
 }
