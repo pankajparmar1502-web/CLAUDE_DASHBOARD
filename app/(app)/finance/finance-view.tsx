@@ -200,7 +200,13 @@ export function FinanceView(props: {
       return {
         master, children: [...children].sort((a, b) => b.units - a.units),
         platforms: [...new Set(children.map((r) => r.platform))].sort(),
-        mapping: children.some((r) => r.mapping),
+        // A master is not on one rule or the other — each of its listings is.
+        // Counting them keeps the master row honest about the mix instead of
+        // claiming the whole master settles at a margin only one listing uses.
+        ownUnits: children.filter((r) => !r.mapping).reduce((a, r) => a + r.units, 0),
+        mappingUnits: children.filter((r) => r.mapping).reduce((a, r) => a + r.units, 0),
+        ownCount: children.filter((r) => !r.mapping).length,
+        mappingCount: children.filter((r) => r.mapping).length,
         units, received, total,
         target: units ? targetTotal / units : 0,
         receivedPerUnit: units ? received / units : 0,
@@ -700,9 +706,29 @@ export function FinanceView(props: {
                                 : `${g.children.length} listed SKUs`}
                         </Td>
                         <Td>{g.platforms.join(", ")}</Td>
-                        <Td>{g.mapping ? <Badge tone="warn">Mapping</Badge> : <Badge>Own</Badge>}</Td>
+                        <Td>
+                          <span className="flex flex-wrap gap-1">
+                            {g.ownCount ? (
+                              <Badge title={`${count(g.ownUnits)} units on our own listing`}>
+                                {g.mappingCount ? `${g.ownCount} Own` : "Own"}
+                              </Badge>
+                            ) : null}
+                            {g.mappingCount ? (
+                              <Badge tone="warn" title={`${count(g.mappingUnits)} units on Flipkart mapping`}>
+                                {g.ownCount ? `${g.mappingCount} Mapping` : "Mapping"}
+                              </Badge>
+                            ) : null}
+                          </span>
+                        </Td>
                         <Td className="tabular text-right">{count(g.units)}</Td>
-                        <Td className="tabular text-right text-ink-600">{rupees(g.target)}</Td>
+                        <Td
+                          className="tabular text-right text-ink-600"
+                          title={g.children.length > 1
+                            ? `Weighted across ${g.children.length} listings, each against its own rule`
+                            : undefined}
+                        >
+                          {rupees(g.target)}
+                        </Td>
                         <Td className="tabular text-right text-ink-800">{rupees(g.receivedPerUnit)}</Td>
                         <Td className="tabular text-right font-medium text-ink-900">{rupees(g.received)}</Td>
                         <Td className={g.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
