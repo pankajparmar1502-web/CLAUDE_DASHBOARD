@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { dispatchScope, orderScopeFilter } from "@/lib/dispatch-scope";
+import { dispatchScope, orderScopeFilter, pathScopeFilter } from "@/lib/dispatch-scope";
 import { dispatchDateFromPath } from "@/lib/ist";
 
 const PAGE = 1000;
@@ -107,7 +107,7 @@ export async function readParcelLabelsInRange(from: string, to: string): Promise
     return readAll((a, b) => supabase.from("order_parcel_labels").select(columns).range(a, b));
   }
   return readAll((a, b) =>
-    supabase.from("order_parcel_labels").select(columns).or(orderScopeFilter(scope)).range(a, b));
+    supabase.from("order_parcel_labels").select(columns).or(pathScopeFilter(scope)).range(a, b));
 }
 
 /** Every label, for the places that genuinely need all of them. */
