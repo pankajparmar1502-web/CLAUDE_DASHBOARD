@@ -58,7 +58,10 @@ export type DeliveredRow = { name: string; units: number; total: number; avg: nu
 
 export type SkuSettlementRow = {
   master: string; sku: string; platform: string; mapping: boolean;
-  units: number; target: number; perUnit: number; total: number; ok: boolean;
+  units: number; target: number;
+  /** What the marketplace actually paid out for these units, and per unit. */
+  received: number; receivedPerUnit: number;
+  perUnit: number; total: number; ok: boolean;
 };
 
 const FIRMS = ["Krishivanta", "Vrikshaa", "Evergreen Agro And Gardening Mall", "Baghban Mart", "Vanyora"];
@@ -279,8 +282,9 @@ export function FinanceView(props: {
     }
     if (tab === "skusettlement") {
       return { title: "SKU wise settlement", name: "sku-wise-settlement",
-        columns: ["Master SKU", "Listed SKU", "Platform", "Listing", "Units", "Target price", "Per unit", "Total"],
-        rows: gaps.map((r) => [r.master, r.sku, r.platform, r.mapping ? "Mapping" : "Own", r.units, r.target, r.perUnit, r.total]) };
+        columns: ["Master SKU", "Listed SKU", "Platform", "Listing", "Units", "Target price", "Received / unit", "Received", "Per unit", "Total"],
+        rows: gaps.map((r) => [r.master, r.sku, r.platform, r.mapping ? "Mapping" : "Own", r.units, r.target,
+          r.receivedPerUnit, r.received, r.perUnit, r.total]) };
     }
     if (tab === "pricing") {
       return { title: "SKU pricing breakdown", name: "sku-pricing-breakdown",
@@ -632,7 +636,7 @@ export function FinanceView(props: {
 
           <TableWrap>
             <Table>
-              <thead><tr><Th>Master SKU</Th><Th>Listed SKU</Th><Th>Platform</Th><Th>Listing</Th><Th className="text-right">Units</Th><Th className="text-right">Target price</Th><Th className="text-right">Per unit</Th><Th className="text-right">Total</Th></tr></thead>
+              <thead><tr><Th>Master SKU</Th><Th>Listed SKU</Th><Th>Platform</Th><Th>Listing</Th><Th className="text-right">Units</Th><Th className="text-right">Target price</Th><Th className="text-right">Received / unit</Th><Th className="text-right">Received</Th><Th className="text-right">Per unit</Th><Th className="text-right">Total</Th></tr></thead>
               <tbody>
                 {(gapFilter === "minus" ? [...gaps].sort((a, b) => a.total - b.total) : gaps).slice(0, 400).map((r) => (
                   <Tr key={`${r.master}|${r.sku}|${r.platform}`}>
@@ -642,6 +646,9 @@ export function FinanceView(props: {
                     <Td>{r.mapping ? <Badge tone="warn">Mapping</Badge> : <Badge>Own</Badge>}</Td>
                     <Td className="tabular text-right">{count(r.units)}</Td>
                     <Td className="tabular text-right text-ink-600">{rupees(r.target)}</Td>
+                    {/* What actually landed in the bank for these units. */}
+                    <Td className="tabular text-right text-ink-800">{rupees(r.receivedPerUnit)}</Td>
+                    <Td className="tabular text-right font-medium text-ink-900">{rupees(r.received)}</Td>
                     <Td className={r.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
                       {r.perUnit >= 0 ? "+" : ""}{inr(r.perUnit)}
                     </Td>
@@ -650,7 +657,7 @@ export function FinanceView(props: {
                     </Td>
                   </Tr>
                 ))}
-                {!gaps.length ? <Empty colSpan={8}>No settlement lines can be compared yet. Prices must be saved for the SKU first.</Empty> : null}
+                {!gaps.length ? <Empty colSpan={10}>No settlement lines can be compared yet. Prices must be saved for the SKU first.</Empty> : null}
               </tbody>
             </Table>
           </TableWrap>

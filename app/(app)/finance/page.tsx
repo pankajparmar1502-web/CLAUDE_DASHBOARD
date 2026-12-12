@@ -282,7 +282,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     skuSettlement.push({
       master: e.master, sku: e.sku, platform: e.platform,
       mapping: e.mapped.units > 0, units: gap.units,
-      target: gap.price, perUnit: gap.perUnit, total: gap.total, ok: gap.ok,
+      target: gap.price, received: gap.received, receivedPerUnit: gap.receivedPerUnit,
+      perUnit: gap.perUnit, total: gap.total, ok: gap.ok,
     });
   }
   skuSettlement.sort((a, b) => b.total - a.total);

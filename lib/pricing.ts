@@ -110,8 +110,14 @@ export function settlementVsPrice(own: Cell, mapped: Cell, ownPrice: number | nu
   if (own.units > 0 && ownPrice === null) return null;
   if (mapped.units > 0 && mappingPrice === null) return null;
   const target = own.units * (ownPrice ?? 0) + mapped.units * (mappingPrice ?? 0);
+  const received = round(own.total + mapped.total);
   const total = round(own.total + mapped.total - target);
-  return { perUnit: round(total / units), total, price: round(target / units), units, ok: total >= 0 };
+  // `received` is the money the marketplace actually paid out for these units;
+  // `total` is how far that sits from what the target price asked for.
+  return {
+    perUnit: round(total / units), total, price: round(target / units), units,
+    received, receivedPerUnit: round(received / units), ok: total >= 0,
+  };
 }
 
 /** Merged SKUs marked as Flipkart Mapping; case and spacing are ignored. */
