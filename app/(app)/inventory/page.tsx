@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readAll, readAllOrders, readActiveState, type OrderRow } from "@/lib/orders";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { computeStock, type Item, type Movement, type Link, type Dispatch, type ReturnEvent } from "@/lib/inventory";
-import { dispatchDateFromPath } from "@/lib/ist";
+import { dispatchDateFromPath, istToday } from "@/lib/ist";
 import { InventoryView, type StockRow } from "./inventory-view";
 
 export const dynamic = "force-dynamic";
@@ -58,5 +58,5 @@ export default async function InventoryPage() {
     current: s.current, bags: s.bags, linkedSkus: s.linkedSkus,
   }));
 
-  return <InventoryView rows={rows} />;
+  return <InventoryView rows={rows} masterCodes={masters.map((m) => m.code)} today={istToday()} />;
 }

@@ -1,10 +1,14 @@
 "use client";
-import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Minus, Plus, Search, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardBody, StatCard } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Input, Select, Label } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { SkuPicker } from "@/components/ui/sku-picker";
+import { addMovement, addItem, linkSku, unlinkSku } from "./actions";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { count, inr } from "@/lib/utils";
@@ -19,8 +23,21 @@ export type StockRow = {
 
 const qty = (n: number, unit: string) => `${inr(n, Number.isInteger(n) ? 0 : 1)} ${unit}`;
 
-export function InventoryView({ rows }: { rows: StockRow[] }) {
+export function InventoryView({ rows, masterCodes, today }: {
+  rows: StockRow[]; masterCodes: string[]; today: string;
+}) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
+  const [move, setMove] = useState<{ row: StockRow; kind: "purchase" | "damage" | "adjust" } | null>(null);
+  const [links, setLinks] = useState<StockRow | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [, startTransition] = useTransition();
+
+  const after = (r: { ok: boolean; message: string }) => {
+    setNote({ ok: r.ok, text: r.message });
+    if (r.ok) { setMove(null); setAdding(false); startTransition(() => router.refresh()); }
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -42,8 +59,14 @@ export function InventoryView({ rows }: { rows: StockRow[] }) {
       <PageHeader
         title="Inventory"
         subtitle="Stock is worked out, not stored: what you added, minus what was dispatched since the tracking date, plus resellable returns. Cancelled orders never consume stock; a damaged return stays a loss."
-        actions={<ExportButtons build={exportTable} />}
+        actions={<><Button variant="primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" strokeWidth={2} /> New item</Button><ExportButtons build={exportTable} /></>}
       />
+
+      {note ? (
+        <div className={`mb-3 rounded-input border px-3 py-2 text-[13px] ${note.ok ? "border-brand-200 bg-ok-bg text-ok" : "border-danger/20 bg-danger-bg text-danger"}`}>
+          {note.text}
+        </div>
+      ) : null}
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Items tracked" value={count(rows.length)} />
@@ -69,7 +92,7 @@ export function InventoryView({ rows }: { rows: StockRow[] }) {
             <Th className="text-right">Added</Th><Th className="text-right">Dispatched</Th>
             <Th className="text-right">Returned</Th><Th className="text-right">Damaged</Th>
             <Th className="text-right">Current stock</Th><Th className="text-right">Bags / boxes</Th>
-            <Th className="text-right">Linked SKUs</Th>
+            <Th className="text-right">Linked SKUs</Th><Th />
           </tr></thead>
           <tbody>
             {filtered.map((r) => {
@@ -92,14 +115,205 @@ export function InventoryView({ rows }: { rows: StockRow[] }) {
                   <Td className="tabular text-right text-ink-600">{qty(r.damaged, r.unit)}</Td>
                   <Td className={isLow ? "tabular text-right font-semibold text-danger" : "tabular text-right font-semibold"}>{qty(r.current, r.unit)}</Td>
                   <Td className="tabular text-right text-ink-600">{r.bags == null ? "—" : inr(r.bags, 1)}</Td>
-                  <Td className="tabular text-right text-ink-600">{r.linkedSkus.length}</Td>
+                  <Td className="tabular text-right text-ink-600">
+                    <button onClick={() => setLinks(r)} className="font-medium text-brand-700 hover:underline">
+                      {r.linkedSkus.length}
+                    </button>
+                  </Td>
+                  <Td>
+                    <div className="flex items-center justify-end gap-1">
+                      <Button size="sm" variant="primary" onClick={() => setMove({ row: r, kind: "purchase" })}
+                        title={`Add stock to ${r.name}`}>
+                        <Plus className="h-3.5 w-3.5" strokeWidth={2.5} /> In
+                      </Button>
+                      <Button size="sm" onClick={() => setMove({ row: r, kind: "damage" })}
+                        title={`Write off damaged ${r.name}`}>
+                        <Minus className="h-3.5 w-3.5" strokeWidth={2.5} /> Out
+                      </Button>
+                    </div>
+                  </Td>
                 </Tr>
               );
             })}
-            {!filtered.length ? <Empty colSpan={9}>No stock items yet.</Empty> : null}
+            {!filtered.length ? <Empty colSpan={10}>No stock items yet.</Empty> : null}
           </tbody>
         </Table>
       </TableWrap>
+
+      {move ? <MovementDialog row={move.row} kind={move.kind} today={today} onClose={() => setMove(null)} onDone={after} /> : null}
+      {adding ? <ItemDialog today={today} onClose={() => setAdding(false)} onDone={after} /> : null}
+      {links ? (
+        <LinksDialog row={links} masterCodes={masterCodes}
+          onClose={() => setLinks(null)}
+          onDone={(r) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) startTransition(() => router.refresh()); }} />
+      ) : null}
     </>
+  );
+}
+
+function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-brand-950/50 p-4 backdrop-blur-sm sm:p-8" onClick={onClose}>
+      <div className="w-full max-w-md rounded-card border border-ink-200 bg-white shadow-pop" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-ink-200 px-5 py-3.5">
+          <h3 className="min-w-0 truncate text-[15px] font-semibold text-ink-900">{title}</h3>
+          <button onClick={onClose} className="text-ink-400 transition-colors hover:text-ink-900" aria-label="Close">
+            <X className="h-4 w-4" strokeWidth={2} />
+          </button>
+        </div>
+        <div className="space-y-3 p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Stock in, damage, or a correction after a count.
+ *
+ * The date matters as much as the amount: stock is added up from movements, and
+ * one dated before the item's tracking date would be counted while the
+ * dispatches that used it are not.
+ */
+function MovementDialog({ row, kind: initial, today, onClose, onDone }: {
+  row: StockRow; kind: "purchase" | "damage" | "adjust"; today: string;
+  onClose: () => void; onDone: (r: { ok: boolean; message: string }) => void;
+}) {
+  const [kind, setKind] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const help = kind === "purchase"
+    ? "Stock that arrived. Enter how much came in."
+    : kind === "damage"
+      ? "Stock lost or spoiled. Enter how much is gone."
+      : "A count that came out different. Use a minus to reduce, a plus to raise.";
+
+  return (
+    <Shell title={row.name} onClose={onClose}>
+      <form
+        action={async (fd) => { setBusy(true); onDone(await addMovement(fd)); setBusy(false); }}
+        className="space-y-3"
+      >
+        <input type="hidden" name="item_id" value={row.id} />
+        <input type="hidden" name="kind" value={kind} />
+        <div className="flex flex-wrap gap-1.5">
+          {([["purchase", "Stock in"], ["damage", "Damaged"], ["adjust", "Correction"]] as const).map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setKind(k)}
+              className={`rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                kind === k ? "border-transparent bg-brand-700 text-white" : "border-ink-200 bg-white text-ink-600 hover:bg-ink-100"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs leading-relaxed text-ink-500">{help}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Quantity ({row.unit})</Label>
+            <Input name="qty" type="number" step="0.01" required autoFocus
+              placeholder={kind === "adjust" ? "e.g. -2.5" : "e.g. 50"} />
+          </div>
+          <div>
+            <Label>Date</Label>
+            <Input name="movement_date" type="date" defaultValue={today} max={today} required />
+          </div>
+        </div>
+        <div>
+          <Label>Note (optional)</Label>
+          <Input name="note" placeholder="Bill number, supplier, why it was corrected" />
+        </div>
+        <p className="text-xs text-ink-500">
+          Current stock {inr(row.current, Number.isInteger(row.current) ? 0 : 1)} {row.unit}. Counting starts {prettyDay(row.trackingFrom)}.
+        </p>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Save movement"}</Button>
+        </div>
+      </form>
+    </Shell>
+  );
+}
+
+function ItemDialog({ today, onClose, onDone }: {
+  today: string; onClose: () => void; onDone: (r: { ok: boolean; message: string }) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Shell title="New stock item" onClose={onClose}>
+      <form action={async (fd) => { setBusy(true); onDone(await addItem(fd)); setBusy(false); }} className="space-y-3">
+        <div>
+          <Label>Item name</Label>
+          <Input name="name" required autoFocus placeholder="Vermicompost, 6&quot; black pot, …" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Unit</Label>
+            <Select name="unit" required defaultValue="pcs">
+              {["kg", "litre", "pcs", "box"].map((u) => <option key={u} value={u}>{u}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label>Counting starts</Label>
+            <Input name="tracking_from" type="date" defaultValue={today} max={today} required />
+          </div>
+          <div>
+            <Label>Low-stock alert at</Label>
+            <Input name="low_stock" type="number" min="0" step="0.01" defaultValue="0" />
+          </div>
+          <div>
+            <Label>Bag / box size (optional)</Label>
+            <Input name="bag_size" type="number" min="0" step="0.01" placeholder="e.g. 25" />
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-ink-500">
+          Dispatches before the start date are ignored, so a new item does not go negative from
+          history it was never part of.
+        </p>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Add item"}</Button>
+        </div>
+      </form>
+    </Shell>
+  );
+}
+
+/** Which Master SKUs draw on this item, and how much each dispatched unit takes. */
+function LinksDialog({ row, masterCodes, onClose, onDone }: {
+  row: StockRow; masterCodes: string[]; onClose: () => void;
+  onDone: (r: { ok: boolean; message: string }) => void;
+}) {
+  const [sku, setSku] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Shell title={`${row.name} — linked SKUs`} onClose={onClose}>
+      {row.linkedSkus.length ? (
+        <ul className="space-y-1">
+          {row.linkedSkus.map((s) => (
+            <li key={s} className="flex items-center justify-between gap-2 rounded-input border border-ink-200 px-2.5 py-1.5">
+              <span className="sku truncate text-[12px] text-ink-800">{s}</span>
+              <button
+                className="shrink-0 text-ink-400 transition-colors hover:text-danger"
+                title={`Unlink ${s}`}
+                onClick={async () => { setBusy(true); onDone(await unlinkSku(row.id, s)); setBusy(false); onClose(); }}
+              ><X className="h-3.5 w-3.5" strokeWidth={2} /></button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-[13px] text-warn">No Master SKU draws on this item yet, so dispatches never reduce it.</p>}
+
+      <form action={async (fd) => { setBusy(true); onDone(await linkSku(fd)); setBusy(false); onClose(); }} className="space-y-3 border-t border-ink-200 pt-3">
+        <input type="hidden" name="item_id" value={row.id} />
+        <input type="hidden" name="sku" value={sku} />
+        <div>
+          <Label>Master SKU</Label>
+          <SkuPicker options={masterCodes.map((c) => ({ code: c }))} value={sku} onPick={setSku} />
+        </div>
+        <div>
+          <Label>Taken per dispatched unit ({row.unit})</Label>
+          <Input name="qty_per_unit" type="number" min="0" step="0.001" defaultValue="1" required />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="submit" variant="primary" disabled={!sku || busy}>{busy ? "Saving…" : "Link SKU"}</Button>
+        </div>
+      </form>
+    </Shell>
   );
 }
