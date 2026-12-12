@@ -56,48 +56,74 @@ export function sizeFromCode(code: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+export type SizeFigure = { current: number | null; suggested: number };
+
 export type SizeSuggestion = {
   sku: string;
   size: number;
-  current: number | null;
-  suggested: number;
+  purchase: SizeFigure | null;
+  transport: SizeFigure | null;
   /** Set when the two sizes look like different units, or the maths disagrees
-   *  with a price already entered — both mean the figure must not be trusted. */
+   *  with a figure already entered — both mean the row must not be trusted. */
   warning: string | null;
 };
+
+type Sibling = { sku: string; purchase: number | null; transport: number | null };
 
 /**
  * What the other sizes of a product would cost at the same rate per unit.
  *
- * The rate comes from the size being edited. Where a sibling already has a
- * price that the rate disagrees with by more than five times, or where the
- * sizes are so far apart that they are almost certainly quoted in different
- * units, the suggestion carries a warning and is not offered for applying.
+ * Purchase and transport both scale with size — a 300 m roll costs twelve times
+ * a 25 m roll to buy and to carry — so both are offered, from whatever is in
+ * the form for the size being edited.
+ *
+ * Where a sibling already has a figure that the rate disagrees with by more
+ * than five times, or where the sizes are so far apart that they are almost
+ * certainly quoted in different units, the row carries a warning and cannot be
+ * applied.
  */
 export function suggestSizePrices(
-  fromCode: string, fromCost: number,
-  siblings: { sku: string; purchase: number | null }[],
-): { rate: number; rows: SizeSuggestion[] } | null {
+  fromCode: string,
+  from: { purchase: number; transport: number },
+  siblings: Sibling[],
+): { purchaseRate: number | null; transportRate: number | null; rows: SizeSuggestion[] } | null {
   const size = sizeFromCode(fromCode);
-  if (!size || !(fromCost > 0)) return null;
-  const rate = fromCost / size;
+  if (!size) return null;
+  const purchaseRate = from.purchase > 0 ? from.purchase / size : null;
+  const transportRate = from.transport > 0 ? from.transport / size : null;
+  if (purchaseRate == null && transportRate == null) return null;
+
+  const at = (rate: number | null, theirs: number): number | null =>
+    rate == null ? null : Math.round(rate * theirs * 100) / 100;
 
   const rows: SizeSuggestion[] = [];
   for (const s of siblings) {
     const theirs = sizeFromCode(s.sku);
     if (!theirs) continue;
-    const suggested = Math.round(rate * theirs * 100) / 100;
     const ratio = theirs / size;
+
+    const p = at(purchaseRate, theirs);
+    const t = at(transportRate, theirs);
 
     let warning: string | null = null;
     if (ratio > 50 || ratio < 0.02) {
       warning = "sizes look like different units";
-    } else if (s.purchase && s.purchase > 0) {
-      const off = suggested / s.purchase;
-      if (off > 5 || off < 0.2) warning = "far from the price already saved";
+    } else {
+      const off = (suggested: number | null, current: number | null) =>
+        suggested != null && current != null && current > 0
+          ? suggested / current > 5 || suggested / current < 0.2
+          : false;
+      if (off(p, s.purchase)) warning = "far from the purchase cost already saved";
+      else if (off(t, s.transport)) warning = "far from the transport already saved";
     }
-    rows.push({ sku: s.sku, size: theirs, current: s.purchase, suggested, warning });
+
+    rows.push({
+      sku: s.sku, size: theirs,
+      purchase: p == null ? null : { current: s.purchase, suggested: p },
+      transport: t == null ? null : { current: s.transport, suggested: t },
+      warning,
+    });
   }
   rows.sort((a, b) => a.size - b.size);
-  return rows.length ? { rate, rows } : null;
+  return rows.length ? { purchaseRate, transportRate, rows } : null;
 }

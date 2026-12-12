@@ -972,8 +972,11 @@ function PricingDialog({ row, siblings, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
 
   // What the same rate per metre, kilo or piece comes to for the other sizes.
-  const spread = suggestSizePrices(row.sku, Number(purchase) || 0,
-    siblings.map((p) => ({ sku: p.sku, purchase: p.purchase })));
+  const spread = suggestSizePrices(
+    row.sku,
+    { purchase: Number(purchase) || 0, transport: Number(transport) || 0 },
+    siblings.map((p) => ({ sku: p.sku, purchase: p.purchase, transport: p.transport })),
+  );
 
   const step = (value: string, set: (v: string) => void, by: number, min = 0, max = 99) => () => {
     const n = Number(value) || 0;
@@ -1017,14 +1020,17 @@ function PricingDialog({ row, siblings, onClose, onDone }: {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-xs font-medium text-ink-700">Other sizes of {row.product}</span>
                 <span className="tabular text-[11px] text-ink-500">
-                  {rupees(spread.rate)} per unit, from this size
+                  {[
+                    spread.purchaseRate != null ? `${rupees(spread.purchaseRate)} purchase` : null,
+                    spread.transportRate != null ? `${rupees(spread.transportRate)} transport` : null,
+                  ].filter(Boolean).join(" · ")} per unit
                 </span>
               </div>
-              <ul className="mt-2 space-y-1.5">
+              <ul className="mt-2 space-y-2">
                 {spread.rows.map((r) => (
-                  <li key={r.sku} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+                  <li key={r.sku} className="flex items-start gap-2 text-[12px]">
                     <input
-                      type="checkbox" className="h-3.5 w-3.5 accent-brand-600 disabled:opacity-40"
+                      type="checkbox" className="mt-0.5 h-3.5 w-3.5 accent-brand-600 disabled:opacity-40"
                       checked={apply.has(r.sku)} disabled={!!r.warning}
                       onChange={() => setApply((prev) => {
                         const next = new Set(prev);
@@ -1032,12 +1038,32 @@ function PricingDialog({ row, siblings, onClose, onDone }: {
                         return next;
                       })}
                     />
-                    <span className="sku min-w-0 flex-1 truncate text-ink-700">{r.sku}</span>
-                    <span className="tabular text-ink-500">
-                      now {r.current == null ? "—" : inr(r.current)}
-                    </span>
-                    <span className="tabular w-20 text-right font-medium text-ink-900">{inr(r.suggested)}</span>
-                    {r.warning ? <Badge tone="warn" className="w-full sm:w-auto">{r.warning}</Badge> : null}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="sku truncate text-ink-700">{r.sku}</span>
+                        {r.warning ? <Badge tone="warn">{r.warning}</Badge> : null}
+                      </div>
+                      <div className="mt-0.5 space-y-0.5">
+                        {r.purchase ? (
+                          <div className="flex items-baseline gap-2">
+                            <span className="w-16 shrink-0 text-[11px] text-ink-500">Purchase</span>
+                            <span className="tabular flex-1 text-right text-ink-500">
+                              {r.purchase.current == null ? "—" : inr(r.purchase.current)}
+                            </span>
+                            <span className="tabular w-20 text-right font-medium text-ink-900">{inr(r.purchase.suggested)}</span>
+                          </div>
+                        ) : null}
+                        {r.transport ? (
+                          <div className="flex items-baseline gap-2">
+                            <span className="w-16 shrink-0 text-[11px] text-ink-500">Transport</span>
+                            <span className="tabular flex-1 text-right text-ink-500">
+                              {r.transport.current == null ? "—" : inr(r.transport.current)}
+                            </span>
+                            <span className="tabular w-20 text-right font-medium text-ink-900">{inr(r.transport.suggested)}</span>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -1066,18 +1092,20 @@ function PricingDialog({ row, siblings, onClose, onDone }: {
                 sku: row.sku, purchase_cost: purchase || "0", gst_percent: gst || "0", hsn_code: hsn,
                 transport_cost: transport || "0", advertisement_percent: ads || "0", margin_percent: margin || "0",
               });
-              // Each ticked size keeps its own GST, HSN, transport and margins;
-              // only the purchase cost comes from the rate.
+              // Each ticked size keeps its own GST, HSN and margins; purchase
+              // and transport come from the rate, and a figure the rate cannot
+              // work out is left as it was rather than zeroed.
               let alsoSaved = 0;
               if (res.ok) {
                 for (const r of apply) {
                   const sib = siblings.find((p) => p.sku === r);
-                  const cost = spread?.rows.find((x) => x.sku === r)?.suggested;
-                  if (!sib || cost == null) continue;
+                  const hit = spread?.rows.find((x) => x.sku === r);
+                  if (!sib || !hit) continue;
                   const out = await savePricing({
-                    sku: sib.sku, purchase_cost: String(cost),
+                    sku: sib.sku,
+                    purchase_cost: String(hit.purchase?.suggested ?? sib.purchase ?? 0),
                     gst_percent: String(sib.gstPercent ?? 0), hsn_code: sib.hsn ?? "",
-                    transport_cost: String(sib.transport ?? 0),
+                    transport_cost: String(hit.transport?.suggested ?? sib.transport ?? 0),
                     advertisement_percent: String(sib.adPercent ?? 0),
                     margin_percent: String(sib.marginPercent ?? 0),
                   });
