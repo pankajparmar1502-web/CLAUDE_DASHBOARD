@@ -870,6 +870,10 @@ export function FinanceView(props: {
             </CardBody>
           </Card>
 
+          <p className="mb-2 text-[12px] leading-relaxed text-ink-500">
+            The mapping price drops advertisement altogether — on Flipkart&rsquo;s mapping the ad is not ours to pay —
+            and works to the tighter mapping margin. Settings has the full rules.
+          </p>
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] uppercase tracking-wider text-ink-500">View</span>
             <button
@@ -889,7 +893,7 @@ export function FinanceView(props: {
                 <Th>SKU</Th><Th>Category</Th><Th className="text-right">Purchase</Th><Th>HSN</Th>
                 <Th className="text-right">GST %</Th><Th className="text-right">Transport</Th>
                 <Th className="text-right">Packaging</Th><Th className="text-right">Ads %</Th><Th className="text-right">Margin %</Th>
-                <Th className="text-right">Meesho price</Th><Th className="text-right">Flipkart price</Th><Th className="text-right">Mapping price</Th>
+                <Th className="text-right">Meesho price</Th><Th className="text-right">Flipkart price</Th><Th className="text-right" title="Flipkart mapping: the tighter mapping margin, and no advertisement — we are not paying for the ad on a mapped listing">Mapping price</Th>
                 <Th />
               </tr></thead>
               <tbody>

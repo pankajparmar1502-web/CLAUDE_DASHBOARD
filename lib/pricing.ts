@@ -90,9 +90,18 @@ export function categoryMargin(rules: Map<string, CategoryMargin> | undefined, c
   return rules?.get(normalise(category)) ?? { margin: MARGIN_PERCENT, mapping: MAPPING_MARGIN_PERCENT };
 }
 
-/** Same costs and advertisement, but the tighter margin a mapped listing must live with. */
+/**
+ * The same costs, priced the way a mapped listing actually sells.
+ *
+ * Two things change. The margin tightens, because a mapped listing is sold
+ * against a competitor's price rather than our own. And advertising comes out
+ * altogether: on Flipkart's mapping we are not the ones paying for the ad, so
+ * carrying a 10% ad allowance inside the price was asking the customer to fund
+ * a cost that is never incurred — and it pushed the target price about 11%
+ * above what the listing can sell at.
+ */
 export const mappingInput = (input: PricingInput, margin = MAPPING_MARGIN_PERCENT): PricingInput =>
-  ({ ...input, margin_percent: margin });
+  ({ ...input, margin_percent: margin, advertisement_percent: 0 });
 
 /** Only Flipkart, and only a merged SKU marked as Mapping, is measured against the mapping price. */
 export const targetInput = (input: PricingInput, platform: Platform, flipkartMapping: boolean, mappingMargin = MAPPING_MARGIN_PERCENT): PricingInput =>

@@ -12,6 +12,7 @@ import { PasswordCard } from "./password-card";
 import { DriveCard } from "./drive-card";
 import { RiskRulesForm } from "./risk-rules-form";
 import { SkuRules } from "./sku-rules";
+import { PricingRules } from "./pricing-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -95,6 +96,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Card className="mt-4">
         <CardHeader><CardTitle>SKU listing and suffix rules</CardTitle></CardHeader>
         <CardBody><SkuRules /></CardBody>
+      </Card>
+
+      <Card className="mb-4">
+        <CardHeader><CardTitle>Pricing rules</CardTitle></CardHeader>
+        <CardBody><PricingRules /></CardBody>
       </Card>
     </>
   );
