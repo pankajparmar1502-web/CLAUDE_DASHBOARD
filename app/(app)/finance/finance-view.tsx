@@ -16,7 +16,7 @@ import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { cn, count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
-import { prettyDay, prettyDateTime, type RangeKey } from "@/lib/ist";
+import { prettyDay, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 
@@ -44,10 +44,8 @@ export type ExpenseRow = {
   id: string; expense_date: string; firm: string; category: string; amount: number;
   payment_mode: string; paid_to: string; bill_number: string; remark: string;
 };
-export type SettlementFileRow = {
-  drive_file_id: string; file_name: string; drive_path: string; platform: string;
-  firm: string; status: string; line_count: number; synced_at: string;
-};
+/** Only what the per-account line-count chart needs; the file listing itself was dropped. */
+export type SettlementFileRow = { platform: string; firm: string; line_count: number };
 export type PricingRow = {
   sku: string; category: string; shopOnly: boolean; saved: boolean;
   /** The product this size belongs to, or null when the SKU stands alone. */
@@ -358,9 +356,9 @@ export function FinanceView(props: {
 
   const exportTable = () => {
     if (tab === "settlements") {
-      return { title: "Marketplace settlement files", name: "settlement-files",
-        columns: ["File", "Folder", "Platform", "Firm", "Status", "Lines", "Synced"],
-        rows: props.files.map((f) => [f.file_name, f.drive_path, f.platform, f.firm, f.status, f.line_count, f.synced_at]) };
+      return { title: "Marketplace settlement", name: "marketplace-settlement",
+        columns: ["Firm", "Platform", "Orders", "Return shipping", "Fees", "Ads", "Tax", "Recovery", "Net amount"],
+        rows: payoutRows.map((p) => [p.firm, p.platform, p.orders, p.return_charges, p.commission, p.ads, p.tax, p.recovery, p.settlement]) };
     }
     if (tab === "skusettlement") {
       return { title: "SKU wise settlement", name: "sku-wise-settlement",
@@ -610,24 +608,6 @@ export function FinanceView(props: {
             </CardBody>
           </Card>
 
-          <TableWrap>
-            <Table>
-              <thead><tr><Th>File</Th><Th>Drive folder</Th><Th>Platform</Th><Th>Firm</Th><Th>Status</Th><Th className="text-right">Lines</Th><Th>Synced</Th></tr></thead>
-              <tbody>
-                {props.files.slice(0, 400).map((f) => (
-                  <Tr key={f.drive_file_id}>
-                    <Td><span className="sku">{f.file_name}</span></Td>
-                    <Td className="text-ink-600">{f.drive_path}</Td>
-                    <Td>{f.platform}</Td><Td>{f.firm}</Td>
-                    <Td>{f.status === "PROCESSED" ? <Badge tone="ok">Processed</Badge> : <Badge tone="danger">{f.status}</Badge>}</Td>
-                    <Td className="tabular text-right">{count(f.line_count)}</Td>
-                    <Td className="whitespace-nowrap text-ink-600">{prettyDateTime(f.synced_at)}</Td>
-                  </Tr>
-                ))}
-                {!props.files.length ? <Empty colSpan={7}>No payment files synced yet.</Empty> : null}
-              </tbody>
-            </Table>
-          </TableWrap>
         </>
       )}
 
