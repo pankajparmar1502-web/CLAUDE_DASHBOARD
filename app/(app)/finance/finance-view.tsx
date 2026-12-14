@@ -22,21 +22,22 @@ import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-c
 
 /** The settlement components a card can open. */
 export type PayoutPart =
-  | "settlement" | "commission" | "return_charges" | "ads" | "tax" | "recovery" | "compensation";
+  | "settlement" | "fees" | "commission" | "shipping" | "return_charges" | "ads" | "recovery" | "compensation";
 
 export const PART_LABEL: Record<PayoutPart, string> = {
   settlement: "Net settlement",
-  commission: "Marketplace fees & commission",
+  fees: "Marketplace fees",
+  commission: "Commission",
+  shipping: "Shipping & collection fee",
   return_charges: "Return shipping",
   ads: "Advertisement",
-  tax: "Tax (TCS/TDS/GST)",
   recovery: "Platform recovery",
   compensation: "Compensation",
 };
 
 export type PayoutGroup = {
   platform: string; firm: string; lines: number; orders: number;
-  settlement: number; commission: number; return_charges: number; ads: number;
+  settlement: number; commission: number; shipping: number; return_charges: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
 };
 
@@ -108,8 +109,8 @@ function AvgCard({ row, label, selected, onClick }: {
   return <button type="button" onClick={onClick} aria-pressed={!!selected} className={shell}>{body}</button>;
 }
 
-function MoneyCard({ label, value, strong, selected, onClick }: {
-  label: string; value: number; strong?: boolean; selected?: boolean; onClick?: () => void;
+function MoneyCard({ label, value, caption, strong, selected, onClick }: {
+  label: string; value: number; caption?: string; strong?: boolean; selected?: boolean; onClick?: () => void;
 }) {
   const body = (
     <>
@@ -117,6 +118,7 @@ function MoneyCard({ label, value, strong, selected, onClick }: {
       <div className={`tabular mt-1 text-[17px] font-semibold ${value < 0 ? "text-danger" : "text-ink-900"}`}>
         {rupees(value)}
       </div>
+      {caption ? <div className="tabular mt-1 text-[11px] leading-tight text-ink-500">{caption}</div> : null}
     </>
   );
 
@@ -337,10 +339,11 @@ export function FinanceView(props: {
   const payoutTotal = useMemo(() => payoutRows.reduce((t, p) => ({
     lines: t.lines + p.lines, orders: t.orders + p.orders,
     settlement: t.settlement + p.settlement, commission: t.commission + p.commission,
+    shipping: t.shipping + p.shipping,
     return_charges: t.return_charges + p.return_charges, ads: t.ads + p.ads,
     tax: t.tax + p.tax, recovery: t.recovery + p.recovery,
     compensation: t.compensation + p.compensation, other: t.other + p.other,
-  }), { lines: 0, orders: 0, settlement: 0, commission: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0 }),
+  }), { lines: 0, orders: 0, settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0 }),
   [payoutRows]);
 
   const settlementTotals = useMemo(() => {
@@ -357,8 +360,8 @@ export function FinanceView(props: {
   const exportTable = () => {
     if (tab === "settlements") {
       return { title: "Marketplace settlement", name: "marketplace-settlement",
-        columns: ["Firm", "Platform", "Orders", "Return shipping", "Fees", "Ads", "Tax", "Recovery", "Net amount"],
-        rows: payoutRows.map((p) => [p.firm, p.platform, p.orders, p.return_charges, p.commission, p.ads, p.tax, p.recovery, p.settlement]) };
+        columns: ["Firm", "Platform", "Orders", "Return shipping", "Commission", "Shipping fee", "Ads", "Recovery", "Net amount"],
+        rows: payoutRows.map((p) => [p.firm, p.platform, p.orders, p.return_charges, p.commission, p.shipping, p.ads, p.recovery, p.settlement]) };
     }
     if (tab === "skusettlement") {
       return { title: "SKU wise settlement", name: "sku-wise-settlement",
@@ -517,17 +520,20 @@ export function FinanceView(props: {
             </label>
           </div>
 
-          <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+          <div className="mb-2 grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4">
             <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong
               selected={payPart === "settlement"} onClick={() => setPayPart(payPart === "settlement" ? null : "settlement")} />
-            <MoneyCard label="Marketplace fees & commission" value={payoutTotal.commission}
+            <MoneyCard label="Marketplace fees" value={payoutTotal.commission + payoutTotal.shipping}
+              caption={`Commission ${rupees(payoutTotal.commission)} \u00b7 Shipping ${rupees(payoutTotal.shipping)}`}
+              selected={payPart === "fees"} onClick={() => setPayPart(payPart === "fees" ? null : "fees")} />
+            <MoneyCard label="Commission" value={payoutTotal.commission}
               selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
+            <MoneyCard label="Shipping & collection fee" value={payoutTotal.shipping}
+              selected={payPart === "shipping"} onClick={() => setPayPart(payPart === "shipping" ? null : "shipping")} />
             <MoneyCard label="Return shipping" value={payoutTotal.return_charges}
               selected={payPart === "return_charges"} onClick={() => setPayPart(payPart === "return_charges" ? null : "return_charges")} />
             <MoneyCard label="Advertisement" value={payoutTotal.ads}
               selected={payPart === "ads"} onClick={() => setPayPart(payPart === "ads" ? null : "ads")} />
-            <MoneyCard label="Tax (TCS/TDS/GST)" value={payoutTotal.tax}
-              selected={payPart === "tax"} onClick={() => setPayPart(payPart === "tax" ? null : "tax")} />
             <MoneyCard label="Platform recovery" value={payoutTotal.recovery}
               selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />
             <MoneyCard label="Compensation" value={payoutTotal.compensation}
@@ -538,6 +544,8 @@ export function FinanceView(props: {
             Payment date wise · <strong className="tabular text-ink-900">{count(payoutTotal.lines)}</strong> order lines
             {"  ·  "}Other adjustments <strong className="tabular text-ink-900">{rupees(payoutTotal.other)}</strong>.
             A minus means the platform deducted it. These are the marketplace&rsquo;s own figures, added up as reported.
+            {" "}Net settlement is what reached the bank, so it is already after TCS, TDS and GST \u2014 those are not
+            shown here, which is why the cards do not add up to it.
             {" "}Click a card to see which accounts it came from.
           </p>
 
@@ -550,7 +558,12 @@ export function FinanceView(props: {
               <CardBody>
                 <BarList
                   items={payoutRows
-                    .map((p) => ({ name: `${p.firm} · ${p.platform}`, value: p[payPart] }))
+                    .map((p) => ({
+                      name: `${p.firm} · ${p.platform}`,
+                      // "Marketplace fees" is the two fee columns together: Flipkart
+                      // charges a commission, Meesho a shipping and collection fee.
+                      value: payPart === "fees" ? p.commission + p.shipping : p[payPart],
+                    }))
                     .filter((x) => x.value !== 0)}
                   colour={payPart === "settlement" || payPart === "compensation" ? FIN.over : FIN.short}
                   limit={20}
@@ -572,8 +585,8 @@ export function FinanceView(props: {
                   <thead><tr>
                     <Th>Firm</Th><Th>Platform</Th>
                     <Th className="text-right">Orders</Th><Th className="text-right">Return shipping</Th>
-                    <Th className="text-right">Fees</Th><Th className="text-right">Ads</Th>
-                    <Th className="text-right">Tax</Th><Th className="text-right">Recovery</Th>
+                    <Th className="text-right">Commission</Th><Th className="text-right">Shipping fee</Th>
+                    <Th className="text-right">Ads</Th><Th className="text-right">Recovery</Th>
                     <Th className="text-right">Net amount</Th>
                   </tr></thead>
                   <tbody>
@@ -584,8 +597,8 @@ export function FinanceView(props: {
                         <Td className="tabular text-right">{count(p.orders)}</Td>
                         <Td className="tabular text-right"><Money v={p.return_charges} /></Td>
                         <Td className="tabular text-right"><Money v={p.commission} /></Td>
+                        <Td className="tabular text-right"><Money v={p.shipping} /></Td>
                         <Td className="tabular text-right"><Money v={p.ads} /></Td>
-                        <Td className="tabular text-right"><Money v={p.tax} /></Td>
                         <Td className="tabular text-right"><Money v={p.recovery} /></Td>
                         <Td className="tabular text-right font-semibold"><Money v={p.settlement} /></Td>
                       </Tr>
