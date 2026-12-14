@@ -96,7 +96,20 @@
   }
 }
 
+@keyframes flash-blink {
+  0%   { opacity: 0; transform: translateY(-8px) scale(0.96); }
+  12%  { opacity: 1; transform: translateY(0) scale(1); }
+  30%  { opacity: 0.25; }
+  44%  { opacity: 1; }
+  60%  { opacity: 0.25; }
+  74%  { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+
 @layer utilities {
+  /* The saved-entry banner: three blinks, then it takes itself away. */
+  .flash-blink { animation: flash-blink 2.6s ease-in-out forwards; }
   .tabular { font-variant-numeric: tabular-nums; }
   .sku { font-family: var(--font-mono); font-size: 0.8125rem; letter-spacing: -0.01em; }
 

@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { Card, CardBody } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { SavedFlash } from "@/components/ui/saved-flash";
+import { chimeSaved, chimeMissed } from "@/lib/chime";
 import { istToday } from "@/lib/ist";
 import { addCancellations, addReturns, addShopSale, type MarkResult } from "./actions";
 import { CANCEL_REASONS, RETURN_CONDITIONS, RETURN_REASONS, RETURN_TYPES } from "./mark-options";
@@ -27,6 +29,29 @@ function Note({ result }: { result: MarkResult | null }) {
   );
 }
 
+type Flash = { token: number; text: string };
+
+/**
+ * One place decides what a result sounds and looks like, so a cancellation and
+ * a return confirm the same way. Anything that actually saved rings and
+ * flashes green; anything that saved nothing gets the low note instead, so a
+ * tracking number that could not be placed is never mistaken for a success.
+ */
+function announce(r: MarkResult, what: string, bump: (f: Flash) => void) {
+  if (r.ok && r.added) {
+    chimeSaved();
+    bump({ token: Date.now(), text: `Saved \u2014 ${r.added} ${what}` });
+  } else {
+    chimeMissed();
+  }
+}
+
+/** RTO and a customer return are different events on the shelf, so the banner names which one landed. */
+function label(type: string, added: number) {
+  const one = type === "RTO" ? "RTO" : "customer return";
+  return added === 1 ? one : type === "RTO" ? "RTOs" : "customer returns";
+}
+
 const PASTE = "Order ID / AWB — paste many, separated by commas, spaces or new lines";
 
 /**
@@ -44,9 +69,11 @@ export function AddCancelForm() {
   const [remark, setRemark] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MarkResult | null>(null);
+  const [flash, setFlash] = useState<Flash>({ token: 0, text: "" });
 
   return (
     <Card className="mb-4">
+      <SavedFlash token={flash.token} text={flash.text} />
       <CardBody className="space-y-2.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">Add cancel / NSZ</h3>
         <div className="flex flex-wrap items-center gap-2">
@@ -61,6 +88,7 @@ export function AddCancelForm() {
             setBusy(true);
             const r = await addCancellations({ keys, reason, remark });
             setResult(r);
+            announce(r, r.added === 1 ? "order cancelled" : "orders cancelled", setFlash);
             setBusy(false);
             if (r.ok && r.added) { setKeys(""); setRemark(""); startTransition(() => router.refresh()); }
           }}>{busy ? "Saving…" : "Add"}</Button>
@@ -82,9 +110,11 @@ export function AddReturnForm() {
   const [receivedOn, setReceivedOn] = useState(istToday());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MarkResult | null>(null);
+  const [flash, setFlash] = useState<Flash>({ token: 0, text: "" });
 
   return (
     <Card className="mb-4">
+      <SavedFlash token={flash.token} text={flash.text} />
       <CardBody className="space-y-2.5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-500">Add return</h3>
         <div className="flex flex-wrap items-center gap-2">
@@ -108,6 +138,7 @@ export function AddReturnForm() {
             setBusy(true);
             const r = await addReturns({ keys, type, reason, condition, remark, receivedOn });
             setResult(r);
+            announce(r, label(type, r.added), setFlash);
             setBusy(false);
             if (r.ok && r.added) { setKeys(""); setRemark(""); startTransition(() => router.refresh()); }
           }}>{busy ? "Saving…" : "Add"}</Button>
