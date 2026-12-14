@@ -22,12 +22,11 @@ import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-c
 
 /** The settlement components a card can open. */
 export type PayoutPart =
-  | "settlement" | "fees" | "commission" | "shipping" | "return_charges" | "ads" | "recovery" | "compensation";
+  | "settlement" | "commission" | "shipping" | "return_charges" | "ads" | "recovery" | "compensation";
 
 export const PART_LABEL: Record<PayoutPart, string> = {
   settlement: "Net settlement",
-  fees: "Marketplace fees",
-  commission: "Commission",
+  commission: "Marketplace fees",
   shipping: "Shipping & collection fee",
   return_charges: "Return shipping",
   ads: "Advertisement",
@@ -523,10 +522,7 @@ export function FinanceView(props: {
           <div className="mb-2 grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4">
             <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong
               selected={payPart === "settlement"} onClick={() => setPayPart(payPart === "settlement" ? null : "settlement")} />
-            <MoneyCard label="Marketplace fees" value={payoutTotal.commission + payoutTotal.shipping}
-              caption={`Commission ${rupees(payoutTotal.commission)} \u00b7 Shipping ${rupees(payoutTotal.shipping)}`}
-              selected={payPart === "fees"} onClick={() => setPayPart(payPart === "fees" ? null : "fees")} />
-            <MoneyCard label="Commission" value={payoutTotal.commission}
+            <MoneyCard label="Marketplace fees" value={payoutTotal.commission}
               selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
             <MoneyCard label="Shipping & collection fee" value={payoutTotal.shipping}
               selected={payPart === "shipping"} onClick={() => setPayPart(payPart === "shipping" ? null : "shipping")} />
@@ -558,12 +554,7 @@ export function FinanceView(props: {
               <CardBody>
                 <BarList
                   items={payoutRows
-                    .map((p) => ({
-                      name: `${p.firm} · ${p.platform}`,
-                      // "Marketplace fees" is the two fee columns together: Flipkart
-                      // charges a commission, Meesho a shipping and collection fee.
-                      value: payPart === "fees" ? p.commission + p.shipping : p[payPart],
-                    }))
+                    .map((p) => ({ name: `${p.firm} · ${p.platform}`, value: p[payPart] }))
                     .filter((x) => x.value !== 0)}
                   colour={payPart === "settlement" || payPart === "compensation" ? FIN.over : FIN.short}
                   limit={20}
