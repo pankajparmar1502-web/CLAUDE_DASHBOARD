@@ -35,7 +35,42 @@ async function lookup(keys: string[]) {
     }
   }
 
-  return { rows: [...found.values()], missing: keys.filter((k) => !hit.has(normAwb(k))) };
+  // A parcel label carries its own tracking number, so an order shipped in more
+  // than one box has tracking numbers that never reach the orders table. Anything
+  // still unplaced is looked for there, then resolved back to its order.
+  let unplaced = keys.filter((k) => !hit.has(normAwb(k)));
+  if (unplaced.length) {
+    const labels: { order_number: string; awb: string }[] = [];
+    for (let i = 0; i < unplaced.length; i += 100) {
+      const upper = unplaced.slice(i, i + 100).map((k) => normAwb(k));
+      const { data, error } = await d.from("order_parcel_labels")
+        .select<{ order_number: string | null; awb: string | null }[]>("order_number, awb").in("awb", upper);
+      if (error) throw new Error(error.message);
+      for (const row of data ?? []) {
+        if (row.order_number && row.awb) labels.push({ order_number: row.order_number, awb: row.awb });
+      }
+    }
+
+    const numbers = [...new Set(labels.map((l) => l.order_number))];
+    const placed = new Set<string>();
+    for (let i = 0; i < numbers.length; i += 100) {
+      const { data, error } = await d.from("orders")
+        .select<Found[]>("id, order_number, awb").in("order_number", numbers.slice(i, i + 100));
+      if (error) throw new Error(error.message);
+      for (const row of data ?? []) {
+        found.set(row.id, row);
+        placed.add(row.order_number);
+        hit.add(normAwb(row.order_number));
+        if (row.awb) hit.add(normAwb(row.awb));
+      }
+    }
+
+    // The label's own tracking number counts as placed once its order is in hand.
+    for (const l of labels) if (placed.has(l.order_number)) hit.add(normAwb(l.awb));
+    unplaced = unplaced.filter((k) => !hit.has(normAwb(k)));
+  }
+
+  return { rows: [...found.values()], missing: unplaced };
 }
 
 /** Orders that already carry an open entry in that table are skipped, never doubled. */
