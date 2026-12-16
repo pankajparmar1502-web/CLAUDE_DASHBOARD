@@ -59,7 +59,11 @@ export type PricingRow = {
   returnBurden: number | null;
 };
 /** Average received per delivered unit, for one firm or one marketplace. */
-export type DeliveredRow = { name: string; units: number; total: number; avg: number };
+export type DeliveredRow = {
+  name: string; units: number; total: number; avg: number;
+  /** Orders counted by reference, since one order can be paid over several lines. */
+  orders: number; perOrder: number;
+};
 
 export type SkuSettlementRow = {
   master: string; sku: string; platform: string; mapping: boolean;
@@ -96,7 +100,10 @@ function AvgCard({ row, label, selected, onClick }: {
         {row.units ? rupees(row.avg) : <span className="text-ink-400">—</span>}
       </div>
       <div className="tabular mt-1.5 text-[11px] text-ink-500">
-        {count(row.units)} units &middot; {rupees(row.total)}
+        {row.orders ? `${rupees(row.perOrder)} per order` : "\u2014"}
+      </div>
+      <div className="tabular mt-0.5 text-[11px] text-ink-400">
+        {count(row.orders)} orders &middot; {count(row.units)} units &middot; {rupees(row.total)}
       </div>
     </>
   );
@@ -270,10 +277,18 @@ export function FinanceView(props: {
     (worst, r) => (r.total < 0 && (!worst || r.total < worst.total) ? r : worst), null);
 
   /** Every firm added together, for the "All" card at the head of each row. */
+  const [showAvgBreakdown, setShowAvgBreakdown] = useState(false);
+  // A platform filter is driven from those cards, so hiding them would leave the
+  // table filtered with nothing on screen to say why.
+  const breakdownOpen = showAvgBreakdown || settlePlatform !== "";
+
   const allDelivered = useMemo(() => {
     const units = props.delivered.firms.reduce((a, f) => a + f.units, 0);
     const total = props.delivered.firms.reduce((a, f) => a + f.total, 0);
-    return { name: "All", units, total, avg: units ? total / units : 0 };
+    // An order belongs to one firm, so the firm counts add up without double counting.
+    const orders = props.delivered.firms.reduce((a, f) => a + f.orders, 0);
+    return { name: "All", units, total, avg: units ? total / units : 0,
+      orders, perOrder: orders ? total / orders : 0 };
   }, [props.delivered.firms]);
 
   /** Spend per day, so a one-off outlay stands out from the steady ones. */
@@ -596,32 +611,68 @@ export function FinanceView(props: {
       {tab === "skusettlement" && (
         <>
           <p className="mb-4 text-[13px] leading-relaxed text-ink-600">
-            Average of what the platform actually paid out, per delivered unit. One paid line is one unit;
-            returns and RTOs arrive as negative lines and are left out rather than subtracted, so this stays
-            the figure a sale fetches.
+            What the platform actually paid out, averaged per order and per delivered unit. One paid line is
+            one unit, and an order can run to several of them; returns and RTOs arrive as negative lines and
+            are left out rather than subtracted, so this stays the figure a sale fetches.
             {" "}Everything on this tab reads the <strong className="text-ink-800">payment date</strong> — the day the
             money arrived, not the day the parcel went out. A settlement file pays for dispatches from weeks
             earlier, so the two never line up.
           </p>
 
-          <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-            <AvgCard row={allDelivered} label="All firms" />
-            {props.delivered.firms.map((f) => <AvgCard key={f.name} row={f} />)}
+          {/* The headline on its own: the two averages everybody wants. The
+              eleven firm and platform cards are a click away, and open
+              themselves whenever a platform filter is on, so a filtered table
+              never has its cause hidden. */}
+          <div className="mb-3 rounded-card border border-ink-200 bg-white px-4 py-3.5 shadow-card">
+            <div className="flex flex-wrap items-end gap-x-10 gap-y-3">
+              <div>
+                <div className="text-[12px] leading-tight text-ink-500">Average per order</div>
+                <div className="tabular mt-1 text-[26px] font-semibold leading-none text-ink-900">
+                  {allDelivered.orders ? rupees(allDelivered.perOrder) : <span className="text-ink-400">&mdash;</span>}
+                </div>
+              </div>
+              <div>
+                <div className="text-[12px] leading-tight text-ink-500">Average per unit</div>
+                <div className="tabular mt-1 text-[26px] font-semibold leading-none text-ink-900">
+                  {allDelivered.units ? rupees(allDelivered.avg) : <span className="text-ink-400">&mdash;</span>}
+                </div>
+              </div>
+              <div className="tabular text-[12px] leading-relaxed text-ink-500">
+                {count(allDelivered.orders)} orders &middot; {count(allDelivered.units)} units
+                &middot; {rupees(allDelivered.total)} received
+              </div>
+              <Button size="sm" className="ml-auto"
+                onClick={() => {
+                  if (breakdownOpen) { setShowAvgBreakdown(false); setSettlePlatform(""); }
+                  else setShowAvgBreakdown(true);
+                }}>
+                {breakdownOpen ? "Hide breakdown" : "Breakdown by firm & platform"}
+              </Button>
+            </div>
           </div>
 
-          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <AvgCard row={allDelivered} label="All platforms"
-              selected={settlePlatform === ""} onClick={() => setSettlePlatform("")} />
-            {["Meesho", "Flipkart", "Amazon"].map((name) => {
-              const row = props.delivered.platforms.find((p) => p.name === name)
-                ?? { name, units: 0, total: 0, avg: 0 };
-              return (
-                <AvgCard key={name} row={row}
-                  selected={settlePlatform === name}
-                  onClick={() => setSettlePlatform(settlePlatform === name ? "" : name)} />
-              );
-            })}
-          </div>
+          {breakdownOpen && (
+            <>
+              <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+                <AvgCard row={allDelivered} label="All firms" />
+                {props.delivered.firms.map((f) => <AvgCard key={f.name} row={f} />)}
+              </div>
+
+              <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <AvgCard row={allDelivered} label="All platforms"
+                  selected={settlePlatform === ""} onClick={() => setSettlePlatform("")} />
+                {["Meesho", "Flipkart", "Amazon"].map((name) => {
+                  const row = props.delivered.platforms.find((p) => p.name === name)
+                    ?? { name, units: 0, total: 0, avg: 0, orders: 0, perOrder: 0 };
+                  return (
+                    <AvgCard key={name} row={row}
+                      selected={settlePlatform === name}
+                      onClick={() => setSettlePlatform(settlePlatform === name ? "" : name)} />
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           <div className="mb-4 grid gap-3 sm:grid-cols-2">
             <button onClick={() => setGapFilter(gapFilter === "plus" ? "" : "plus")} className="text-left">

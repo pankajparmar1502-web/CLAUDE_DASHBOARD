@@ -275,13 +275,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
    * out rather than subtracted — mixing them in would drag the average towards
    * a number that is neither what a sale fetches nor what a return costs.
    */
+  type Tally = { units: number; total: number; refs: Set<string> };
   const delivered = (() => {
-    const byFirm = new Map<string, { units: number; total: number }>();
-    const byPlatform = new Map<string, { units: number; total: number }>();
-    const add = (m: Map<string, { units: number; total: number }>, key: string, amount: number) => {
-      const e = m.get(key) ?? { units: 0, total: 0 };
+    const byFirm = new Map<string, Tally>();
+    const byPlatform = new Map<string, Tally>();
+    const add = (m: Map<string, Tally>, key: string, amount: number, ref: string | null) => {
+      const e = m.get(key) ?? { units: 0, total: 0, refs: new Set<string>() };
       e.units += 1;
       e.total += amount;
+      // An order can be paid over several lines, so orders are counted by their
+      // reference rather than by line.
+      if (ref) e.refs.add(ref);
       m.set(key, e);
     };
 
@@ -290,13 +294,18 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       if (!day || day < from || day > to) continue;
       const amount = Number(l.settlement ?? 0);
       if (amount <= 0) continue;
-      add(byFirm, l.firm || "Unassigned", amount);
-      add(byPlatform, l.platform || "Unknown", amount);
+      add(byFirm, l.firm || "Unassigned", amount, l.ref);
+      add(byPlatform, l.platform || "Unknown", amount, l.ref);
     }
 
-    const shape = (m: Map<string, { units: number; total: number }>) =>
+    const shape = (m: Map<string, Tally>) =>
       [...m.entries()]
-        .map(([name, v]) => ({ name, units: v.units, total: v.total, avg: v.units ? v.total / v.units : 0 }))
+        .map(([name, v]) => ({
+          name, units: v.units, total: v.total,
+          avg: v.units ? v.total / v.units : 0,
+          orders: v.refs.size,
+          perOrder: v.refs.size ? v.total / v.refs.size : 0,
+        }))
         .sort((a, b) => b.units - a.units);
 
     return { firms: shape(byFirm), platforms: shape(byPlatform) };
