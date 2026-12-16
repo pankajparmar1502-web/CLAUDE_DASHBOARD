@@ -25,6 +25,30 @@ export function firmOf(...texts: (string | null | undefined)[]): string | null {
   return null;
 }
 
+/**
+ * Which firm a settlement file belongs to.
+ *
+ * The full name is best, but these files are often named by a two-letter code
+ * instead - BG-OCT-FLIP.xlsx, VK-JUL-MS.zip - and some arrive named only by a
+ * UUID, where the folder above them is the only clue. KV is Krishivanta and VK
+ * is Vrikshaaa; they are easy to read the wrong way round, so the codes are
+ * matched only at the start of a name, followed by a separator.
+ */
+const FIRM_CODES: [RegExp, string][] = [
+  [/^bg[-_ ]/i, "Baghban Mart"],
+  [/^eg[-_ ]/i, "Evergreen Agro And Gardening Mall"],
+  [/^kv[-_ ]/i, "Krishivanta"],
+  [/^vk[-_ ]/i, "Vrikshaaa"],
+  [/^vn[-_ ]/i, "Vanyora"],
+];
+
+export function firmForFile(fileName: string, path: string[]): string | null {
+  const name = fileName.trim();
+  for (const [re, firm] of FIRM_CODES) if (re.test(name)) return firm;
+  // The name first: a file inside a month folder still names its own seller.
+  return firmOf(name, ...path.slice().reverse());
+}
+
 export function gstinForFirm(firm: string): string | null {
   return Object.entries(GSTIN_FIRMS).find(([, name]) => name === firm)?.[0] ?? null;
 }
