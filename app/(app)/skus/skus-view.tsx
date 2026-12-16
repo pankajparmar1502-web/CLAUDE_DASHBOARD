@@ -20,6 +20,7 @@ import { count } from "@/lib/utils";
 import type { RangeKey } from "@/lib/ist";
 import type { Gap } from "@/lib/listing-kit";
 import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, mapRawSku } from "./actions";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export type MasterRow = {
   code: string; category: string; shopOnly: boolean;
@@ -147,7 +148,7 @@ export function SkusView(props: {
   const [channel, setChannel] = useState<"" | "ecom" | "shop">("");
   const [listing, setListing] = useState<"" | "pending" | "complete">("");
   const [sort, setSort] = useState<"orders" | "code">("orders");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
   const [newCode, setNewCode] = useState("");
   const [newCategory, setNewCategory] = useState("Seeds");
 
@@ -276,6 +277,7 @@ export function SkusView(props: {
         actions={<><SyncPhotosButton /><ExportButtons build={exportTable} /></>}
       />
 
+      {flash}
       {note ? (
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>
           {note.text}

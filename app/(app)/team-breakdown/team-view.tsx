@@ -8,6 +8,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { FREQUENCIES, TEAM, readMinutes, weeklyMinutes } from "@/lib/team";
 import { deleteResponsibility, saveResponsibility } from "./actions";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export type ResponsibilityRow = {
   id: string; member: string; title: string;
@@ -20,7 +21,7 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
 
   const byMember = useMemo(() => {
     const m = new Map<string, ResponsibilityRow[]>();
@@ -35,6 +36,7 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
 
   return (
     <>
+      {flash}
       {note ? (
         <div className={note.ok ? "mb-4 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-4 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}

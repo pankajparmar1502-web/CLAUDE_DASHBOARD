@@ -19,6 +19,7 @@ import { FIXED_COST } from "@/lib/pricing";
 import { prettyDay, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
+import { useSaveNote } from "@/components/ui/save-note";
 
 /** The settlement components a card can open. */
 export type PayoutPart =
@@ -181,7 +182,7 @@ export function FinanceView(props: {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [tab, setTab] = useState<Tab>((["expenses", "settlements", "skusettlement", "pricing"].includes(props.initialTab) ? props.initialTab : "expenses") as Tab);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
@@ -381,6 +382,7 @@ export function FinanceView(props: {
 
       <div className="mb-4"><DateRangePicker range={props.rangeKey} from={props.from} to={props.to} /></div>
 
+      {flash}
       {note ? (
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}
@@ -419,7 +421,6 @@ export function FinanceView(props: {
                   <div><Label>Payment mode</Label><Select name="payment_mode" required>{MODES.map((m) => <option key={m} value={m}>{m}</option>)}</Select></div>
                   <div><Label>Amount</Label><Input type="number" name="amount" step="0.01" min="0.01" required /></div>
                   <div><Label>Paid to</Label><Input name="paid_to" /></div>
-                  <div><Label>Bill number</Label><Input name="bill_number" /></div>
                   <div><Label>Description</Label><Input name="remark" /></div>
                   <div className="flex items-end gap-2 sm:col-span-3 lg:col-span-4">
                     <Button type="submit" variant="primary">Save expense</Button>

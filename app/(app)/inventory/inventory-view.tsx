@@ -13,6 +13,7 @@ import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { count, inr } from "@/lib/utils";
 import { prettyDay } from "@/lib/ist";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export type StockRow = {
   id: string; name: string; unit: string; trackingFrom: string; lowStock: number;
@@ -32,7 +33,7 @@ export function InventoryView({ rows, masterCodes, today }: {
   const [move, setMove] = useState<{ row: StockRow; kind: "purchase" | "damage" | "adjust" } | null>(null);
   const [links, setLinks] = useState<StockRow | null>(null);
   const [adding, setAdding] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
   const [, startTransition] = useTransition();
 
   const after = (r: { ok: boolean; message: string }) => {
@@ -63,6 +64,7 @@ export function InventoryView({ rows, masterCodes, today }: {
         actions={<><Button variant="primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" strokeWidth={2} /> New item</Button><ExportButtons build={exportTable} /></>}
       />
 
+      {flash}
       {note ? (
         <div className={`mb-3 rounded-input border px-3 py-2 text-[13px] ${note.ok ? "border-brand-200 bg-ok-bg text-ok" : "border-danger/20 bg-danger-bg text-danger"}`}>
           {note.text}

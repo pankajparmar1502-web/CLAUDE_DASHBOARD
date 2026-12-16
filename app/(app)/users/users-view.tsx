@@ -10,6 +10,7 @@ import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { prettyDateTime } from "@/lib/ist";
 import { setUserPassword, setUserRole } from "./actions";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export type UserRow = {
   id: string; email: string; role: "admin" | "reviewer" | null;
@@ -19,7 +20,7 @@ export type UserRow = {
 export function UsersView({ users, meId }: { users: UserRow[]; meId: string }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
   const [resetting, setResetting] = useState<string | null>(null);
   const [password, setPassword] = useState("");
 
@@ -35,6 +36,7 @@ export function UsersView({ users, meId }: { users: UserRow[]; meId: string }) {
         subtitle="Who can open the dashboard, and what they can do. A person with no role sees only the waiting-for-access screen."
       />
 
+      {flash}
       {note ? (
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}

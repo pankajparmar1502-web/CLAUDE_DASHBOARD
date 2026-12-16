@@ -11,6 +11,7 @@ import { TableWrap, Table, Td, Tr, Empty } from "@/components/ui/table";
 import { cn, count, rupees } from "@/lib/utils";
 import { MATERIAL_KINDS, MATERIAL_LABELS, type MaterialKind, type RecipeItem } from "@/lib/packaging";
 import { deleteMaterial, saveMaterial, saveRecipe } from "./actions";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export type PackagingRow = {
   sku: string; category: string; items: RecipeItem[];
@@ -48,7 +49,7 @@ export function PackagingView({ rows, materials, printing }: {
   const [state, setState] = useState<"" | "set" | "missing">("");
   const [editSku, setEditSku] = useState<PackagingRow | null>(null);
   const [editMaterial, setEditMaterial] = useState<MaterialRow | "new" | null>(null);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -92,6 +93,7 @@ export function PackagingView({ rows, materials, printing }: {
         }
       />
 
+      {flash}
       {note ? (
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}

@@ -11,6 +11,7 @@ import { rupees } from "@/lib/utils";
 import { formatParcel, type Parcel, type Weight } from "@/lib/parcel";
 import type { ImageGallery } from "@/lib/listing-images";
 import { saveListing } from "./actions";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export type MasterRow = { code: string; category: string; shopOnly: boolean };
 
@@ -127,7 +128,7 @@ export function ListingKitView({
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
   const [saving, setSaving] = useState(false);
 
   const [gallery, setGallery] = useState<ImageGallery | null>(null);
@@ -196,6 +197,7 @@ export function ListingKitView({
         )}
       </div>
 
+      {flash}
       {note ? (
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}

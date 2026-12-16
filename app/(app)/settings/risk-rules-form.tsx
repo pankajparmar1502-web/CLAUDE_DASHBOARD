@@ -4,6 +4,7 @@ import { RULE_LABELS, type RiskRules } from "@/lib/risk";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveRiskRules } from "./actions";
+import { useSaveNote } from "@/components/ui/save-note";
 
 const THRESHOLDS: (keyof RiskRules)[] = ["yellow", "red"];
 const POINTS: (keyof RiskRules)[] = [
@@ -15,7 +16,7 @@ const TUNING: (keyof RiskRules)[] = ["highQtyThreshold", "addressSimilarity", "w
 
 export function RiskRulesForm({ rules, canEdit }: { rules: RiskRules; canEdit: boolean }) {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
 
   async function onSubmit(form: FormData) {
     setBusy(true);
@@ -54,6 +55,7 @@ export function RiskRulesForm({ rules, canEdit }: { rules: RiskRules; canEdit: b
         {group(POINTS, "Points")}
         {group(TUNING, "Tuning")}
       </div>
+      {flash}
       {note ? (
         <p className={note.ok ? "mt-4 text-[13px] text-ok" : "mt-4 text-[13px] text-danger"}>{note.text}</p>
       ) : null}

@@ -3,12 +3,13 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { useSaveNote } from "@/components/ui/save-note";
 
 export function PasswordCard() {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [note, setNote, flash] = useSaveNote();
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -33,6 +34,7 @@ export function PasswordCard() {
           <Input id="np2" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         </div>
       </div>
+      {flash}
       {note ? (
         <p className={note.ok ? "text-[13px] text-ok" : "text-[13px] text-danger"}>{note.text}</p>
       ) : null}
