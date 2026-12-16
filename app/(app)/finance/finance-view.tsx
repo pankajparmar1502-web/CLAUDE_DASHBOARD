@@ -408,12 +408,6 @@ export function FinanceView(props: {
             <StatCard label="Daily average" value={rupees(expenses.length ? expenseTotal / Math.max(1, new Set(expenses.map((e) => e.expense_date)).size) : 0)} />
           </div>
 
-          {byCategory.length > 0 && (
-            <p className="mb-3 text-[13px] text-ink-600">
-              {byCategory.map(([c, v]) => `${c}: ${rupees(v)}`).join("   ·   ")}
-            </p>
-          )}
-
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Select value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)} className="h-8 w-56 text-[13px]">
               <option value="">All categories</option>
