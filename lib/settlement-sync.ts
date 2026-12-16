@@ -129,14 +129,37 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
     }
   }
 
+  const fileOf = (o: FileOutcome) => batch.find((x) => x.name === o.file && pathOf(x) === o.path);
+  const done = outcomes.filter((o) => !o.error);
+
+  /*
+   * The file's own row is written before any of its lines.
+   *
+   * A line points at its file, so a file Drive holds but the database has not
+   * seen yet - and on a first run that is every one of them - would have its
+   * lines refused outright.
+   *
+   * It is deliberately not marked as read yet. If the run is cut short between
+   * here and the end, the file is picked up again next time rather than left
+   * marked done with its old lines already cleared and its new ones never
+   * written. The mark and the count are set together once the lines are in.
+   */
+  for (const o of done) {
+    const f = fileOf(o);
+    if (!f) continue;
+    await admin.from("settlement_files").upsert(payload({
+      drive_file_id: f.id, file_name: f.name, drive_path: o.path, platform: o.platform, firm: o.firm,
+      modified_time: f.modifiedTime, status: "PROCESSED", error: null, line_count: 0,
+      parser_version: 1, synced_at: new Date().toISOString(),
+    }), { onConflict: "drive_file_id" });
+  }
+
   // Every row this file produced before goes, whichever parser wrote it, so a
   // re-read replaces rather than doubles. Only files that parsed cleanly are
   // cleared: a file that failed keeps what it had rather than losing it.
-  const parsedOk = new Set(outcomes.filter((o) => !o.error)
-    .map((o) => batch.find((x) => x.name === o.file && pathOf(x) === o.path)?.id)
-    .filter((id): id is string => !!id));
-  for (const id of parsedOk) {
-    await admin.from("settlement_lines").delete().eq("drive_file_id", id);
+  for (const o of done) {
+    const f = fileOf(o);
+    if (f) await admin.from("settlement_lines").delete().eq("drive_file_id", f.id);
   }
 
   // The unique index on dedupe_key catches a copy that arrived in another file
@@ -155,18 +178,16 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
   const kept = new Map<string, number>();
   for (const r of keyed) kept.set(r.drive_file_id, (kept.get(r.drive_file_id) ?? 0) + 1);
 
-  for (const o of outcomes) {
-    if (o.error) continue;
-    const f = batch.find((x) => x.name === o.file && pathOf(x) === o.path);
+  for (const o of done) {
+    const f = fileOf(o);
     if (!f) continue;
     const count = kept.get(f.id) ?? 0;
     o.skipped = o.lines - count;
     o.lines = count;
-    await admin.from("settlement_files").upsert(payload({
-      drive_file_id: f.id, file_name: f.name, drive_path: o.path, platform: o.platform, firm: o.firm,
-      modified_time: f.modifiedTime, status: "PROCESSED", error: null, line_count: count,
-      parser_version: PARSER_VERSION, synced_at: new Date().toISOString(),
-    }), { onConflict: "drive_file_id" });
+    // Read, counted, and only now marked done.
+    await admin.from("settlement_files")
+      .update(payload({ line_count: count, parser_version: PARSER_VERSION }))
+      .eq("drive_file_id", f.id);
   }
 
   return {
