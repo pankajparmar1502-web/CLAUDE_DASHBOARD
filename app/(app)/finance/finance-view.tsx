@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Minus, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -284,8 +284,19 @@ export function FinanceView(props: {
 
   /** Every firm added together, for the "All" card at the head of each row. */
   /** What the open card is made of, biggest first, as the server worked it out. */
-  const partRows = payPart ? (props.payoutDetail[payPart] ?? []) : [];
-  const partTotal = partRows.reduce((a, r) => a + r.value, 0);
+  const [partQuery, setPartQuery] = useState("");
+  // A term left over from the last card would silently cut down the next one.
+  useEffect(() => { setPartQuery(""); }, [payPart]);
+  const allPartRows = payPart ? (props.payoutDetail[payPart] ?? []) : [];
+  // The share is read against the whole card, not against whatever the search left.
+  const partTotal = allPartRows.reduce((a, r) => a + r.value, 0);
+  const partRows = useMemo(() => {
+    const q = partQuery.trim().toLowerCase();
+    if (!q) return allPartRows;
+    return allPartRows.filter((r) =>
+      r.order.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)
+      || r.account.toLowerCase().includes(q) || r.day.includes(q));
+  }, [allPartRows, partQuery]);
 
   const [showAvgBreakdown, setShowAvgBreakdown] = useState(false);
   // A platform filter is driven from those cards, so hiding them would leave the
@@ -543,9 +554,9 @@ export function FinanceView(props: {
             Payment date wise · <strong className="tabular text-ink-900">{count(payoutTotal.lines)}</strong> order lines
             {"  ·  "}Other adjustments <strong className="tabular text-ink-900">{rupees(payoutTotal.other)}</strong>.
             A minus means the platform deducted it. These are the marketplace&rsquo;s own figures, added up as reported.
-            {" "}Net settlement is what reached the bank, so it is already after TCS, TDS and GST \u2014 those are not
+            {" "}Net settlement is what reached the bank, so it is already after TCS, TDS and GST — those are not
             shown here, which is why the cards do not add up to it.
-            {" "}Click a card to see which accounts it came from.
+            {" "}Click a card to see the orders behind it.
           </p>
 
           {payPart ? (
@@ -555,6 +566,19 @@ export function FinanceView(props: {
                 <Button size="sm" onClick={() => setPayPart(null)}>Close</Button>
               </CardHeader>
               <CardBody>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-52 flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+                    <Input value={partQuery} onChange={(e) => setPartQuery(e.target.value)}
+                      placeholder="Order number, SKU or account" className="h-8 pl-8 text-[13px]" />
+                  </div>
+                  <span className="tabular text-[12px] text-ink-500">
+                    {partQuery.trim()
+                      ? `${count(partRows.length)} of ${count(allPartRows.length)}`
+                      : `${count(allPartRows.length)} orders`}
+                  </span>
+                </div>
+
                 <TableWrap inset>
                   <Table>
                     <thead><tr>
@@ -576,7 +600,13 @@ export function FinanceView(props: {
                           </Td>
                         </Tr>
                       ))}
-                      {!partRows.length ? <Empty colSpan={7}>Nothing under this heading in the chosen range.</Empty> : null}
+                      {!partRows.length ? (
+                        <Empty colSpan={7}>
+                          {partQuery.trim()
+                            ? "No order here matches that. The panel lists the thousand largest, so try a shorter date range."
+                            : "Nothing under this heading in the chosen range."}
+                        </Empty>
+                      ) : null}
                     </tbody>
                   </Table>
                 </TableWrap>

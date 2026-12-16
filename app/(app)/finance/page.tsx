@@ -242,7 +242,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
       // Biggest money first, whichever way it ran.
       const rows = [...m.values()].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-      const TOP = 100;
+      // Generous, so the panel's search has the whole of a normal month to look
+      // through; a wider range falls back to the largest and says so.
+      const TOP = 1000;
       if (rows.length > TOP) {
         const rest = rows.slice(TOP);
         out[part] = [...rows.slice(0, TOP).map(shape), {
