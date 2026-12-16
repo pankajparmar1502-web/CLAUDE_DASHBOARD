@@ -40,28 +40,29 @@ export async function listSettlementFiles(root: string): Promise<DriveSheet[]> {
 type Row = ParsedLine & { drive_file_id: string; platform: string; firm: string };
 
 /**
- * One reference, one row, per firm, platform, kind and payment date.
+ * The key that decides whether two rows are the same payment.
  *
- * Returns the rows to keep and how many copies were dropped. The newest file
- * wins, so a correction that arrives in a later file replaces the earlier read
- * rather than sitting beside it.
+ * A sale and the refund that later reverses it share an order item id, a
+ * payment date and a SKU, so the occurrence number matters: 166 of one
+ * month's 987 Flipkart rows are such a pair, and without it every refund
+ * would be mistaken for a copy of its sale and thrown away.
+ *
+ * The number is counted per file, so the same logical row gets the same key
+ * whichever file it arrives in, and the database's unique index does the rest -
+ * across files and across runs, not merely within one batch.
  */
-export function dedupe(rows: Row[], modifiedAt: Map<string, string>): { keep: Row[]; dropped: number } {
-  const best = new Map<string, Row>();
-  let dropped = 0;
-  for (const r of rows) {
-    const key = [r.firm, r.platform, r.kind, r.ref ?? "", r.payment_date ?? "", r.sku ?? ""].join("|");
-    const seen = best.get(key);
-    if (!seen) { best.set(key, r); continue; }
-    dropped += 1;
-    const a = modifiedAt.get(r.drive_file_id) ?? "";
-    const b = modifiedAt.get(seen.drive_file_id) ?? "";
-    if (a > b) best.set(key, r);
-  }
-  return { keep: [...best.values()], dropped };
+export function withKeys(rows: Row[]): (Row & { dedupe_key: string })[] {
+  const seen = new Map<string, number>();
+  return rows.map((r) => {
+    const base = [r.firm, r.platform, r.kind, r.ref ?? "", r.payment_date ?? "", r.sku ?? ""].join("|");
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return { ...r, dedupe_key: `${base}|${n}` };
+  });
 }
 
-const toInsert = (r: Row) => ({
+const toInsert = (r: Row & { dedupe_key: string }) => ({
+  dedupe_key: r.dedupe_key,
   drive_file_id: r.drive_file_id, platform: r.platform, firm: r.firm, kind: r.kind,
   payment_date: r.payment_date, ref: r.ref, sku: r.sku, status: r.status,
   sale: r.sale, sale_return: r.sale_return,
@@ -83,35 +84,34 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
   const files = await listSettlementFiles(root);
 
   const { data: done } = await admin.from("settlement_files")
-    .select("drive_file_id, modified_time, status");
-  const seen = new Map<string, { modified_time: string | null; status: string }>();
-  for (const d of (done ?? []) as { drive_file_id: string; modified_time: string | null; status: string }[]) {
-    seen.set(d.drive_file_id, { modified_time: d.modified_time, status: d.status });
-  }
+    .select<{ drive_file_id: string; modified_time: string | null; parser_version: number }[]>(
+      "drive_file_id, modified_time, parser_version");
+  const seen = new Map<string, { modified_time: string | null; parser_version: number }>();
+  for (const d of done ?? []) seen.set(d.drive_file_id, d);
 
-  // A file is read again when Drive says it changed, and once more for the
-  // parser upgrade, so the whole history is corrected rather than only what
-  // arrives from today on.
-  const { data: fresh } = await admin.from("settlement_lines")
-    .select("drive_file_id").eq("parser_version", PARSER_VERSION).limit(100000);
-  const reparsed = new Set((fresh ?? []).map((r) => (r as { drive_file_id: string }).drive_file_id));
-
+  /*
+   * A file is read again when Drive says it changed, and once more for the
+   * parser upgrade, so the whole history is corrected rather than only what
+   * arrives from today on.
+   *
+   * The marker is kept on the file, never inferred from its rows: a file whose
+   * every row turns out to be a copy of another file's keeps no rows of its
+   * own, and would otherwise look unread for ever and be fetched on every run.
+   */
   const todo = files.filter((f) => {
     const prior = seen.get(f.id);
-    if (!reparsed.has(f.id)) return true;
-    return (prior?.modified_time ?? "") !== (f.modifiedTime ?? "");
+    if (!prior || prior.parser_version < PARSER_VERSION) return true;
+    return (prior.modified_time ?? "") !== (f.modifiedTime ?? "");
   });
 
   const batch = todo.slice(0, budget);
   const outcomes: FileOutcome[] = [];
   const rows: Row[] = [];
-  const modifiedAt = new Map<string, string>();
   let failed = 0;
 
   for (const f of batch) {
     const platform = platformOf(f.path, /meesho|[-_]ms\b|\.zip$/i.test(f.name) ? "Meesho" : "Flipkart");
     const firm = firmForFile(f.name, f.path) ?? "Unknown firm";
-    modifiedAt.set(f.id, f.modifiedTime ?? "");
     try {
       const buf = await downloadFile(f.id);
       const parsed = parseSettlementFile(f.name, platform, buf);
@@ -124,27 +124,36 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
       await admin.from("settlement_files").upsert(payload({
         drive_file_id: f.id, file_name: f.name, drive_path: pathOf(f), platform, firm,
         modified_time: f.modifiedTime, status: "FAILED", error, line_count: 0,
-        synced_at: new Date().toISOString(),
+        parser_version: PARSER_VERSION, synced_at: new Date().toISOString(),
       }), { onConflict: "drive_file_id" });
     }
   }
 
-  // Everything this parser wrote for these files goes, so a re-read replaces
-  // rather than piles up. Rows the old import wrote are left alone until the
-  // file they came from has been read again.
-  for (const f of batch) {
-    await admin.from("settlement_lines").delete()
-      .eq("drive_file_id", f.id).eq("parser_version", PARSER_VERSION);
+  // Every row this file produced before goes, whichever parser wrote it, so a
+  // re-read replaces rather than doubles. Only files that parsed cleanly are
+  // cleared: a file that failed keeps what it had rather than losing it.
+  const parsedOk = new Set(outcomes.filter((o) => !o.error)
+    .map((o) => batch.find((x) => x.name === o.file && pathOf(x) === o.path)?.id)
+    .filter((id): id is string => !!id));
+  for (const id of parsedOk) {
+    await admin.from("settlement_lines").delete().eq("drive_file_id", id);
   }
 
-  const { keep, dropped } = dedupe(rows, modifiedAt);
-  for (let i = 0; i < keep.length; i += 500) {
-    const { error } = await admin.from("settlement_lines").insert(payload(keep.slice(i, i + 500).map(toInsert)));
+  // The unique index on dedupe_key catches a copy that arrived in another file
+  // or in an earlier run; the later read wins, so a corrected figure replaces
+  // an earlier one instead of sitting beside it.
+  const keyed = withKeys(rows);
+  let dropped = 0;
+  for (let i = 0; i < keyed.length; i += 500) {
+    const slice = keyed.slice(i, i + 500).map(toInsert);
+    const { data, error } = await admin.from("settlement_lines")
+      .upsert<{ dedupe_key: string }[]>(slice, { onConflict: "dedupe_key" }).select("dedupe_key");
     if (error) throw new Error(error.message);
+    dropped += slice.length - (data?.length ?? slice.length);
   }
 
   const kept = new Map<string, number>();
-  for (const r of keep) kept.set(r.drive_file_id, (kept.get(r.drive_file_id) ?? 0) + 1);
+  for (const r of keyed) kept.set(r.drive_file_id, (kept.get(r.drive_file_id) ?? 0) + 1);
 
   for (const o of outcomes) {
     if (o.error) continue;
@@ -156,12 +165,12 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
     await admin.from("settlement_files").upsert(payload({
       drive_file_id: f.id, file_name: f.name, drive_path: o.path, platform: o.platform, firm: o.firm,
       modified_time: f.modifiedTime, status: "PROCESSED", error: null, line_count: count,
-      synced_at: new Date().toISOString(),
+      parser_version: PARSER_VERSION, synced_at: new Date().toISOString(),
     }), { onConflict: "drive_file_id" });
   }
 
   return {
-    files: batch.length, lines: keep.length, duplicates: dropped, failed,
+    files: batch.length, lines: keyed.length, duplicates: dropped, failed,
     remaining: Math.max(0, todo.length - batch.length), outcomes,
   };
 }
