@@ -20,6 +20,7 @@ import { prettyDay, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
+import { subCategoriesFor } from "@/lib/expenses";
 
 /** The settlement components a card can open. */
 export type PayoutPart =
@@ -49,6 +50,7 @@ export type PayoutGroup = {
 export type ExpenseRow = {
   id: string; expense_date: string; firm: string; category: string; amount: number;
   payment_mode: string; paid_to: string; bill_number: string; remark: string;
+  sub_category: string | null;
 };
 /** Only what the per-account line-count chart needs; the file listing itself was dropped. */
 export type SettlementFileRow = { platform: string; firm: string; line_count: number };
@@ -227,7 +229,11 @@ export function FinanceView(props: {
   const expenseTotal = expenses.reduce((a, e) => a + Number(e.amount), 0);
   const byCategory = useMemo(() => {
     const m = new Map<string, number>();
-    for (const e of expenses) m.set(e.category, (m.get(e.category) ?? 0) + Number(e.amount));
+    // Personal is split by whom it was for; everything else stands as itself.
+    for (const e of expenses) {
+      const name = e.sub_category ? `${e.category} · ${e.sub_category}` : e.category;
+      m.set(name, (m.get(name) ?? 0) + Number(e.amount));
+    }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [expenses]);
 
@@ -301,6 +307,9 @@ export function FinanceView(props: {
       r.order.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)
       || r.account.toLowerCase().includes(q) || r.day.includes(q));
   }, [allPartRows, partQuery]);
+
+  // The category drives which names the sub-category picker offers.
+  const [newCategory, setNewCategory] = useState(CATEGORIES[0]);
 
   const [showAvgBreakdown, setShowAvgBreakdown] = useState(false);
   // A platform filter is driven from those cards, so hiding them would leave the
@@ -410,7 +419,7 @@ export function FinanceView(props: {
     }
     return { title: "Expenses", name: "expenses",
       summary: [["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`], ["Total", Number(expenseTotal.toFixed(2))], ["Entries", expenses.length]],
-      columns: ["Date", "Firm", "Category", "Description", "Paid to", "Bill no.", "Payment mode", "Amount"],
+      columns: ["Date", "Firm", "Category", "Who it was for", "Description", "Paid to", "Bill no.", "Payment mode", "Amount"],
       rows: expenses.map((e) => [e.expense_date, e.firm, e.category, e.remark, e.paid_to, e.bill_number, e.payment_mode, Number(e.amount)]) };
   };
 
@@ -459,7 +468,23 @@ export function FinanceView(props: {
                   {/* Expenses are all booked to Evergreen Agro, so the firm is fixed
                       rather than asked for on every entry. */}
                   <input type="hidden" name="firm" value={EXPENSE_FIRM} />
-                  <div><Label>Category</Label><Select name="category" required>{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</Select></div>
+                  <div>
+                    <Label>Category</Label>
+                    <Select name="category" required value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}>
+                      {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </Select>
+                  </div>
+                  {/* Only the categories that have names to choose from show this. */}
+                  {subCategoriesFor(newCategory).length > 0 && (
+                    <div>
+                      <Label>Who it was for</Label>
+                      <Select name="sub_category" required defaultValue="">
+                        <option value="" disabled>Choose…</option>
+                        {subCategoriesFor(newCategory).map((x) => <option key={x} value={x}>{x}</option>)}
+                      </Select>
+                    </div>
+                  )}
                   <div><Label>Payment mode</Label><Select name="payment_mode" required>{MODES.map((m) => <option key={m} value={m}>{m}</option>)}</Select></div>
                   <div><Label>Amount</Label><Input type="number" name="amount" step="0.01" min="0.01" required /></div>
                   <div><Label>Paid to</Label><Input name="paid_to" /></div>
@@ -497,7 +522,10 @@ export function FinanceView(props: {
                   <Tr key={e.id}>
                     <Td className="whitespace-nowrap">{prettyDay(e.expense_date)}</Td>
                     <Td><Badge tone="ok">{e.firm}</Badge></Td>
-                    <Td className="text-ink-600">{e.category}</Td>
+                    <Td className="text-ink-600">
+                      {e.category}
+                      {e.sub_category ? <span className="text-ink-400"> &middot; {e.sub_category}</span> : null}
+                    </Td>
                     <Td>{e.remark || "—"}</Td>
                     <Td className="text-ink-600">{e.paid_to || "—"}</Td>
                     <Td className="text-ink-600">{e.payment_mode}</Td>

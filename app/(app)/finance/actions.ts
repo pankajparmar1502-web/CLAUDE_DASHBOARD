@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { payload } from "@/lib/rows";
+import { subCategoriesFor } from "@/lib/expenses";
 
 const FIRMS = ["Krishivanta", "Vrikshaa", "Evergreen Agro And Gardening Mall", "Baghban Mart", "Vanyora"];
 const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
@@ -22,9 +23,17 @@ export async function saveExpense(form: FormData): Promise<{ ok: boolean; messag
   if (!Number.isFinite(amount) || amount <= 0) return { ok: false, message: "Enter an amount above zero." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expense_date)) return { ok: false, message: "Choose a date." };
 
+  // Only the names the chosen category actually offers, so a stale form cannot
+  // file a Personal spend under a name from somewhere else.
+  const offered = subCategoriesFor(category);
+  const picked = String(form.get("sub_category") ?? "").trim();
+  if (offered.length && !picked) return { ok: false, message: `Choose who this ${category.toLowerCase()} spend was for.` };
+  if (picked && !offered.includes(picked)) return { ok: false, message: "That is not one of the choices." };
+  const sub_category = offered.length ? picked : null;
+
   const supabase = await createClient();
   const { error } = await supabase.from("expenses").insert(payload({
-    expense_date, firm, category, payment_mode, amount,
+    expense_date, firm, category, sub_category, payment_mode, amount,
     paid_to: String(form.get("paid_to") ?? "").trim(),
     bill_number: String(form.get("bill_number") ?? "").trim(),
     remark: String(form.get("remark") ?? "").trim(),
