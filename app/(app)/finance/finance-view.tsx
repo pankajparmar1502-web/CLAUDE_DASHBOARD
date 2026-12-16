@@ -182,7 +182,6 @@ export function FinanceView(props: {
   const [tab, setTab] = useState<Tab>((["expenses", "settlements", "skusettlement", "pricing"].includes(props.initialTab) ? props.initialTab : "expenses") as Tab);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [adding, setAdding] = useState(false);
-  const [expenseCategory, setExpenseCategory] = useState("");
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
   const [openMasters, setOpenMasters] = useState<Set<string>>(new Set());
@@ -200,12 +199,10 @@ export function FinanceView(props: {
   const refresh = () => startTransition(() => router.refresh());
   const after = (r: { ok: boolean; message: string }) => { setNote({ ok: r.ok, text: r.message }); if (r.ok) { refresh(); setAdding(false); } };
 
-  const expenses = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return props.expenses.filter((e) =>
-      (!expenseCategory || e.category === expenseCategory) &&
-      (!q || e.paid_to.toLowerCase().includes(q) || e.remark.toLowerCase().includes(q) || e.firm.toLowerCase().includes(q)));
-  }, [props.expenses, expenseCategory, query]);
+  // Every expense in the chosen date range. The category picker and the search
+  // box are gone, and the search box they shared belongs to the SKU settlement
+  // tab, so filtering here would hide rows with nothing on screen to explain it.
+  const expenses = props.expenses;
 
   const expenseTotal = expenses.reduce((a, e) => a + Number(e.amount), 0);
   const byCategory = useMemo(() => {
@@ -409,14 +406,6 @@ export function FinanceView(props: {
           </div>
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Select value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)} className="h-8 w-56 text-[13px]">
-              <option value="">All categories</option>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </Select>
-            <div className="relative min-w-52 flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Vendor or remark" className="h-8 pl-8 text-[13px]" />
-            </div>
             <Button variant="primary" size="sm" onClick={() => setAdding(!adding)}>
               <Plus className="h-4 w-4" strokeWidth={2} /> Add expense
             </Button>
