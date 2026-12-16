@@ -67,7 +67,8 @@ export type SkuSettlementRow = {
   perUnit: number; total: number; ok: boolean;
 };
 
-const FIRMS = ["Krishivanta", "Vrikshaa", "Evergreen Agro And Gardening Mall", "Baghban Mart", "Vanyora"];
+/** Every expense is booked to this firm. */
+const EXPENSE_FIRM = "Evergreen Agro And Gardening Mall";
 const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
 const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque", "Other"];
 type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
@@ -281,12 +282,6 @@ export function FinanceView(props: {
       .map(([day, value]) => ({ name: prettyDay(day), value }));
   }, [expenses]);
 
-  const expenseByFirm = useMemo<BarItem[]>(() => {
-    const m = new Map<string, number>();
-    for (const e of expenses) m.set(e.firm || "Unassigned", (m.get(e.firm || "Unassigned") ?? 0) + Number(e.amount));
-    return [...m.entries()].map(([name, value]) => ({ name, value }));
-  }, [expenses]);
-
   /** The worst gaps first, both ways, so the SKUs losing money are at the top. */
   const gapByMaster = useMemo<BarItem[]>(() => {
     const m = new Map<string, { value: number; units: number }>();
@@ -417,7 +412,9 @@ export function FinanceView(props: {
               <CardBody>
                 <form action={async (fd) => after(await saveExpense(fd))} className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
                   <div><Label>Date</Label><Input type="date" name="expense_date" defaultValue={props.to} required /></div>
-                  <div><Label>Paid by (firm)</Label><Select name="firm" required>{FIRMS.map((f) => <option key={f} value={f}>{f}</option>)}</Select></div>
+                  {/* Expenses are all booked to Evergreen Agro, so the firm is fixed
+                      rather than asked for on every entry. */}
+                  <input type="hidden" name="firm" value={EXPENSE_FIRM} />
                   <div><Label>Category</Label><Select name="category" required>{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</Select></div>
                   <div><Label>Payment mode</Label><Select name="payment_mode" required>{MODES.map((m) => <option key={m} value={m}>{m}</option>)}</Select></div>
                   <div><Label>Amount</Label><Input type="number" name="amount" step="0.01" min="0.01" required /></div>
@@ -433,18 +430,12 @@ export function FinanceView(props: {
             </Card>
           )}
 
-          <div className="mb-4 grid gap-4 lg:grid-cols-3">
+          <div className="mb-4 grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader><CardTitle>Where the money went</CardTitle></CardHeader>
               <CardBody>
                 <BarList items={byCategory.map(([name, value]) => ({ name, value }))}
                   colour={FIN.spend} empty="No expenses in this range." />
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader><CardTitle>Which firm paid</CardTitle></CardHeader>
-              <CardBody>
-                <BarList items={expenseByFirm} colour={FIN.over} limit={6} empty="No expenses in this range." />
               </CardBody>
             </Card>
             <Card>
