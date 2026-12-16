@@ -29,7 +29,7 @@ export type PayoutPart =
 
 export const PART_LABEL: Record<PayoutPart, string> = {
   settlement: "Net settlement",
-  commission: "Commission",
+  commission: "Fixed fee",
   fixed_fee: "Fixed fee",
   collection_fee: "Collection fee",
   shipping: "Shipping & collection fee",
@@ -567,10 +567,14 @@ export function FinanceView(props: {
           <div className="mb-2 grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4">
             <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong
               selected={payPart === "settlement"} onClick={() => setPayPart(payPart === "settlement" ? null : "settlement")} />
-            <MoneyCard label="Commission" value={payoutTotal.commission}
+            {/* One card for what Flipkart charges on an order. The file splits it
+                into commission and a fixed fee, but the commission is a rounding
+                error beside the fixed fee - 46 rupees against 9,357 across a
+                month - so both are shown together under the name that describes
+                almost all of it. Summed rather than swapped, or the fixed fee
+                would drop off the screen once the re-read has run. */}
+            <MoneyCard label="Fixed fee" value={payoutTotal.commission + payoutTotal.fixed_fee}
               selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
-            <MoneyCard label="Fixed fee" value={payoutTotal.fixed_fee}
-              selected={payPart === "fixed_fee"} onClick={() => setPayPart(payPart === "fixed_fee" ? null : "fixed_fee")} />
             {/* Flipkart has the column but has never charged one - nil across a
                 whole month of 987 lines - and Meesho has no such fee at all. It
                 is still read, so the money could never land nowhere, but the
@@ -657,7 +661,11 @@ export function FinanceView(props: {
                 <p className="mb-2 mt-4 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-500">By account</p>
                 <BarList
                   items={payoutRows
-                    .map((p) => ({ name: `${p.firm} · ${p.platform}`, value: p[payPart] }))
+                    .map((p) => ({
+                      name: `${p.firm} · ${p.platform}`,
+                      // The fee card carries both columns, so its chart must too.
+                      value: payPart === "commission" ? p.commission + p.fixed_fee : p[payPart],
+                    }))
                     .filter((x) => x.value !== 0)}
                   colour={payPart === "settlement" || payPart === "compensation" ? FIN.over : FIN.short}
                   limit={20}

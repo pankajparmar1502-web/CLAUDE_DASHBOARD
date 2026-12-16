@@ -206,8 +206,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const payoutDetail = (() => {
     const parts = {
       settlement: (l: SettlementLine) => Number(l.settlement ?? 0),
-      commission: (l: SettlementLine) => Number(l.commission ?? 0),
-      fixed_fee: (l: SettlementLine) => Number(l.fixed_fee ?? 0),
+      // The screen shows these as one fee, so the orders behind it must agree.
+      commission: (l: SettlementLine) => Number(l.commission ?? 0) + Number(l.fixed_fee ?? 0),
       collection_fee: (l: SettlementLine) => Number(l.collection_fee ?? 0),
       shipping: (l: SettlementLine) => Number(l.shipping ?? 0),
       return_charges: (l: SettlementLine) => Number(l.return_charges ?? 0),
