@@ -189,12 +189,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   })();
 
   /**
-   * What each payout card is actually made of, biggest first.
+   * What each payout card is actually made of, order by order, biggest first.
    *
-   * A card alone says how much; this says of what. Lines are gathered under the
-   * SKU they name, and where a line names none - advertising, a fine on the
-   * account - under the day it was paid, which is the only handle those have.
-   * Firm and platform ride along so a row is never ambiguous.
+   * A card alone says how much; this says of what. One row is one order, with
+   * the SKUs it carried, so a figure can be traced back to the parcel that
+   * caused it. Advertising and fines belong to no order, so those fall back to
+   * the day they were paid, which is the only handle they have.
    */
   const payoutDetail = (() => {
     const parts = {
@@ -208,36 +208,50 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       compensation: (l: SettlementLine) => Number(l.compensation ?? 0),
     };
 
-    const out: Record<string, { name: string; sub: string; value: number; lines: number }[]> = {};
+    type Row = { order: string; skus: Set<string>; day: string; account: string; value: number; lines: number };
+    const out: Record<string, { order: string; sku: string; day: string; account: string; value: number; lines: number }[]> = {};
 
     for (const [part, read] of Object.entries(parts)) {
-      const m = new Map<string, { name: string; sub: string; value: number; lines: number }>();
+      const m = new Map<string, Row>();
       for (const l of lines) {
         const day = l.payment_date?.slice(0, 10);
         if (!day || day < from || day > to) continue;
         const value = read(l);
         if (!value) continue;
-        const name = l.sku?.trim() || day;
-        const sub = `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`;
-        const key = `${name}|${sub}`;
-        const e = m.get(key) ?? { name, sub, value: 0, lines: 0 };
+        const order = l.ref?.trim() || `(no order) ${day}`;
+        const e = m.get(order) ?? {
+          order, skus: new Set<string>(), day,
+          account: `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`,
+          value: 0, lines: 0,
+        };
+        if (l.sku?.trim()) e.skus.add(l.sku.trim());
         e.value += value;
         e.lines += 1;
-        m.set(key, e);
+        // The last day the order was paid on is the one worth showing.
+        if (day > e.day) e.day = day;
+        m.set(order, e);
       }
+
+      const shape = (r: Row) => {
+        const list = [...r.skus];
+        const sku = list.length === 0 ? "\u2014"
+          : list.length === 1 ? list[0]
+          : `${list[0]} +${list.length - 1} more`;
+        return { order: r.order, sku, day: r.day, account: r.account, value: r.value, lines: r.lines };
+      };
 
       // Biggest money first, whichever way it ran.
       const rows = [...m.values()].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-      const TOP = 60;
+      const TOP = 100;
       if (rows.length > TOP) {
         const rest = rows.slice(TOP);
-        out[part] = [...rows.slice(0, TOP), {
-          name: `Everything else (${rest.length})`, sub: "",
+        out[part] = [...rows.slice(0, TOP).map(shape), {
+          order: `Everything else (${rest.length} orders)`, sku: "\u2014", day: "", account: "",
           value: rest.reduce((a, r) => a + r.value, 0),
           lines: rest.reduce((a, r) => a + r.lines, 0),
         }];
       } else {
-        out[part] = rows;
+        out[part] = rows.map(shape);
       }
     }
     return out;

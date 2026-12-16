@@ -59,8 +59,10 @@ export type PricingRow = {
   returnBurden: number | null;
 };
 /** Average received per delivered unit, for one firm or one marketplace. */
-/** One line of what a payout card is made of: a SKU, or the day for a line that names none. */
-export type PartDetailRow = { name: string; sub: string; value: number; lines: number };
+/** One order's share of a payout card; advertising and fines fall back to the day paid. */
+export type PartDetailRow = {
+  order: string; sku: string; day: string; account: string; value: number; lines: number;
+};
 
 export type DeliveredRow = {
   name: string; units: number; total: number; avg: number;
@@ -549,22 +551,24 @@ export function FinanceView(props: {
           {payPart ? (
             <Card className="mb-4">
               <CardHeader>
-                <CardTitle>{PART_LABEL[payPart]} &middot; what it is made of</CardTitle>
+                <CardTitle>{PART_LABEL[payPart]} &middot; order by order</CardTitle>
                 <Button size="sm" onClick={() => setPayPart(null)}>Close</Button>
               </CardHeader>
               <CardBody>
                 <TableWrap inset>
                   <Table>
                     <thead><tr>
-                      <Th>SKU / day</Th><Th>Account</Th>
+                      <Th>Order</Th><Th>SKU</Th><Th>Paid on</Th><Th>Account</Th>
                       <Th className="text-right">Lines</Th><Th className="text-right">Amount</Th>
                       <Th className="text-right">Share</Th>
                     </tr></thead>
                     <tbody>
                       {partRows.map((r) => (
-                        <Tr key={`${r.name}-${r.sub}`}>
-                          <Td className="sku">{r.name}</Td>
-                          <Td className="text-ink-600">{r.sub || <span className="text-ink-300">&mdash;</span>}</Td>
+                        <Tr key={r.order}>
+                          <Td className="sku">{r.order}</Td>
+                          <Td className="sku text-ink-600">{r.sku}</Td>
+                          <Td className="text-ink-600">{r.day ? prettyDay(r.day) : <span className="text-ink-300">&mdash;</span>}</Td>
+                          <Td className="text-ink-600">{r.account || <span className="text-ink-300">&mdash;</span>}</Td>
                           <Td className="tabular text-right">{count(r.lines)}</Td>
                           <Td className="tabular text-right font-medium"><Money v={r.value} /></Td>
                           <Td className="tabular text-right text-ink-500">
@@ -572,7 +576,7 @@ export function FinanceView(props: {
                           </Td>
                         </Tr>
                       ))}
-                      {!partRows.length ? <Empty colSpan={5}>Nothing under this heading in the chosen range.</Empty> : null}
+                      {!partRows.length ? <Empty colSpan={7}>Nothing under this heading in the chosen range.</Empty> : null}
                     </tbody>
                   </Table>
                 </TableWrap>
