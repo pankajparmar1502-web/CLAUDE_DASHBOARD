@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readAll, readActiveState, readOrdersInRange } from "@/lib/orders";
+import { readAll, readActiveState, readOrderFacts } from "@/lib/orders";
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
 import { packagingCost, type Material, type RecipeItem } from "@/lib/packaging";
 import {
@@ -61,7 +61,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       readAll<Material>((a, b) =>
         supabase.from("packaging_materials").select("id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size").range(a, b)),
       readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").range(a, b)),
-      readOrdersInRange("2000-01-01", to),
+      readOrderFacts(),
       readActiveState(),
     ]);
 

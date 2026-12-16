@@ -91,6 +91,23 @@ export type OrderRow = {
  * broad prefilter only; the folder date is re-checked in code, which is what
  * keeps a 26,000-row history fast without changing any total.
  */
+/**
+ * Just enough of an order to count dispatches by SKU.
+ *
+ * The orders table is 64 MB across 28,000 rows, most of it the raw text each
+ * label was read from. Finance needs four small columns and was pulling all
+ * forty, which was the bulk of that page's wait and most of what pushed it
+ * past the statement timeout.
+ */
+export type OrderFact = { id: string; sku: string | null; marketplace: string | null; drive_path: string | null };
+
+export async function readOrderFacts(): Promise<OrderFact[]> {
+  const supabase = await createClient();
+  return readAllByKey<OrderFact & { id: string }>((after, limit) =>
+    supabase.from("orders").select("id,sku,marketplace,drive_path")
+      .gt("id", after).order("id").limit(limit));
+}
+
 export async function readOrdersInRange(from: string, to: string): Promise<OrderRow[]> {
   const supabase = await createClient();
   const scope = dispatchScope(from, to);
