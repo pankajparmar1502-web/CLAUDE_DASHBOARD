@@ -188,6 +188,61 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     return [...map.values()].sort((a, b) => b.settlement - a.settlement);
   })();
 
+  /**
+   * What each payout card is actually made of, biggest first.
+   *
+   * A card alone says how much; this says of what. Lines are gathered under the
+   * SKU they name, and where a line names none - advertising, a fine on the
+   * account - under the day it was paid, which is the only handle those have.
+   * Firm and platform ride along so a row is never ambiguous.
+   */
+  const payoutDetail = (() => {
+    const parts = {
+      settlement: (l: SettlementLine) => Number(l.settlement ?? 0),
+      commission: (l: SettlementLine) => Number(l.commission ?? 0),
+      shipping: (l: SettlementLine) => Number(l.shipping ?? 0),
+      return_charges: (l: SettlementLine) => Number(l.return_charges ?? 0),
+      ads: (l: SettlementLine) => Number(l.ads ?? 0),
+      recovery: (l: SettlementLine) => (l.kind === "fines" ? 0 : Number(l.recovery ?? 0)),
+      fines: (l: SettlementLine) => (l.kind === "fines" ? Number(l.recovery ?? 0) : 0),
+      compensation: (l: SettlementLine) => Number(l.compensation ?? 0),
+    };
+
+    const out: Record<string, { name: string; sub: string; value: number; lines: number }[]> = {};
+
+    for (const [part, read] of Object.entries(parts)) {
+      const m = new Map<string, { name: string; sub: string; value: number; lines: number }>();
+      for (const l of lines) {
+        const day = l.payment_date?.slice(0, 10);
+        if (!day || day < from || day > to) continue;
+        const value = read(l);
+        if (!value) continue;
+        const name = l.sku?.trim() || day;
+        const sub = `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`;
+        const key = `${name}|${sub}`;
+        const e = m.get(key) ?? { name, sub, value: 0, lines: 0 };
+        e.value += value;
+        e.lines += 1;
+        m.set(key, e);
+      }
+
+      // Biggest money first, whichever way it ran.
+      const rows = [...m.values()].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+      const TOP = 60;
+      if (rows.length > TOP) {
+        const rest = rows.slice(TOP);
+        out[part] = [...rows.slice(0, TOP), {
+          name: `Everything else (${rest.length})`, sub: "",
+          value: rest.reduce((a, r) => a + r.value, 0),
+          lines: rest.reduce((a, r) => a + r.lines, 0),
+        }];
+      } else {
+        out[part] = rows;
+      }
+    }
+    return out;
+  })();
+
   const pricing: PricingRow[] = masters.map((m) => {
     const saved = inputBySku.get(m.code);
     const rule = categoryMargin(margins, m.category);
@@ -332,6 +387,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       expenses={expenses}
       files={files}
       payout={payoutGroups}
+      payoutDetail={payoutDetail}
       pricing={pricing}
       skuSettlement={skuSettlement}
       delivered={delivered}

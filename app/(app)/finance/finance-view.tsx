@@ -59,6 +59,9 @@ export type PricingRow = {
   returnBurden: number | null;
 };
 /** Average received per delivered unit, for one firm or one marketplace. */
+/** One line of what a payout card is made of: a SKU, or the day for a line that names none. */
+export type PartDetailRow = { name: string; sub: string; value: number; lines: number };
+
 export type DeliveredRow = {
   name: string; units: number; total: number; avg: number;
   /** Orders counted by reference, since one order can be paid over several lines. */
@@ -184,6 +187,7 @@ export function FinanceView(props: {
   rangeKey: RangeKey; from: string; to: string; initialTab: string;
   expenses: ExpenseRow[]; files: SettlementFileRow[]; payout: PayoutGroup[];
   pricing: PricingRow[]; skuSettlement: SkuSettlementRow[];
+  payoutDetail: Record<string, PartDetailRow[]>;
   delivered: { firms: DeliveredRow[]; platforms: DeliveredRow[] };
   categories: string[]; margins: { category: string; margin: number; mapping: number }[];
 }) {
@@ -277,6 +281,10 @@ export function FinanceView(props: {
     (worst, r) => (r.total < 0 && (!worst || r.total < worst.total) ? r : worst), null);
 
   /** Every firm added together, for the "All" card at the head of each row. */
+  /** What the open card is made of, biggest first, as the server worked it out. */
+  const partRows = payPart ? (props.payoutDetail[payPart] ?? []) : [];
+  const partTotal = partRows.reduce((a, r) => a + r.value, 0);
+
   const [showAvgBreakdown, setShowAvgBreakdown] = useState(false);
   // A platform filter is driven from those cards, so hiding them would leave the
   // table filtered with nothing on screen to say why.
@@ -541,10 +549,35 @@ export function FinanceView(props: {
           {payPart ? (
             <Card className="mb-4">
               <CardHeader>
-                <CardTitle>{PART_LABEL[payPart]} &middot; by account</CardTitle>
+                <CardTitle>{PART_LABEL[payPart]} &middot; what it is made of</CardTitle>
                 <Button size="sm" onClick={() => setPayPart(null)}>Close</Button>
               </CardHeader>
               <CardBody>
+                <TableWrap inset>
+                  <Table>
+                    <thead><tr>
+                      <Th>SKU / day</Th><Th>Account</Th>
+                      <Th className="text-right">Lines</Th><Th className="text-right">Amount</Th>
+                      <Th className="text-right">Share</Th>
+                    </tr></thead>
+                    <tbody>
+                      {partRows.map((r) => (
+                        <Tr key={`${r.name}-${r.sub}`}>
+                          <Td className="sku">{r.name}</Td>
+                          <Td className="text-ink-600">{r.sub || <span className="text-ink-300">&mdash;</span>}</Td>
+                          <Td className="tabular text-right">{count(r.lines)}</Td>
+                          <Td className="tabular text-right font-medium"><Money v={r.value} /></Td>
+                          <Td className="tabular text-right text-ink-500">
+                            {partTotal ? `${Math.round((100 * r.value) / partTotal)}%` : "\u2014"}
+                          </Td>
+                        </Tr>
+                      ))}
+                      {!partRows.length ? <Empty colSpan={5}>Nothing under this heading in the chosen range.</Empty> : null}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+
+                <p className="mb-2 mt-4 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-500">By account</p>
                 <BarList
                   items={payoutRows
                     .map((p) => ({ name: `${p.firm} · ${p.platform}`, value: p[payPart] }))
