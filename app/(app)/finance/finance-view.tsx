@@ -23,7 +23,7 @@ import { useSaveNote } from "@/components/ui/save-note";
 
 /** The settlement components a card can open. */
 export type PayoutPart =
-  | "settlement" | "commission" | "shipping" | "return_charges" | "ads" | "recovery" | "compensation";
+  | "settlement" | "commission" | "shipping" | "return_charges" | "ads" | "recovery" | "fines" | "compensation";
 
 export const PART_LABEL: Record<PayoutPart, string> = {
   settlement: "Net settlement",
@@ -32,13 +32,14 @@ export const PART_LABEL: Record<PayoutPart, string> = {
   return_charges: "Return shipping",
   ads: "Advertisement",
   recovery: "Platform recovery",
+  fines: "Platform fines",
   compensation: "Compensation",
 };
 
 export type PayoutGroup = {
   platform: string; firm: string; lines: number; orders: number;
   settlement: number; commission: number; shipping: number; return_charges: number; ads: number;
-  tax: number; recovery: number; compensation: number; other: number;
+  tax: number; recovery: number; fines: number; compensation: number; other: number;
 };
 
 export type ExpenseRow = {
@@ -333,9 +334,9 @@ export function FinanceView(props: {
     settlement: t.settlement + p.settlement, commission: t.commission + p.commission,
     shipping: t.shipping + p.shipping,
     return_charges: t.return_charges + p.return_charges, ads: t.ads + p.ads,
-    tax: t.tax + p.tax, recovery: t.recovery + p.recovery,
+    tax: t.tax + p.tax, recovery: t.recovery + p.recovery, fines: t.fines + p.fines,
     compensation: t.compensation + p.compensation, other: t.other + p.other,
-  }), { lines: 0, orders: 0, settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0 }),
+  }), { lines: 0, orders: 0, settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0 }),
   [payoutRows]);
 
   const settlementTotals = useMemo(() => {
@@ -507,6 +508,8 @@ export function FinanceView(props: {
               selected={payPart === "ads"} onClick={() => setPayPart(payPart === "ads" ? null : "ads")} />
             <MoneyCard label="Platform recovery" value={payoutTotal.recovery}
               selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />
+            <MoneyCard label="Platform fines" value={payoutTotal.fines}
+              selected={payPart === "fines"} onClick={() => setPayPart(payPart === "fines" ? null : "fines")} />
             <MoneyCard label="Compensation" value={payoutTotal.compensation}
               selected={payPart === "compensation"} onClick={() => setPayPart(payPart === "compensation" ? null : "compensation")} />
           </div>

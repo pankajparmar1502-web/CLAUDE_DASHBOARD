@@ -13,6 +13,7 @@ import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, 
 export const dynamic = "force-dynamic";
 
 type SettlementLine = {
+  kind: string | null;
   sku: string | null; ref: string | null; platform: string; firm: string;
   settlement: number; return_charges: number; commission: number; shipping: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
@@ -40,7 +41,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // lines only to skip them was most of this page's wait.
       readAll<SettlementLine>((a, b) =>
         supabase.from("settlement_lines").select(
-          "sku,ref,platform,firm,settlement,return_charges,commission,shipping,ads,tax,recovery,compensation,other,payment_date",
+          "kind,sku,ref,platform,firm,settlement,return_charges,commission,shipping,ads,tax,recovery,compensation,other,payment_date",
         ).gte("payment_date", from).lte("payment_date", to).range(a, b)),
       // The one figure that needs all of history: the average return charge a
       // platform levies. Only lines that carry such a charge can inform it.
@@ -143,7 +144,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     type Group = {
       platform: string; firm: string; lines: number; orders: number;
       settlement: number; commission: number; shipping: number; return_charges: number; ads: number;
-      tax: number; recovery: number; compensation: number; other: number;
+      tax: number; recovery: number; fines: number; compensation: number; other: number;
     };
     const map = new Map<string, Group>();
     const refs = new Map<string, Set<string>>();
@@ -156,7 +157,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       const key = `${platform}|${firm}`;
       const g = map.get(key) ?? {
         platform, firm, lines: 0, orders: 0,
-        settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0,
+        settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0,
       };
       g.lines += 1;
       g.settlement += Number(l.settlement ?? 0);
@@ -167,7 +168,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       g.return_charges += Number(l.return_charges ?? 0);
       g.ads += Number(l.ads ?? 0);
       g.tax += Number(l.tax ?? 0);
-      g.recovery += Number(l.recovery ?? 0);
+      // A Flipkart penalty is carried in the recovery column too, but it is a
+      // fine on the account rather than money clawed back from an order, so the
+      // two are counted apart.
+      if (l.kind === "fines") g.fines += Number(l.recovery ?? 0);
+      else g.recovery += Number(l.recovery ?? 0);
       g.compensation += Number(l.compensation ?? 0);
       g.other += Number(l.other ?? 0);
       map.set(key, g);

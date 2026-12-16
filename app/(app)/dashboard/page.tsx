@@ -14,13 +14,14 @@ import { Badge } from "@/components/ui/badge";
 import { SyncDriveButton } from "@/components/sync-drive-button";
 import { PendingPanel } from "./pending-panel";
 import type { AppSettingsRow } from "@/lib/rows";
+import { DriveErrorBanner } from "@/components/drive-error-banner";
 
 export const dynamic = "force-dynamic";
 
 type Search = { range?: string; from?: string; to?: string };
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Search> }) {
-  await requireStaff();
+  const staff = await requireStaff();
   const sp = await searchParams;
   const rangeKey = (sp.range as RangeKey) || "today";
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
@@ -114,9 +115,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       )}
 
       {config?.drive_last_error && (
-        <div className="mb-4 rounded-card border border-orange-200 bg-danger-bg px-4 py-3 text-[13px] text-danger">
-          <span className="font-semibold">Last Drive sync reported a problem:</span> {config.drive_last_error}
-        </div>
+        <DriveErrorBanner error={config.drive_last_error} isAdmin={staff.isAdmin} />
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
