@@ -543,8 +543,14 @@ export function FinanceView(props: {
               selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
             <MoneyCard label="Fixed fee" value={payoutTotal.fixed_fee}
               selected={payPart === "fixed_fee"} onClick={() => setPayPart(payPart === "fixed_fee" ? null : "fixed_fee")} />
-            <MoneyCard label="Collection fee" value={payoutTotal.collection_fee}
-              selected={payPart === "collection_fee"} onClick={() => setPayPart(payPart === "collection_fee" ? null : "collection_fee")} />
+            {/* Flipkart has the column but has never charged one - nil across a
+                whole month of 987 lines - and Meesho has no such fee at all. It
+                is still read, so the money could never land nowhere, but the
+                card only appears if there is something in it. */}
+            {payoutTotal.collection_fee !== 0 && (
+              <MoneyCard label="Collection fee" value={payoutTotal.collection_fee}
+                selected={payPart === "collection_fee"} onClick={() => setPayPart(payPart === "collection_fee" ? null : "collection_fee")} />
+            )}
             <MoneyCard label="Shipping & collection fee" value={payoutTotal.shipping}
               selected={payPart === "shipping"} onClick={() => setPayPart(payPart === "shipping" ? null : "shipping")} />
             <MoneyCard label="Return shipping" value={payoutTotal.return_charges}
