@@ -181,18 +181,38 @@ export async function listFolders(folderId: string): Promise<DriveFile[]> {
 }
 
 /** Find a top-level folder by name, e.g. "ORDER DATA". */
-export async function findFolderByName(name: string): Promise<DriveFile | null> {
+/** Case, runs of spaces, a trailing plural S and stray padding all ignored. */
+const folderKey = (s: string) =>
+  s.toLowerCase().replace(/\s+/g, " ").trim().replace(/^payments\b/, "payment");
+
+async function folderSearch(clause: string): Promise<DriveFile[]> {
   const params = new URLSearchParams({
-    q: `mimeType = '${FOLDER_MIME}' and name = '${name.replace(/'/g, "\\'")}' and trashed = false`,
+    q: `mimeType = '${FOLDER_MIME}' and ${clause} and trashed = false`,
     fields: "files(id,name,mimeType,modifiedTime)",
-    pageSize: "10",
+    pageSize: "25",
     supportsAllDrives: "true",
     includeItemsFromAllDrives: "true",
   });
   const res = await driveFetch(`/files?${params.toString()}`);
   if (!res.ok) throw new Error(`Drive search failed (${res.status}): ${await res.text()}`);
   const json = (await res.json()) as { files?: DriveFile[] };
-  return json.files?.[0] ?? null;
+  return json.files ?? [];
+}
+
+/**
+ * Drive keeps a folder's name exactly as it was typed, trailing spaces and all,
+ * and an exact search then misses it: PAYMENT DATA is stored with fifty-odd
+ * spaces after it. So an exact match is tried first and a contains search
+ * second, compared on a key that ignores padding, case and a plural S.
+ */
+export async function findFolderByName(name: string): Promise<DriveFile | null> {
+  const quoted = (v: string) => v.replace(/'/g, "\\'");
+  const exact = await folderSearch(`name = '${quoted(name)}'`);
+  if (exact.length) return exact[0];
+
+  const want = folderKey(name);
+  const loose = await folderSearch(`name contains '${quoted(name.trim())}'`);
+  return loose.find((f) => folderKey(f.name) === want) ?? null;
 }
 
 export async function downloadFile(fileId: string): Promise<ArrayBuffer> {
