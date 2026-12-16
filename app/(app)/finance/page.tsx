@@ -15,7 +15,8 @@ export const dynamic = "force-dynamic";
 type SettlementLine = {
   kind: string | null;
   sku: string | null; ref: string | null; platform: string; firm: string;
-  settlement: number; return_charges: number; commission: number; shipping: number; ads: number;
+  settlement: number; return_charges: number; commission: number; fixed_fee: number;
+  collection_fee: number; shipping: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
   payment_date: string | null;
 };
@@ -41,7 +42,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // lines only to skip them was most of this page's wait.
       readAll<SettlementLine>((a, b) =>
         supabase.from("settlement_lines").select(
-          "kind,sku,ref,platform,firm,settlement,return_charges,commission,shipping,ads,tax,recovery,compensation,other,payment_date",
+          "kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date",
         ).gte("payment_date", from).lte("payment_date", to).range(a, b)),
       // The one figure that needs all of history: the average return charge a
       // platform levies. Only lines that carry such a charge can inform it.
@@ -143,7 +144,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const payoutGroups = (() => {
     type Group = {
       platform: string; firm: string; lines: number; orders: number;
-      settlement: number; commission: number; shipping: number; return_charges: number; ads: number;
+      settlement: number; commission: number; fixed_fee: number; collection_fee: number;
+      shipping: number; return_charges: number; ads: number;
       tax: number; recovery: number; fines: number; compensation: number; other: number;
     };
     const map = new Map<string, Group>();
@@ -157,11 +159,16 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       const key = `${platform}|${firm}`;
       const g = map.get(key) ?? {
         platform, firm, lines: 0, orders: 0,
-        settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0,
+        settlement: 0, commission: 0, fixed_fee: 0, collection_fee: 0, shipping: 0, return_charges: 0,
+        ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0,
       };
       g.lines += 1;
       g.settlement += Number(l.settlement ?? 0);
       g.commission += Number(l.commission ?? 0);
+      // Flipkart's fee is mostly a flat charge by weight slab rather than a
+      // percentage, so the two are never summed back together.
+      g.fixed_fee += Number(l.fixed_fee ?? 0);
+      g.collection_fee += Number(l.collection_fee ?? 0);
       // Meesho levies no commission: its whole cut arrives as a shipping and
       // collection fee, so leaving this column unread hid half the real bill.
       g.shipping += Number(l.shipping ?? 0);
@@ -200,6 +207,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     const parts = {
       settlement: (l: SettlementLine) => Number(l.settlement ?? 0),
       commission: (l: SettlementLine) => Number(l.commission ?? 0),
+      fixed_fee: (l: SettlementLine) => Number(l.fixed_fee ?? 0),
+      collection_fee: (l: SettlementLine) => Number(l.collection_fee ?? 0),
       shipping: (l: SettlementLine) => Number(l.shipping ?? 0),
       return_charges: (l: SettlementLine) => Number(l.return_charges ?? 0),
       ads: (l: SettlementLine) => Number(l.ads ?? 0),

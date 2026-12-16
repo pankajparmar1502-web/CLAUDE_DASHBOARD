@@ -23,11 +23,14 @@ import { useSaveNote } from "@/components/ui/save-note";
 
 /** The settlement components a card can open. */
 export type PayoutPart =
-  | "settlement" | "commission" | "shipping" | "return_charges" | "ads" | "recovery" | "fines" | "compensation";
+  | "settlement" | "commission" | "fixed_fee" | "collection_fee" | "shipping"
+  | "return_charges" | "ads" | "recovery" | "fines" | "compensation";
 
 export const PART_LABEL: Record<PayoutPart, string> = {
   settlement: "Net settlement",
-  commission: "Marketplace fees",
+  commission: "Commission",
+  fixed_fee: "Fixed fee",
+  collection_fee: "Collection fee",
   shipping: "Shipping & collection fee",
   return_charges: "Return shipping",
   ads: "Advertisement",
@@ -38,7 +41,8 @@ export const PART_LABEL: Record<PayoutPart, string> = {
 
 export type PayoutGroup = {
   platform: string; firm: string; lines: number; orders: number;
-  settlement: number; commission: number; shipping: number; return_charges: number; ads: number;
+  settlement: number; commission: number; fixed_fee: number; collection_fee: number;
+  shipping: number; return_charges: number; ads: number;
   tax: number; recovery: number; fines: number; compensation: number; other: number;
 };
 
@@ -368,11 +372,12 @@ export function FinanceView(props: {
   const payoutTotal = useMemo(() => payoutRows.reduce((t, p) => ({
     lines: t.lines + p.lines, orders: t.orders + p.orders,
     settlement: t.settlement + p.settlement, commission: t.commission + p.commission,
+    fixed_fee: t.fixed_fee + p.fixed_fee, collection_fee: t.collection_fee + p.collection_fee,
     shipping: t.shipping + p.shipping,
     return_charges: t.return_charges + p.return_charges, ads: t.ads + p.ads,
     tax: t.tax + p.tax, recovery: t.recovery + p.recovery, fines: t.fines + p.fines,
     compensation: t.compensation + p.compensation, other: t.other + p.other,
-  }), { lines: 0, orders: 0, settlement: 0, commission: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0 }),
+  }), { lines: 0, orders: 0, settlement: 0, commission: 0, fixed_fee: 0, collection_fee: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0 }),
   [payoutRows]);
 
   const settlementTotals = useMemo(() => {
@@ -534,8 +539,12 @@ export function FinanceView(props: {
           <div className="mb-2 grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4">
             <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong
               selected={payPart === "settlement"} onClick={() => setPayPart(payPart === "settlement" ? null : "settlement")} />
-            <MoneyCard label="Marketplace fees" value={payoutTotal.commission}
+            <MoneyCard label="Commission" value={payoutTotal.commission}
               selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
+            <MoneyCard label="Fixed fee" value={payoutTotal.fixed_fee}
+              selected={payPart === "fixed_fee"} onClick={() => setPayPart(payPart === "fixed_fee" ? null : "fixed_fee")} />
+            <MoneyCard label="Collection fee" value={payoutTotal.collection_fee}
+              selected={payPart === "collection_fee"} onClick={() => setPayPart(payPart === "collection_fee" ? null : "collection_fee")} />
             <MoneyCard label="Shipping & collection fee" value={payoutTotal.shipping}
               selected={payPart === "shipping"} onClick={() => setPayPart(payPart === "shipping" ? null : "shipping")} />
             <MoneyCard label="Return shipping" value={payoutTotal.return_charges}

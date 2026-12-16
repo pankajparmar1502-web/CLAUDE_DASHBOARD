@@ -13,6 +13,7 @@ import { DriveCard } from "./drive-card";
 import { RiskRulesForm } from "./risk-rules-form";
 import { SkuRules } from "./sku-rules";
 import { PricingRules } from "./pricing-rules";
+import { SyncSettlementButton } from "@/components/sync-settlement-button";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,27 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             />
           </CardBody>
         </Card>
+
+        {staff.isAdmin && (
+          <Card>
+            <CardHeader><CardTitle>Marketplace payment files</CardTitle></CardHeader>
+            <CardBody className="space-y-3">
+              <p className="text-[13px] leading-relaxed text-ink-600">
+                Reads every settlement file in <strong className="text-ink-800">PAYMENT DATA</strong> again with
+                this app&rsquo;s own parser. It keeps commission, fixed fee and collection fee apart, reads both
+                sides of a return rather than the refund alone, and takes the settlement figure each file states
+                instead of adding the parts up. The same payment often reaches Drive twice &mdash; once in a
+                daily folder, once in the month&rsquo;s file &mdash; and only one copy is kept.
+              </p>
+              <SyncSettlementButton />
+              <p className="text-xs leading-relaxed text-ink-500">
+                Safe to run at any time, and safe to run twice: a file that is read again replaces its own
+                earlier rows rather than adding to them. There are several hundred files, so the first full run
+                takes some minutes &mdash; leave this page open while the count climbs.
+              </p>
+            </CardBody>
+          </Card>
+        )}
 
         <Card>
           <CardHeader><CardTitle>Sign-in password</CardTitle></CardHeader>
