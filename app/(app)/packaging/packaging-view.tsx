@@ -8,7 +8,7 @@ import { TabStrip } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Td, Tr, Empty } from "@/components/ui/table";
-import { cn, count, rupees } from "@/lib/utils";
+import { cn, count, rupees, rupeesTrim } from "@/lib/utils";
 import { MATERIAL_KINDS, MATERIAL_LABELS, type MaterialKind, type RecipeItem } from "@/lib/packaging";
 import { deleteMaterial, saveMaterial, saveRecipe } from "./actions";
 import { useSaveNote } from "@/components/ui/save-note";
@@ -30,6 +30,10 @@ const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigatio
 /** The kinds a recipe can hold. Printing is charged once per order, not here. */
 const RECIPE_KINDS = MATERIAL_KINDS.filter((k) => k !== "printing");
 const dash = (v: string) => v || "—";
+
+const MODE_LABELS: Record<"unit" | "kg" | "roll", string> = {
+  unit: "Per piece", kg: "Per piece from pack", roll: "Bubble roll",
+};
 
 /** Column headings sit on two lines in a narrow column, as the old table did. */
 function Th({ className, children }: { className?: string; children?: React.ReactNode }) {
@@ -185,60 +189,66 @@ export function PackagingView({ rows, materials, printing }: {
           </TableWrap>
         </>
       ) : (
-        <TableWrap>
-          <Table>
-            <thead><tr>
-              <Th>Size</Th><Th>Priced as</Th>
-              <Th className="text-right">Cost per use</Th><Th />
-            </tr></thead>
-            <tbody>
-              {/* Grouped by type, with the type as a band across the table
-                  rather than the same word repeated down a column. */}
-              {materialsByKind.map(([kind, group]) => (
-                <Fragment key={kind}>
-                  <tr className="bg-ink-50">
-                    <td colSpan={4} className="border-b border-ink-200 px-3 py-2">
-                      <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-700">
-                        {MATERIAL_LABELS[kind]}
-                      </span>
-                      <span className="ml-2 text-[11px] text-ink-500">{count(group.length)}</span>
-                    </td>
-                  </tr>
-                  {group.map((m) => (
-                <Tr key={m.id}>
-                  <Td>
-                    <span className="sku">{m.size}</span>
-                    {m.bagSize ? <span className="ml-2 text-[12px] text-ink-500">{m.bagSize}</span> : null}
-                  </Td>
-                  <Td className="text-ink-600">
-                    {m.mode === "kg" ? "Per piece from pack" : m.mode === "roll" ? "Bubble roll" : "Per piece"}
-                  </Td>
-                  <Td className="tabular text-right">
-                    {m.unitRate == null ? "—"
-                      : m.mode === "roll" ? `${rupees(m.unitRate, 6)} / cm²`
-                      : rupees(m.unitRate, 4)}
-                  </Td>
-                  <Td className="whitespace-nowrap text-right">
-                    <Button size="sm" onClick={() => setEditMaterial(m)}>
-                      <Pencil className="h-4 w-4" strokeWidth={1.75} /> Edit
-                    </Button>
-                    <button
-                      className="ml-3 align-middle text-ink-400 transition-colors hover:text-danger"
-                      title={`Delete ${m.size}`}
-                      onClick={async () => {
-                        if (!window.confirm(`Delete ${MATERIAL_LABELS[m.kind]} ${m.size}? Any recipe using it loses its cost.`)) return;
-                        after(await deleteMaterial(m.id));
-                      }}
-                    ><Trash2 className="h-4 w-4" strokeWidth={1.75} /></button>
-                  </Td>
-                </Tr>
-                  ))}
-                </Fragment>
-              ))}
-              {!materials.length ? <Empty colSpan={4} /> : null}
-            </tbody>
-          </Table>
-        </TableWrap>
+        /* One small table per type, laid out side by side. Fifty-five rates in
+           a single full-width table meant two words a row and a great deal of
+           white space; three narrow tables to a screen put the whole lot where
+           it can be compared. */
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {materialsByKind.map(([kind, group]) => {
+            // The mode is the same for every row of most types, so it is said
+            // once in the heading and repeated per row only where it varies.
+            const modes = new Set(group.map((m) => m.mode));
+            const mixed = modes.size > 1;
+            return (
+              <div key={kind} className="overflow-hidden rounded-card border border-ink-200 bg-white">
+                <div className="flex items-baseline gap-2 border-b border-ink-200 bg-ink-50 px-3 py-2">
+                  <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-700">
+                    {MATERIAL_LABELS[kind]}
+                  </span>
+                  <span className="text-[11px] text-ink-500">{count(group.length)}</span>
+                  {!mixed ? (
+                    <span className="ml-auto text-[11px] text-ink-500">{MODE_LABELS[[...modes][0]]}</span>
+                  ) : null}
+                </div>
+                <table className="w-full text-[13px]">
+                  <tbody>
+                    {group.map((m) => (
+                      <tr key={m.id} className="border-b border-ink-100 last:border-0 hover:bg-ink-50/60">
+                        <td className="px-3 py-1.5">
+                          <span className="sku">{m.size}</span>
+                          {m.bagSize ? <span className="ml-1.5 text-[11px] text-ink-500">{m.bagSize}</span> : null}
+                          {mixed ? <span className="ml-1.5 text-[11px] text-ink-400">{MODE_LABELS[m.mode]}</span> : null}
+                        </td>
+                        <td className="tabular whitespace-nowrap px-2 py-1.5 text-right font-medium">
+                          {m.unitRate == null ? "—"
+                            : m.mode === "roll" ? `${rupeesTrim(m.unitRate, 6)}/cm²`
+                            : rupeesTrim(m.unitRate)}
+                        </td>
+                        <td className="whitespace-nowrap py-1.5 pr-2 text-right">
+                          <button onClick={() => setEditMaterial(m)} title={`Edit ${m.size}`}
+                            className="align-middle text-ink-400 transition-colors hover:text-brand-700">
+                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                          <button
+                            className="ml-2 align-middle text-ink-400 transition-colors hover:text-danger"
+                            title={`Delete ${m.size}`}
+                            onClick={async () => {
+                              if (!window.confirm(`Delete ${MATERIAL_LABELS[m.kind]} ${m.size}? Any recipe using it loses its cost.`)) return;
+                              after(await deleteMaterial(m.id));
+                            }}
+                          ><Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
+          {!materials.length ? (
+            <p className="text-[13px] text-ink-500">No materials yet.</p>
+          ) : null}
+        </div>
       )}
 
       {editSku ? (
