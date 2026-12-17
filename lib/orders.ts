@@ -95,16 +95,19 @@ export type OrderRow = {
  * Just enough of an order to count dispatches by SKU.
  *
  * The orders table is 64 MB across 28,000 rows, most of it the raw text each
- * label was read from. Finance needs four small columns and was pulling all
- * forty, which was the bulk of that page's wait and most of what pushed it
- * past the statement timeout.
+ * label was read from. Finance and Inventory need five small columns between
+ * them and were pulling all forty-five, which was the bulk of their wait and
+ * most of what pushed them past the statement timeout.
  */
-export type OrderFact = { id: string; sku: string | null; marketplace: string | null; drive_path: string | null };
+export type OrderFact = {
+  id: string; sku: string | null; marketplace: string | null;
+  quantity: number | null; drive_path: string | null;
+};
 
 export async function readOrderFacts(): Promise<OrderFact[]> {
   const supabase = await createClient();
   return readAllByKey<OrderFact & { id: string }>((after, limit) =>
-    supabase.from("orders").select("id,sku,marketplace,drive_path")
+    supabase.from("orders").select("id,sku,marketplace,quantity,drive_path")
       .gt("id", after).order("id").limit(limit));
 }
 
