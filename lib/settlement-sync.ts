@@ -83,11 +83,11 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
   const admin = db();
   const files = await listSettlementFiles(root);
 
-  const { data: done } = await admin.from("settlement_files")
+  const { data: recorded } = await admin.from("settlement_files")
     .select<{ drive_file_id: string; modified_time: string | null; parser_version: number }[]>(
       "drive_file_id, modified_time, parser_version");
   const seen = new Map<string, { modified_time: string | null; parser_version: number }>();
-  for (const d of done ?? []) seen.set(d.drive_file_id, d);
+  for (const d of recorded ?? []) seen.set(d.drive_file_id, d);
 
   /*
    * A file is read again when Drive says it changed, and once more for the
@@ -130,7 +130,7 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
   }
 
   const fileOf = (o: FileOutcome) => batch.find((x) => x.name === o.file && pathOf(x) === o.path);
-  const done = outcomes.filter((o) => !o.error);
+  const parsedFiles = outcomes.filter((o) => !o.error);
 
   /*
    * The file's own row is written before any of its lines.
@@ -144,7 +144,7 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
    * marked done with its old lines already cleared and its new ones never
    * written. The mark and the count are set together once the lines are in.
    */
-  for (const o of done) {
+  for (const o of parsedFiles) {
     const f = fileOf(o);
     if (!f) continue;
     await admin.from("settlement_files").upsert(payload({
@@ -157,7 +157,7 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
   // Every row this file produced before goes, whichever parser wrote it, so a
   // re-read replaces rather than doubles. Only files that parsed cleanly are
   // cleared: a file that failed keeps what it had rather than losing it.
-  for (const o of done) {
+  for (const o of parsedFiles) {
     const f = fileOf(o);
     if (f) await admin.from("settlement_lines").delete().eq("drive_file_id", f.id);
   }
@@ -178,7 +178,7 @@ export async function syncSettlements(root: string, budget: number): Promise<Syn
   const kept = new Map<string, number>();
   for (const r of keyed) kept.set(r.drive_file_id, (kept.get(r.drive_file_id) ?? 0) + 1);
 
-  for (const o of done) {
+  for (const o of parsedFiles) {
     const f = fileOf(o);
     if (!f) continue;
     const count = kept.get(f.id) ?? 0;
