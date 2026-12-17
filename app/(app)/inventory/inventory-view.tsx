@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Minus, Plus, Search, X } from "lucide-react";
+import { Link2 as LinkIcon, Minus, Plus, Search, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExportButtons } from "@/components/export-buttons";
 import { Card, CardBody, StatCard } from "@/components/ui/card";
@@ -109,7 +109,12 @@ export function InventoryView({ rows, masterCodes, today }: {
                     </div>
                     {r.linkedSkus.length ? (
                       <div className="mt-1 text-[11px] text-ink-500">{r.linkedSkus.slice(0, 6).join("  ·  ")}{r.linkedSkus.length > 6 ? ` +${r.linkedSkus.length - 6}` : ""}</div>
-                    ) : <div className="mt-1 text-[11px] text-warn">No Master SKU linked</div>}
+                    ) : (
+                      <button onClick={() => setLinks(r)}
+                        className="mt-1 text-[11px] font-medium text-warn underline decoration-dotted underline-offset-2 hover:text-danger">
+                        No Master SKU linked &mdash; link one
+                      </button>
+                    )}
                   </Td>
                   <Td className="whitespace-nowrap text-ink-600">{prettyDay(r.trackingFrom)}</Td>
                   <Td className="tabular text-right">{qty(r.added, r.unit)}</Td>
@@ -118,11 +123,7 @@ export function InventoryView({ rows, masterCodes, today }: {
                   <Td className="tabular text-right text-ink-600">{qty(r.damaged, r.unit)}</Td>
                   <Td className={isLow ? "tabular text-right font-semibold text-danger" : "tabular text-right font-semibold"}>{qty(r.current, r.unit)}</Td>
                   <Td className="tabular text-right text-ink-600">{r.bags == null ? "—" : inr(r.bags, 1)}</Td>
-                  <Td className="tabular text-right text-ink-600">
-                    <button onClick={() => setLinks(r)} className="font-medium text-brand-700 hover:underline">
-                      {r.linkedSkus.length}
-                    </button>
-                  </Td>
+                  <Td className="tabular text-right text-ink-600">{r.linkedSkus.length}</Td>
                   <Td>
                     <div className="flex items-center justify-end gap-1">
                       <Button size="sm" variant="primary" onClick={() => setMove({ row: r, kind: "purchase" })}
@@ -132,6 +133,11 @@ export function InventoryView({ rows, masterCodes, today }: {
                       <Button size="sm" onClick={() => setMove({ row: r, kind: "damage" })}
                         title={`Write off damaged ${r.name}`}>
                         <Minus className="h-3.5 w-3.5" strokeWidth={2.5} /> Out
+                      </Button>
+                      <Button size="sm" onClick={() => setLinks(r)}
+                        title={`Choose which Master SKUs draw stock from ${r.name}`}>
+                        <LinkIcon className="h-3.5 w-3.5" strokeWidth={2.5} />
+                        {r.linkedSkus.length ? `SKUs (${r.linkedSkus.length})` : "Link SKU"}
                       </Button>
                     </div>
                   </Td>
