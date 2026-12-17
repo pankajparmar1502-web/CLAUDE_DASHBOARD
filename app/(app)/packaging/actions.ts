@@ -48,8 +48,13 @@ export async function saveMaterial(form: FormData): Promise<Result> {
   if (mode === "kg" && (purchase === null || pieces === null)) return { ok: false, message: "Enter the pack price and how many pieces it holds." };
   if (mode === "roll" && (purchase === null || width === null || length === null)) return { ok: false, message: "Enter the roll price, its width in cm and its length in m." };
 
+  // A Meesho or Flipkart bag goes by a code - M1, F3 - so what it actually
+  // measures is worth keeping beside it. Blank is allowed: a box's size is
+  // already its measurements.
+  const bagSize = String(form.get("bag_size") ?? "").trim();
+
   const row = {
-    kind, size, pricing_mode: mode,
+    kind, size, pricing_mode: mode, bag_size: bagSize || null,
     rate: mode === "unit" ? rate : 0,
     purchase_price: mode === "unit" ? null : purchase,
     pieces_per_kg: mode === "kg" ? pieces : null,

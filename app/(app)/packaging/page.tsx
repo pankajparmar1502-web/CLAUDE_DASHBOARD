@@ -57,6 +57,7 @@ export default async function PackagingPage() {
     piecesPerKg: m.pieces_per_kg,
     rollWidthCm: m.roll_width_cm,
     rollLengthM: m.roll_length_m,
+    bagSize: m.bag_size,
   }));
 
   return <PackagingView rows={rows} materials={materials} printing={printing} />;

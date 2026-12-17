@@ -22,6 +22,8 @@ export type MaterialRow = {
   id: string; kind: MaterialKind; size: string; mode: "unit" | "kg" | "roll";
   unitRate: number | null; purchasePrice: number | null; piecesPerKg: number | null;
   rollWidthCm: number | null; rollLengthM: number | null;
+  /** What the bag actually measures, where the size is a code like M1 or F3. */
+  bagSize: string | null;
 };
 
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
@@ -84,8 +86,8 @@ export function PackagingView({ rows, materials, printing }: {
   const exportTable = () =>
     tab === "materials"
       ? { title: "Material Rates", name: "packaging-materials",
-          columns: ["Type", "Size", "Priced as", "Cost per use"],
-          rows: materials.map((m) => [MATERIAL_LABELS[m.kind], m.size, m.mode, m.unitRate ?? ""]) }
+          columns: ["Type", "Size", "Measures", "Priced as", "Cost per use"],
+          rows: materials.map((m) => [MATERIAL_LABELS[m.kind], m.size, m.bagSize ?? "", m.mode, m.unitRate ?? ""]) }
       : { title: "Master SKU Packaging", name: "packaging-costs",
           columns: ["SKU", "Category", "Meesho final cost", "Flipkart final cost", "Loose bag", "Bubble (cm)", "Box (inches)", "Meesho bag", "Flipkart bag", "Printing Label", "Tape"],
           rows: filtered.map((r) => [r.sku, r.category, r.meesho ?? "", r.flipkart ?? "", r.loose, r.bubble, r.box, r.meeshoBag, r.flipkartBag, rupees(printing), r.tape]) };
@@ -204,7 +206,10 @@ export function PackagingView({ rows, materials, printing }: {
                   </tr>
                   {group.map((m) => (
                 <Tr key={m.id}>
-                  <Td><span className="sku">{m.size}</span></Td>
+                  <Td>
+                    <span className="sku">{m.size}</span>
+                    {m.bagSize ? <span className="ml-2 text-[12px] text-ink-500">{m.bagSize}</span> : null}
+                  </Td>
                   <Td className="text-ink-600">
                     {m.mode === "kg" ? "Per piece from pack" : m.mode === "roll" ? "Bubble roll" : "Per piece"}
                   </Td>
@@ -368,6 +373,11 @@ function MaterialDialog({ material, onClose, onDone }: {
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-ink-600">Size</span>
             <Input name="size" defaultValue={material?.size ?? ""} placeholder="e.g. 6 × 8, M1, 10*7*3" className="h-9 text-[13px]" />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-ink-600">Measures (optional)</span>
+            <Input name="bag_size" defaultValue={material?.bagSize ?? ""} placeholder="e.g. 6.5 × 8"
+              className="h-9 text-[13px]" />
           </label>
         </div>
 
