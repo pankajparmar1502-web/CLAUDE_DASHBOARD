@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -48,6 +48,17 @@ export function PackagingView({ rows, materials, printing }: {
   const [category, setCategory] = useState("");
   const [state, setState] = useState<"" | "set" | "missing">("");
   const [editSku, setEditSku] = useState<PackagingRow | null>(null);
+  /** Materials under their type, in the order the kinds are declared. */
+  const materialsByKind = useMemo(() => {
+    const byKind = new Map<MaterialKind, typeof materials>();
+    for (const m of materials) {
+      const list = byKind.get(m.kind) ?? [];
+      list.push(m);
+      byKind.set(m.kind, list);
+    }
+    return MATERIAL_KINDS.filter((k) => byKind.has(k)).map((k) => [k, byKind.get(k)!] as const);
+  }, [materials]);
+
   const [editMaterial, setEditMaterial] = useState<MaterialRow | "new" | null>(null);
   const [note, setNote, flash] = useSaveNote();
 
@@ -175,13 +186,24 @@ export function PackagingView({ rows, materials, printing }: {
         <TableWrap>
           <Table>
             <thead><tr>
-              <Th>Type</Th><Th>Size</Th><Th>Priced as</Th>
+              <Th>Size</Th><Th>Priced as</Th>
               <Th className="text-right">Cost per use</Th><Th />
             </tr></thead>
             <tbody>
-              {materials.map((m) => (
+              {/* Grouped by type, with the type as a band across the table
+                  rather than the same word repeated down a column. */}
+              {materialsByKind.map(([kind, group]) => (
+                <Fragment key={kind}>
+                  <tr className="bg-ink-50">
+                    <td colSpan={4} className="border-b border-ink-200 px-3 py-2">
+                      <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-700">
+                        {MATERIAL_LABELS[kind]}
+                      </span>
+                      <span className="ml-2 text-[11px] text-ink-500">{count(group.length)}</span>
+                    </td>
+                  </tr>
+                  {group.map((m) => (
                 <Tr key={m.id}>
-                  <Td>{MATERIAL_LABELS[m.kind]}</Td>
                   <Td><span className="sku">{m.size}</span></Td>
                   <Td className="text-ink-600">
                     {m.mode === "kg" ? "Per piece from pack" : m.mode === "roll" ? "Bubble roll" : "Per piece"}
@@ -205,8 +227,10 @@ export function PackagingView({ rows, materials, printing }: {
                     ><Trash2 className="h-4 w-4" strokeWidth={1.75} /></button>
                   </Td>
                 </Tr>
+                  ))}
+                </Fragment>
               ))}
-              {!materials.length ? <Empty colSpan={5} /> : null}
+              {!materials.length ? <Empty colSpan={4} /> : null}
             </tbody>
           </Table>
         </TableWrap>
