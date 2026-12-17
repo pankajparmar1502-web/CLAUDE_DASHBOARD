@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrdersInRange, readActiveState, readAll } from "@/lib/orders";
+import { readOrderFactsInRange, readActiveState, readAll } from "@/lib/orders";
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
 import { listingGaps, type ListingContent } from "@/lib/listing-kit";
 import { parcelFor } from "@/lib/parcel";
@@ -37,7 +37,9 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
       supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").range(a, b)),
     readAll<{ firm: string; sku: string; mapping: boolean }>((a, b) =>
       supabase.from("flipkart_listing_skus").select("firm,sku,mapping").range(a, b)),
-    readOrdersInRange(from, to),
+    // Four columns of an order, not forty-five: this page counts dispatches by
+    // SKU and never looks at the customer, the address or the risk notes.
+    readOrderFactsInRange(from, to),
     readActiveState(),
   ]);
 

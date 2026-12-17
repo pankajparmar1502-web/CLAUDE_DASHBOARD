@@ -104,11 +104,35 @@ export type OrderFact = {
   quantity: number | null; drive_path: string | null;
 };
 
+const FACT_COLUMNS = "id,sku,marketplace,quantity,drive_path";
+
 export async function readOrderFacts(): Promise<OrderFact[]> {
   const supabase = await createClient();
   return readAllByKey<OrderFact & { id: string }>((after, limit) =>
-    supabase.from("orders").select("id,sku,marketplace,quantity,drive_path")
-      .gt("id", after).order("id").limit(limit));
+    supabase.from("orders").select(FACT_COLUMNS).gt("id", after).order("id").limit(limit));
+}
+
+/**
+ * The same four columns, for one span of dispatch dates.
+ *
+ * A short span is narrowed by dispatch_month first, so the database reads a
+ * few hundred rows rather than every order there has ever been; a span wider
+ * than a couple of months falls back to walking the lot by key.
+ */
+export async function readOrderFactsInRange(from: string, to: string): Promise<OrderFact[]> {
+  const supabase = await createClient();
+  const scope = dispatchScope(from, to);
+
+  const rows = scope
+    ? await readAll<OrderFact>((a, b) =>
+        supabase.from("orders").select(FACT_COLUMNS).in("dispatch_month", scope.monthKeys).range(a, b))
+        .catch(async () => readOrderFacts())
+    : await readOrderFacts();
+
+  return rows.filter((o) => {
+    const day = dispatchDateFromPath(o.drive_path);
+    return !!day && day >= from && day <= to;
+  });
 }
 
 export async function readOrdersInRange(from: string, to: string): Promise<OrderRow[]> {
