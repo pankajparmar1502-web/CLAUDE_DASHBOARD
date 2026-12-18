@@ -92,9 +92,10 @@ const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "N
 type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
 
 /** Deductions arrive negative from the marketplace, so red follows the sign. */
+/** Money in reads green, money out reads red, and nothing reads as nothing. */
 function Money({ v }: { v: number }) {
   if (!v) return <span className="text-ink-400">—</span>;
-  return <span className={v < 0 ? "text-danger" : "text-ink-900"}>{rupees(v)}</span>;
+  return <span className={v < 0 ? "text-danger" : "text-ok"}>{rupees(v)}</span>;
 }
 
 /**
@@ -136,7 +137,8 @@ function MoneyCard({ label, value, caption, strong, selected, onClick }: {
   const body = (
     <>
       <div className="text-[12px] leading-tight text-ink-500">{label}</div>
-      <div className={`tabular mt-1 text-[17px] font-semibold ${value < 0 ? "text-danger" : "text-ink-900"}`}>
+      <div className={`tabular mt-1 text-[17px] font-semibold ${
+        value < 0 ? "text-danger" : value > 0 ? "text-ok" : "text-ink-400"}`}>
         {rupees(value)}
       </div>
       {caption ? <div className="tabular mt-1 text-[11px] leading-tight text-ink-500">{caption}</div> : null}
@@ -296,8 +298,9 @@ export function FinanceView(props: {
   /** Every firm added together, for the "All" card at the head of each row. */
   /** What the open card is made of, biggest first, as the server worked it out. */
   const [partQuery, setPartQuery] = useState("");
+  const [partSign, setPartSign] = useState<"" | "plus" | "minus">("");
   // A term left over from the last card would silently cut down the next one.
-  useEffect(() => { setPartQuery(""); }, [payPart]);
+  useEffect(() => { setPartQuery(""); setPartSign(""); }, [payPart]);
   // The pickers above the cards must reach the panel too, or a card showing one
   // firm's money opens on to every firm's orders. The tail row ("Everything
   // else") carries no firm, so it only survives when nothing is being filtered.
@@ -307,15 +310,21 @@ export function FinanceView(props: {
     return rows.filter((r) =>
       (!payPlatform || r.platform === payPlatform) && (!payFirm || r.firm === payFirm));
   }, [props.payoutDetail, payPart, payPlatform, payFirm]);
-  // The share is read against the whole card, not against whatever the search left.
+  // The share is read against the whole card, not against whatever the search
+  // or the plus/minus filter left.
   const partTotal = allPartRows.reduce((a, r) => a + r.value, 0);
+  const partPlus = allPartRows.reduce((a, r) => (r.value > 0 ? a + r.value : a), 0);
+  const partMinus = allPartRows.reduce((a, r) => (r.value < 0 ? a + r.value : a), 0);
   const partRows = useMemo(() => {
     const q = partQuery.trim().toLowerCase();
-    if (!q) return allPartRows;
-    return allPartRows.filter((r) =>
-      r.order.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)
-      || r.account.toLowerCase().includes(q) || r.day.includes(q));
-  }, [allPartRows, partQuery]);
+    return allPartRows.filter((r) => {
+      if (partSign === "plus" && r.value <= 0) return false;
+      if (partSign === "minus" && r.value >= 0) return false;
+      if (!q) return true;
+      return r.order.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)
+        || r.account.toLowerCase().includes(q) || r.day.includes(q);
+    });
+  }, [allPartRows, partQuery, partSign]);
 
   // The category drives which names the sub-category picker offers.
   const [newCategory, setNewCategory] = useState(CATEGORIES[0]);
@@ -656,6 +665,39 @@ export function FinanceView(props: {
                 <Button size="sm" onClick={() => setPayPart(null)}>Close</Button>
               </CardHeader>
               <CardBody>
+                {/* The same plus/minus pair the SKU tab uses, so one habit works
+                    on both. Clicking the open one clears it. */}
+                <div className="mb-3 grid gap-3 sm:grid-cols-2">
+                  <button onClick={() => setPartSign(partSign === "plus" ? "" : "plus")} className="text-left">
+                    <Card className={partSign === "plus" ? "border-brand-400 ring-2 ring-brand-500/20" : ""}>
+                      <CardBody className="flex items-center gap-3 py-3">
+                        <TrendingUp className="h-5 w-5 shrink-0 text-ok" strokeWidth={1.75} />
+                        <div>
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Money in</div>
+                          <div className="tabular mt-0.5 text-[20px] font-semibold leading-none text-ok">{rupees(partPlus)}</div>
+                          <div className="mt-1 text-[11px] text-ink-500">
+                            {count(allPartRows.filter((r) => r.value > 0).length)} orders paid us
+                          </div>
+                        </div>
+                      </CardBody>
+                    </Card>
+                  </button>
+                  <button onClick={() => setPartSign(partSign === "minus" ? "" : "minus")} className="text-left">
+                    <Card className={partSign === "minus" ? "border-orange-300 ring-2 ring-danger/20" : ""}>
+                      <CardBody className="flex items-center gap-3 py-3">
+                        <TrendingDown className="h-5 w-5 shrink-0 text-danger" strokeWidth={1.75} />
+                        <div>
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Money out</div>
+                          <div className="tabular mt-0.5 text-[20px] font-semibold leading-none text-danger">{rupees(partMinus)}</div>
+                          <div className="mt-1 text-[11px] text-ink-500">
+                            {count(allPartRows.filter((r) => r.value < 0).length)} orders cost us
+                          </div>
+                        </div>
+                      </CardBody>
+                    </Card>
+                  </button>
+                </div>
+
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <div className="relative min-w-52 flex-1">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
@@ -663,7 +705,7 @@ export function FinanceView(props: {
                       placeholder="Order number, SKU or account" className="h-8 pl-8 text-[13px]" />
                   </div>
                   <span className="tabular text-[12px] text-ink-500">
-                    {partQuery.trim()
+                    {partQuery.trim() || partSign
                       ? `${count(partRows.length)} of ${count(allPartRows.length)}`
                       : `${count(allPartRows.length)} orders`}
                   </span>
@@ -692,7 +734,9 @@ export function FinanceView(props: {
                       {!partRows.length ? (
                         <Empty colSpan={6}>
                           {partQuery.trim()
-                            ? "No order here matches that. The panel lists the thousand largest, so try a shorter date range."
+                            ? "No order here matches that. The panel lists the largest first, so try a shorter date range."
+                            : partSign === "plus" ? "Nothing here was paid to us \u2014 every line under this heading is a deduction."
+                            : partSign === "minus" ? "Nothing here cost us \u2014 every line under this heading was paid to us."
                             : "Nothing under this heading in the chosen range."}
                         </Empty>
                       ) : null}
