@@ -67,7 +67,7 @@ export type PricingRow = {
 /** Average received per delivered unit, for one firm or one marketplace. */
 /** One order's share of a payout card; advertising and fines fall back to the day paid. */
 export type PartDetailRow = {
-  order: string; sku: string; day: string; firm: string; platform: string;
+  order: string; sku: string; reason: string; day: string; firm: string; platform: string;
   account: string; value: number; lines: number;
 };
 
@@ -92,6 +92,30 @@ const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "N
 type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
 
 /** Deductions arrive negative from the marketplace, so red follows the sign. */
+/** A compact plus/minus toggle: the total, what it covers, and whether it is on. */
+function SignChip({ tone, label, value, note, on, onClick }: {
+  tone: "ok" | "danger"; label: string; value: number; note: string;
+  on: boolean; onClick: () => void;
+}) {
+  const Icon = tone === "ok" ? TrendingUp : TrendingDown;
+  const text = tone === "ok" ? "text-ok" : "text-danger";
+  return (
+    <button
+      type="button" onClick={onClick} aria-pressed={on}
+      className={[
+        "flex items-center gap-2 rounded-input border px-3 py-1.5 text-left transition-colors",
+        on ? (tone === "ok" ? "border-brand-400 bg-brand-50" : "border-danger bg-danger-bg")
+           : "border-ink-200 bg-white hover:border-ink-300",
+      ].join(" ")}
+    >
+      <Icon className={`h-4 w-4 shrink-0 ${text}`} strokeWidth={1.75} />
+      <span className="text-[12px] text-ink-500">{label}</span>
+      <span className={`tabular text-[14px] font-semibold ${text}`}>{rupees(value)}</span>
+      <span className="text-[11px] text-ink-400">{note}</span>
+    </button>
+  );
+}
+
 /** Money in reads green, money out reads red, and nothing reads as nothing. */
 function Money({ v }: { v: number }) {
   if (!v) return <span className="text-ink-400">—</span>;
@@ -322,7 +346,8 @@ export function FinanceView(props: {
       if (partSign === "minus" && r.value >= 0) return false;
       if (!q) return true;
       return r.order.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)
-        || r.account.toLowerCase().includes(q) || r.day.includes(q);
+        || r.account.toLowerCase().includes(q) || r.day.includes(q)
+        || r.reason.toLowerCase().includes(q);
     });
   }, [allPartRows, partQuery, partSign]);
 
@@ -667,35 +692,15 @@ export function FinanceView(props: {
               <CardBody>
                 {/* The same plus/minus pair the SKU tab uses, so one habit works
                     on both. Clicking the open one clears it. */}
-                <div className="mb-3 grid gap-3 sm:grid-cols-2">
-                  <button onClick={() => setPartSign(partSign === "plus" ? "" : "plus")} className="text-left">
-                    <Card className={partSign === "plus" ? "border-brand-400 ring-2 ring-brand-500/20" : ""}>
-                      <CardBody className="flex items-center gap-3 py-3">
-                        <TrendingUp className="h-5 w-5 shrink-0 text-ok" strokeWidth={1.75} />
-                        <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Money in</div>
-                          <div className="tabular mt-0.5 text-[20px] font-semibold leading-none text-ok">{rupees(partPlus)}</div>
-                          <div className="mt-1 text-[11px] text-ink-500">
-                            {count(allPartRows.filter((r) => r.value > 0).length)} orders paid us
-                          </div>
-                        </div>
-                      </CardBody>
-                    </Card>
-                  </button>
-                  <button onClick={() => setPartSign(partSign === "minus" ? "" : "minus")} className="text-left">
-                    <Card className={partSign === "minus" ? "border-orange-300 ring-2 ring-danger/20" : ""}>
-                      <CardBody className="flex items-center gap-3 py-3">
-                        <TrendingDown className="h-5 w-5 shrink-0 text-danger" strokeWidth={1.75} />
-                        <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">Money out</div>
-                          <div className="tabular mt-0.5 text-[20px] font-semibold leading-none text-danger">{rupees(partMinus)}</div>
-                          <div className="mt-1 text-[11px] text-ink-500">
-                            {count(allPartRows.filter((r) => r.value < 0).length)} orders cost us
-                          </div>
-                        </div>
-                      </CardBody>
-                    </Card>
-                  </button>
+                {/* Two chips, not two cards: this sits inside a panel that is
+                    already a card, and the table below it is the point. */}
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <SignChip tone="ok" label="Money in" value={partPlus}
+                    note={`${count(allPartRows.filter((r) => r.value > 0).length)} paid us`}
+                    on={partSign === "plus"} onClick={() => setPartSign(partSign === "plus" ? "" : "plus")} />
+                  <SignChip tone="danger" label="Money out" value={partMinus}
+                    note={`${count(allPartRows.filter((r) => r.value < 0).length)} cost us`}
+                    on={partSign === "minus"} onClick={() => setPartSign(partSign === "minus" ? "" : "minus")} />
                 </div>
 
                 <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -714,7 +719,7 @@ export function FinanceView(props: {
                 <TableWrap inset>
                   <Table>
                     <thead><tr>
-                      <Th>Order</Th><Th>SKU</Th><Th>Paid on</Th><Th>Account</Th>
+                      <Th>Order</Th><Th>SKU</Th><Th>Why</Th><Th>Paid on</Th><Th>Account</Th>
                       <Th className="text-right">Amount</Th>
                       <Th className="text-right">Share</Th>
                     </tr></thead>
@@ -723,6 +728,9 @@ export function FinanceView(props: {
                         <Tr key={r.order}>
                           <Td className="sku">{r.order}</Td>
                           <Td className="sku text-ink-600">{r.sku}</Td>
+                          <Td>{r.reason
+                            ? <span className="text-[12px] text-ink-600">{r.reason}</span>
+                            : <span className="text-ink-300">&mdash;</span>}</Td>
                           <Td className="text-ink-600">{r.day ? prettyDay(r.day) : <span className="text-ink-300">&mdash;</span>}</Td>
                           <Td className="text-ink-600">{r.account || <span className="text-ink-300">&mdash;</span>}</Td>
                           <Td className="tabular text-right font-medium"><Money v={r.value} /></Td>
@@ -732,7 +740,7 @@ export function FinanceView(props: {
                         </Tr>
                       ))}
                       {!partRows.length ? (
-                        <Empty colSpan={6}>
+                        <Empty colSpan={7}>
                           {partQuery.trim()
                             ? "No order here matches that. The panel lists the largest first, so try a shorter date range."
                             : partSign === "plus" ? "Nothing here was paid to us \u2014 every line under this heading is a deduction."

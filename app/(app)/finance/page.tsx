@@ -19,7 +19,35 @@ type SettlementLine = {
   collection_fee: number; shipping: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
   payment_date: string | null;
+  status: string | null; sale_return: number;
 };
+
+/**
+ * Why money left on this line, in the words the file gives.
+ *
+ * Flipkart writes an Item Return Status and Meesho a status of its own; both
+ * say plainly whether the parcel came back, is coming back, or is gone. When
+ * neither says anything the charges themselves tell the story.
+ */
+function reasonOf(l: SettlementLine): string {
+  if (l.kind === "ads") return "Ads campaign";
+  if (l.kind === "fines") return "Platform fine";
+  const s = (l.status ?? "").trim();
+  if (s) {
+    const k = s.toLowerCase();
+    if (/^don.{0,4}t expect/.test(k)) return "RTO \u00b7 parcel lost";
+    if (k === "expect product") return "RTO \u00b7 parcel coming back";
+    if (k === "product delivered") return "Customer return";
+    if (k === "rto") return "RTO";
+    if (k === "return") return "Customer return";
+    if (k === "exchange") return "Exchange";
+    return s.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  if (Number(l.sale_return ?? 0) < 0) return "Refunded";
+  if (Number(l.return_charges ?? 0) < 0) return "Return shipping";
+  if (Number(l.recovery ?? 0) < 0) return "Platform recovery";
+  return "Fees above the sale";
+}
 
 type Search = { range?: string; from?: string; to?: string; tab?: string };
 
@@ -42,7 +70,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // lines only to skip them was most of this page's wait.
       readAll<SettlementLine>((a, b) =>
         supabase.from("settlement_lines").select(
-          "kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date",
+          "kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,sale_return",
         ).gte("payment_date", from).lte("payment_date", to).order("id").range(a, b)),
       // The one figure that needs all of history: the average return charge a
       // platform levies. Only lines that carry such a charge can inform it.
@@ -227,8 +255,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       services: "Service", rebate: "Rebate",
     };
 
-    type Row = { order: string; skus: Set<string>; kinds: Set<string>; day: string; firm: string; platform: string; account: string; value: number; lines: number };
-    const out: Record<string, { order: string; sku: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
+    type Row = { order: string; skus: Set<string>; kinds: Set<string>; reasons: Map<string, number>; day: string; firm: string; platform: string; account: string; value: number; lines: number };
+    const out: Record<string, { order: string; sku: string; reason: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
 
     for (const [part, read] of Object.entries(parts)) {
       const m = new Map<string, Row>();
@@ -239,13 +267,19 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         if (!value) continue;
         const order = l.ref?.trim() || `(no order) ${day}`;
         const e = m.get(order) ?? {
-          order, skus: new Set<string>(), kinds: new Set<string>(), day,
+          order, skus: new Set<string>(), kinds: new Set<string>(), reasons: new Map<string, number>(), day,
           firm: l.firm || "Unassigned", platform: l.platform || "Unknown",
           account: `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`,
           value: 0, lines: 0,
         };
         if (l.sku?.trim()) e.skus.add(l.sku.trim());
         e.kinds.add(l.kind ?? "order");
+        // Only a line that took money needs explaining, and the biggest
+        // deduction is the one worth naming.
+        if (value < 0) {
+          const why = reasonOf(l);
+          e.reasons.set(why, (e.reasons.get(why) ?? 0) + value);
+        }
         e.value += value;
         e.lines += 1;
         // The last day the order was paid on is the one worth showing.
@@ -260,9 +294,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           : `${list[0]} +${list.length - 1} more`;
         const kinds = [...r.kinds];
         const label = kinds.length === 1 && kinds[0] ? NOT_AN_ORDER[kinds[0]] : undefined;
+        const why = [...r.reasons.entries()].sort((a, b) => a[1] - b[1]);
+        const reason = !why.length || !why[0] ? ""
+          : why.length === 1 ? why[0][0]
+          : `${why[0][0]} +${why.length - 1}`;
         return {
           order: label ? `${label} ${r.order}` : r.order,
-          sku, day: r.day, firm: r.firm, platform: r.platform,
+          sku, reason, day: r.day, firm: r.firm, platform: r.platform,
           account: r.account, value: r.value, lines: r.lines,
         };
       };
@@ -277,7 +315,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       if (rows.length > TOP) {
         const rest = rows.slice(TOP);
         out[part] = [...rows.slice(0, TOP).map(shape), {
-          order: `Everything else (${rest.length} orders)`, sku: "\u2014", day: "",
+          order: `Everything else (${rest.length} orders)`, sku: "\u2014", reason: "", day: "",
           firm: "", platform: "", account: "",
           value: rest.reduce((a, r) => a + r.value, 0),
           lines: rest.reduce((a, r) => a + r.lines, 0),
