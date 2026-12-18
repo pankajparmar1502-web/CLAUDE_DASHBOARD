@@ -133,8 +133,9 @@ export async function readOrderFactsInRange(from: string, to: string): Promise<O
   const scope = dispatchScope(from, to);
 
   const rows = scope
-    ? await readAll<OrderFact>((a, b) =>
-        supabase.from("orders").select(FACT_COLUMNS).in("dispatch_month", scope.monthKeys).order("id").range(a, b))
+    ? await readAllByKey<OrderFact & { id: string }>((after, limit) =>
+        supabase.from("orders").select(FACT_COLUMNS).in("dispatch_month", scope.monthKeys)
+          .gt("id", after).order("id").limit(limit))
         .catch(async () => readOrderFacts())
     : await readOrderFacts();
 
@@ -149,8 +150,9 @@ export async function readOrdersInRange(from: string, to: string): Promise<Order
   const scope = dispatchScope(from, to);
 
   const rows = scope
-    ? await readAll<OrderRow>((a, b) =>
-        supabase.from("orders").select(ORDER_COLUMNS).in("dispatch_month", scope.monthKeys).order("id").range(a, b))
+    ? await readAllByKey<OrderRow & { id: string }>((after, limit) =>
+        supabase.from("orders").select(ORDER_COLUMNS).in("dispatch_month", scope.monthKeys)
+          .gt("id", after).order("id").limit(limit))
         .catch(async () => readAllOrders())
     : await readAllOrders();
 
@@ -205,10 +207,13 @@ export async function readParcelLabelsInRange(from: string, to: string): Promise
   const scope = dispatchScope(from, to);
   const columns = "order_number,awb,platform,drive_path";
   if (!scope) {
-    return readAll((a, b) => supabase.from("order_parcel_labels").select(columns).order("id").range(a, b));
+    return readAllByKey<ParcelLabel & { id: string }>((after, limit) =>
+      supabase.from("order_parcel_labels").select(`id,${columns}`)
+        .gt("id", after).order("id").limit(limit));
   }
-  const rows = await readAll<ParcelLabel>((a, b) =>
-    supabase.from("order_parcel_labels").select(columns).in("dispatch_month", scope.monthKeys).order("id").range(a, b));
+  const rows = await readAllByKey<ParcelLabel & { id: string }>((after, limit) =>
+    supabase.from("order_parcel_labels").select(`id,${columns}`).in("dispatch_month", scope.monthKeys)
+      .gt("id", after).order("id").limit(limit));
   // The month prefilter is deliberately wider than the range, and a parcel map
   // is keyed on order number alone — so an order dispatched twice in the same
   // month would otherwise lend its other day's tracking number to this one.

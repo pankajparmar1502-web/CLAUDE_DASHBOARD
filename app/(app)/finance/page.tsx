@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readAll, readActiveState, readOrderFacts } from "@/lib/orders";
+import { readAll, readAllByKey, readActiveState, readOrderFacts } from "@/lib/orders";
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
 import { packagingCost, type Material, type RecipeItem } from "@/lib/packaging";
 import {
@@ -68,15 +68,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // Everything settled inside the chosen range. Three of the four passes
       // below discard anything outside it anyway, so reading the other 44,000
       // lines only to skip them was most of this page's wait.
-      readAll<SettlementLine>((a, b) =>
+      readAllByKey<SettlementLine & { id: string }>((after, limit) =>
         supabase.from("settlement_lines").select(
-          "kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,sale_return",
-        ).gte("payment_date", from).lte("payment_date", to).order("id").range(a, b)),
+          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,sale_return",
+        ).gte("payment_date", from).lte("payment_date", to)
+          .gt("id", after).order("id").limit(limit)),
       // The one figure that needs all of history: the average return charge a
       // platform levies. Only lines that carry such a charge can inform it.
-      readAll<{ platform: string | null; return_charges: number | null }>((a, b) =>
-        supabase.from("settlement_lines").select("platform,return_charges")
-          .not("return_charges", "is", null).neq("return_charges", 0).order("id").range(a, b)),
+      readAllByKey<{ id: string; platform: string | null; return_charges: number | null }>((after, limit) =>
+        supabase.from("settlement_lines").select("id,platform,return_charges")
+          .not("return_charges", "is", null).neq("return_charges", 0)
+          .gt("id", after).order("id").limit(limit)),
       readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
         supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),
       readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").order("raw_sku").range(a, b)),
