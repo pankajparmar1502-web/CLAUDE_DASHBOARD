@@ -217,7 +217,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       compensation: (l: SettlementLine) => Number(l.compensation ?? 0),
     };
 
-    type Row = { order: string; skus: Set<string>; day: string; account: string; value: number; lines: number };
+    // Only the Orders sheet is keyed on an order. Meesho bills advertising
+    // against a campaign id and Flipkart fines against a transaction id, and
+    // those ids repeat across months - one campaign gathered 76 rows over three
+    // months - so a bare number in the Order column read as a single enormous
+    // order. The reference is kept, with a word in front of it saying what it is.
+    const NOT_AN_ORDER: Record<string, string> = {
+      ads: "Ads campaign", fines: "Fine", recovery: "Recovery",
+      services: "Service", rebate: "Rebate",
+    };
+
+    type Row = { order: string; skus: Set<string>; kinds: Set<string>; day: string; account: string; value: number; lines: number };
     const out: Record<string, { order: string; sku: string; day: string; account: string; value: number; lines: number }[]> = {};
 
     for (const [part, read] of Object.entries(parts)) {
@@ -229,11 +239,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         if (!value) continue;
         const order = l.ref?.trim() || `(no order) ${day}`;
         const e = m.get(order) ?? {
-          order, skus: new Set<string>(), day,
+          order, skus: new Set<string>(), kinds: new Set<string>(), day,
           account: `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`,
           value: 0, lines: 0,
         };
         if (l.sku?.trim()) e.skus.add(l.sku.trim());
+        e.kinds.add(l.kind ?? "order");
         e.value += value;
         e.lines += 1;
         // The last day the order was paid on is the one worth showing.
@@ -246,7 +257,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         const sku = list.length === 0 ? "\u2014"
           : list.length === 1 ? list[0]
           : `${list[0]} +${list.length - 1} more`;
-        return { order: r.order, sku, day: r.day, account: r.account, value: r.value, lines: r.lines };
+        const kinds = [...r.kinds];
+        const label = kinds.length === 1 && kinds[0] ? NOT_AN_ORDER[kinds[0]] : undefined;
+        return {
+          order: label ? `${label} ${r.order}` : r.order,
+          sku, day: r.day, account: r.account, value: r.value, lines: r.lines,
+        };
       };
 
       // Biggest money first, whichever way it ran.
