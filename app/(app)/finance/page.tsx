@@ -19,7 +19,7 @@ type SettlementLine = {
   collection_fee: number; shipping: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
   payment_date: string | null;
-  status: string | null; sale_return: number;
+  status: string | null; sale: number; sale_return: number;
 };
 
 /**
@@ -29,7 +29,8 @@ type SettlementLine = {
  * say plainly whether the parcel came back, is coming back, or is gone. When
  * neither says anything the charges themselves tell the story.
  */
-function reasonOf(l: SettlementLine): string {
+function reasonOf(l: SettlementLine, value: number): string {
+  if (value > 0) return creditOf(l);
   if (l.kind === "ads") return "Ads campaign";
   if (l.kind === "fines") return "Platform fine";
   const s = (l.status ?? "").trim();
@@ -47,6 +48,24 @@ function reasonOf(l: SettlementLine): string {
   if (Number(l.return_charges ?? 0) < 0) return "Return shipping";
   if (Number(l.recovery ?? 0) < 0) return "Platform recovery";
   return "Fees above the sale";
+}
+
+/**
+ * Why money came in. A plain sale is most of it, but the files also credit
+ * offers back, pay compensation for a damaged or lost parcel, and now and
+ * then reverse a fine or an ad charge.
+ */
+function creditOf(l: SettlementLine): string {
+  if (l.kind === "ads") return "Ads refunded";
+  if (l.kind === "fines") return "Fine reversed";
+  if (Number(l.compensation ?? 0) > 0) return "Compensation";
+  if (Number(l.sale ?? 0) > 0) {
+    return Number(l.sale_return ?? 0) < 0 ? "Sale, part returned" : "Sale";
+  }
+  if (Number(l.other ?? 0) > 0) return "Offer adjustment";
+  if (Number(l.recovery ?? 0) > 0) return "Recovery reversed";
+  if (Number(l.sale_return ?? 0) > 0) return "Refund reversed";
+  return "Other credit";
 }
 
 type Search = { range?: string; from?: string; to?: string; tab?: string };
@@ -70,7 +89,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // lines only to skip them was most of this page's wait.
       readAllByKey<SettlementLine & { id: string }>((after, limit) =>
         supabase.from("settlement_lines").select(
-          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,sale_return",
+          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,sale,sale_return",
         ).gte("payment_date", from).lte("payment_date", to)
           .gt("id", after).order("id").limit(limit)),
       // The one figure that needs all of history: the average return charge a
@@ -280,10 +299,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         };
         if (l.sku?.trim()) e.skus.add(l.sku.trim());
         e.kinds.add(l.kind ?? "order");
-        // Only a line that took money needs explaining, and the biggest
-        // deduction is the one worth naming.
-        if (value < 0) {
-          const why = reasonOf(l);
+        // Both directions are explained now: money out by what took it, money
+        // in by what paid it.
+        if (value) {
+          const why = reasonOf(l, value);
           e.reasons.set(why, (e.reasons.get(why) ?? 0) + value);
         }
         e.value += value;
@@ -300,9 +319,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           : `${list[0]} +${list.length - 1} more`;
         const kinds = [...r.kinds];
         const label = kinds.length === 1 && kinds[0] ? NOT_AN_ORDER[kinds[0]] : undefined;
-        const why = [...r.reasons.entries()].sort((a, b) => a[1] - b[1]);
-        // The heaviest reason is the one the row is filed under; any others
-        // are noted but do not change which chip the row answers to.
+        // The heaviest reason in the direction the row ran is the one it is
+        // filed under; any others are noted but change no chip.
+        const why = [...r.reasons.entries()]
+          .sort((a, b) => (r.value < 0 ? a[1] - b[1] : b[1] - a[1]));
         const reasonKey = why[0]?.[0] ?? "";
         const reason = !reasonKey ? ""
           : why.length === 1 ? reasonKey
@@ -322,16 +342,18 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         const key = `${r.firm}|${r.platform}`;
         const b = buckets.get(key) ?? {
           firm: r.firm, platform: r.platform,
-          plus: 0, plusRows: 0, minus: 0, minusRows: 0, reasons: [],
+          plus: 0, plusRows: 0, minus: 0, minusRows: 0, reasons: [], credits: [],
         };
         if (r.value > 0) { b.plus += r.value; b.plusRows += 1; }
-        if (r.value < 0) {
-          b.minus += r.value; b.minusRows += 1;
-          const why = [...r.reasons.entries()].sort((a, c) => a[1] - c[1])[0]?.[0] ?? "";
+        if (r.value < 0) { b.minus += r.value; b.minusRows += 1; }
+        if (r.value) {
+          const why = [...r.reasons.entries()]
+            .sort((a, c) => (r.value < 0 ? a[1] - c[1] : c[1] - a[1]))[0]?.[0] ?? "";
           if (why) {
-            const hit = b.reasons.find((x) => x.reason === why);
+            const into = r.value < 0 ? b.reasons : b.credits;
+            const hit = into.find((x) => x.reason === why);
             if (hit) { hit.total += r.value; hit.rows += 1; }
-            else b.reasons.push({ reason: why, total: r.value, rows: 1 });
+            else into.push({ reason: why, total: r.value, rows: 1 });
           }
         }
         buckets.set(key, b);

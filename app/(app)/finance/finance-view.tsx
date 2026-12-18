@@ -70,7 +70,9 @@ export type PricingRow = {
 export type PayoutSummaryRow = {
   firm: string; platform: string;
   plus: number; plusRows: number; minus: number; minusRows: number;
+  /** Why money left, and why it came in. */
   reasons: { reason: string; total: number; rows: number }[];
+  credits: { reason: string; total: number; rows: number }[];
 };
 
 export type PartDetailRow = {
@@ -352,18 +354,22 @@ export function FinanceView(props: {
     const rows = (payPart ? (props.payoutSummary[payPart] ?? []) : []).filter((b) =>
       (!payPlatform || b.platform === payPlatform) && (!payFirm || b.firm === payFirm));
     const reasons = new Map<string, { total: number; rows: number }>();
+    const credits = new Map<string, { total: number; rows: number }>();
     let plus = 0, plusRows = 0, minus = 0, minusRows = 0;
     for (const b of rows) {
       plus += b.plus; plusRows += b.plusRows; minus += b.minus; minusRows += b.minusRows;
-      for (const r of b.reasons) {
-        const e = reasons.get(r.reason) ?? { total: 0, rows: 0 };
-        e.total += r.total; e.rows += r.rows;
-        reasons.set(r.reason, e);
+      for (const [list, into] of [[b.reasons, reasons], [b.credits ?? [], credits]] as const) {
+        for (const r of list) {
+          const e = into.get(r.reason) ?? { total: 0, rows: 0 };
+          e.total += r.total; e.rows += r.rows;
+          into.set(r.reason, e);
+        }
       }
     }
     return {
       plus, plusRows, minus, minusRows,
       reasons: [...reasons.entries()].sort((a, b) => a[1].total - b[1].total),
+      credits: [...credits.entries()].sort((a, b) => b[1].total - a[1].total),
     };
   }, [props.payoutSummary, payPart, payPlatform, payFirm]);
 
@@ -372,8 +378,11 @@ export function FinanceView(props: {
   const partTotal = partSummary.plus + partSummary.minus;
   const partPlus = partSummary.plus;
   const partMinus = partSummary.minus;
-  /** Every reason money left, heaviest first, with what each one took. */
-  const partReasons = partSummary.reasons;
+  /**
+   * The chips follow whichever direction is open: money out explains itself
+   * by what took it, money in by what paid it.
+   */
+  const partReasons = partSign === "plus" ? partSummary.credits : partSummary.reasons;
 
   const partRows = useMemo(() => {
     const q = partQuery.trim().toLowerCase();
@@ -744,7 +753,11 @@ export function FinanceView(props: {
                     }} />
                   <SignChip tone="danger" label="Money out" value={partMinus}
                     note={`${count(partSummary.minusRows)} cost us`}
-                    on={partSign === "minus"} onClick={() => setPartSign(partSign === "minus" ? "" : "minus")} />
+                    on={partSign === "minus"}
+                    onClick={() => {
+                      setPartReason("");
+                      setPartSign(partSign === "minus" ? "" : "minus");
+                    }} />
                 </div>
 
                 {/* One chip a reason, heaviest first. Clicking one leaves only
@@ -756,17 +769,15 @@ export function FinanceView(props: {
                       return (
                         <button
                           key={why} type="button" aria-pressed={on}
-                          onClick={() => {
-                            setPartReason(on ? "" : why);
-                            if (!on) setPartSign("");
-                          }}
+                          onClick={() => setPartReason(on ? "" : why)}
                           className={[
                             "rounded-input border px-2.5 py-1 text-left text-[12px] transition-colors",
-                            on ? "border-danger bg-danger-bg" : "border-ink-200 bg-white hover:border-ink-300",
+                            on ? (partSign === "plus" ? "border-brand-400 bg-brand-50" : "border-danger bg-danger-bg")
+                               : "border-ink-200 bg-white hover:border-ink-300",
                           ].join(" ")}
                         >
                           <span className="text-ink-600">{why}</span>
-                          <span className="tabular ml-1.5 font-semibold text-danger">{rupees(v.total)}</span>
+                          <span className={`tabular ml-1.5 font-semibold ${partSign === "plus" ? "text-ok" : "text-danger"}`}>{rupees(v.total)}</span>
                           <span className="ml-1 text-[11px] text-ink-400">{count(v.rows)}</span>
                         </button>
                       );
