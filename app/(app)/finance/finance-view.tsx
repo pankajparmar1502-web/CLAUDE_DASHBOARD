@@ -482,6 +482,17 @@ export function FinanceView(props: {
   [payoutRows]);
 
   /**
+   * What the card above says this part comes to, worked out from a different
+   * grouping of the same lines. The panel adds up orders; the card adds up
+   * firms. If the two ever drift apart the screen says so rather than letting
+   * one of them quietly be wrong.
+   */
+  const cardValue = !payPart ? 0
+    : payPart === "commission" ? payoutTotal.commission + payoutTotal.fixed_fee
+    : payoutTotal[payPart as keyof typeof payoutTotal] as number;
+
+
+  /**
    * The platform split under a card's total, biggest first: "Flipkart -1,200 - Meesho -150".
    * Only platforms that actually carry some of this amount appear, and nothing is
    * shown when a single platform carries all of it - the card already says that.
@@ -709,15 +720,9 @@ export function FinanceView(props: {
             <MoneyCard label="Return shipping" value={payoutTotal.return_charges}
               caption={splitCaption((p) => p.return_charges)}
               selected={payPart === "return_charges"} onClick={() => setPayPart(payPart === "return_charges" ? null : "return_charges")} />
-            <MoneyCard label="Advertisement" value={payoutTotal.ads}
-              caption={splitCaption((p) => p.ads)}
-              selected={payPart === "ads"} onClick={() => setPayPart(payPart === "ads" ? null : "ads")} />
             <MoneyCard label="Platform recovery" value={payoutTotal.recovery}
               caption={splitCaption((p) => p.recovery)}
               selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />
-            <MoneyCard label="Platform fines" value={payoutTotal.fines}
-              caption={splitCaption((p) => p.fines)}
-              selected={payPart === "fines"} onClick={() => setPayPart(payPart === "fines" ? null : "fines")} />
             <MoneyCard label="Compensation" value={payoutTotal.compensation}
               caption={splitCaption((p) => p.compensation)}
               selected={payPart === "compensation"} onClick={() => setPayPart(payPart === "compensation" ? null : "compensation")} />
@@ -743,7 +748,7 @@ export function FinanceView(props: {
                     on both. Clicking the open one clears it. */}
                 {/* Two chips, not two cards: this sits inside a panel that is
                     already a card, and the table below it is the point. */}
-                <div className="mb-3 flex flex-wrap gap-2">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
                   <SignChip tone="ok" label="Money in" value={partPlus}
                     note={`${count(partSummary.plusRows)} paid us`}
                     on={partSign === "plus"}
@@ -758,6 +763,13 @@ export function FinanceView(props: {
                       setPartReason("");
                       setPartSign(partSign === "minus" ? "" : "minus");
                     }} />
+                  <span className="text-[11px] text-ink-400">
+                    {Math.abs(partTotal - cardValue) < 1
+                      ? <>adds up to <span className="tabular text-ink-600">{rupees(cardValue)}</span></>
+                      : <span className="text-danger">
+                          These do not add up to the card ({rupees(cardValue)}) &mdash; tell Claude.
+                        </span>}
+                  </span>
                 </div>
 
                 {/* One chip a reason, heaviest first. Clicking one leaves only
