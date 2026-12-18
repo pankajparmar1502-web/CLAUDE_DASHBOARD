@@ -788,6 +788,7 @@ export function FinanceView(props: {
                         <button
                           key={why} type="button" aria-pressed={on}
                           onClick={() => setPartReason(on ? "" : why)}
+                          title={`The whole settlement of the ${count(v.rows)} orders where ${why.toLowerCase()} took the most. Not the ${why.toLowerCase()} charged across every order \u2014 that is on its own card.`}
                           className={[
                             "rounded-input border px-2.5 py-1 text-left text-[12px] transition-colors",
                             on ? (partSign === "plus" ? "border-brand-400 bg-brand-50" : "border-danger bg-danger-bg")
@@ -801,7 +802,7 @@ export function FinanceView(props: {
                       );
                     })}
                     <span className="self-center text-[11px] text-ink-400">
-                      each order sits under its single biggest reason
+                      whole orders, filed under their biggest reason &mdash; not the same as the cards above
                     </span>
                   </div>
                 ) : null}
