@@ -258,7 +258,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     };
 
     type Row = { order: string; skus: Set<string>; kinds: Set<string>; reasons: Map<string, number>; day: string; firm: string; platform: string; account: string; value: number; lines: number };
-    const out: Record<string, { order: string; sku: string; reason: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
+    const out: Record<string, { order: string; sku: string; reason: string; reasonKey: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
 
     for (const [part, read] of Object.entries(parts)) {
       const m = new Map<string, Row>();
@@ -297,12 +297,15 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         const kinds = [...r.kinds];
         const label = kinds.length === 1 && kinds[0] ? NOT_AN_ORDER[kinds[0]] : undefined;
         const why = [...r.reasons.entries()].sort((a, b) => a[1] - b[1]);
-        const reason = !why.length || !why[0] ? ""
-          : why.length === 1 ? why[0][0]
-          : `${why[0][0]} +${why.length - 1}`;
+        // The heaviest reason is the one the row is filed under; any others
+        // are noted but do not change which chip the row answers to.
+        const reasonKey = why[0]?.[0] ?? "";
+        const reason = !reasonKey ? ""
+          : why.length === 1 ? reasonKey
+          : `${reasonKey} +${why.length - 1}`;
         return {
           order: label ? `${label} ${r.order}` : r.order,
-          sku, reason, day: r.day, firm: r.firm, platform: r.platform,
+          sku, reason, reasonKey, day: r.day, firm: r.firm, platform: r.platform,
           account: r.account, value: r.value, lines: r.lines,
         };
       };
@@ -317,7 +320,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       if (rows.length > TOP) {
         const rest = rows.slice(TOP);
         out[part] = [...rows.slice(0, TOP).map(shape), {
-          order: `Everything else (${rest.length} orders)`, sku: "\u2014", reason: "", day: "",
+          order: `Everything else (${rest.length} orders)`, sku: "\u2014", reason: "", reasonKey: "", day: "",
           firm: "", platform: "", account: "",
           value: rest.reduce((a, r) => a + r.value, 0),
           lines: rest.reduce((a, r) => a + r.lines, 0),

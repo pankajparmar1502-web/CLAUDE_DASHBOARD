@@ -67,8 +67,8 @@ export type PricingRow = {
 /** Average received per delivered unit, for one firm or one marketplace. */
 /** One order's share of a payout card; advertising and fines fall back to the day paid. */
 export type PartDetailRow = {
-  order: string; sku: string; reason: string; day: string; firm: string; platform: string;
-  account: string; value: number; lines: number;
+  order: string; sku: string; reason: string; reasonKey: string; day: string;
+  firm: string; platform: string; account: string; value: number; lines: number;
 };
 
 export type DeliveredRow = {
@@ -323,8 +323,9 @@ export function FinanceView(props: {
   /** What the open card is made of, biggest first, as the server worked it out. */
   const [partQuery, setPartQuery] = useState("");
   const [partSign, setPartSign] = useState<"" | "plus" | "minus">("");
+  const [partReason, setPartReason] = useState("");
   // A term left over from the last card would silently cut down the next one.
-  useEffect(() => { setPartQuery(""); setPartSign(""); }, [payPart]);
+  useEffect(() => { setPartQuery(""); setPartSign(""); setPartReason(""); }, [payPart]);
   // The pickers above the cards must reach the panel too, or a card showing one
   // firm's money opens on to every firm's orders. The tail row ("Everything
   // else") carries no firm, so it only survives when nothing is being filtered.
@@ -339,17 +340,30 @@ export function FinanceView(props: {
   const partTotal = allPartRows.reduce((a, r) => a + r.value, 0);
   const partPlus = allPartRows.reduce((a, r) => (r.value > 0 ? a + r.value : a), 0);
   const partMinus = allPartRows.reduce((a, r) => (r.value < 0 ? a + r.value : a), 0);
+  /** Every reason money left, heaviest first, with what each one took. */
+  const partReasons = useMemo(() => {
+    const m = new Map<string, { total: number; rows: number }>();
+    for (const r of allPartRows) {
+      if (r.value >= 0 || !r.reasonKey) continue;
+      const e = m.get(r.reasonKey) ?? { total: 0, rows: 0 };
+      e.total += r.value; e.rows += 1;
+      m.set(r.reasonKey, e);
+    }
+    return [...m.entries()].sort((a, b) => a[1].total - b[1].total);
+  }, [allPartRows]);
+
   const partRows = useMemo(() => {
     const q = partQuery.trim().toLowerCase();
     return allPartRows.filter((r) => {
       if (partSign === "plus" && r.value <= 0) return false;
       if (partSign === "minus" && r.value >= 0) return false;
+      if (partReason && r.reasonKey !== partReason) return false;
       if (!q) return true;
       return r.order.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q)
         || r.account.toLowerCase().includes(q) || r.day.includes(q)
         || r.reason.toLowerCase().includes(q);
     });
-  }, [allPartRows, partQuery, partSign]);
+  }, [allPartRows, partQuery, partSign, partReason]);
 
   // The category drives which names the sub-category picker offers.
   const [newCategory, setNewCategory] = useState(CATEGORIES[0]);
@@ -697,11 +711,42 @@ export function FinanceView(props: {
                 <div className="mb-3 flex flex-wrap gap-2">
                   <SignChip tone="ok" label="Money in" value={partPlus}
                     note={`${count(allPartRows.filter((r) => r.value > 0).length)} paid us`}
-                    on={partSign === "plus"} onClick={() => setPartSign(partSign === "plus" ? "" : "plus")} />
+                    on={partSign === "plus"}
+                    onClick={() => {
+                      setPartReason("");
+                      setPartSign(partSign === "plus" ? "" : "plus");
+                    }} />
                   <SignChip tone="danger" label="Money out" value={partMinus}
                     note={`${count(allPartRows.filter((r) => r.value < 0).length)} cost us`}
                     on={partSign === "minus"} onClick={() => setPartSign(partSign === "minus" ? "" : "minus")} />
                 </div>
+
+                {/* One chip a reason, heaviest first. Clicking one leaves only
+                    the orders filed under it; clicking it again clears it. */}
+                {partReasons.length > 1 ? (
+                  <div className="mb-3 flex flex-wrap gap-1.5">
+                    {partReasons.map(([why, v]) => {
+                      const on = partReason === why;
+                      return (
+                        <button
+                          key={why} type="button" aria-pressed={on}
+                          onClick={() => {
+                            setPartReason(on ? "" : why);
+                            if (!on) setPartSign("");
+                          }}
+                          className={[
+                            "rounded-input border px-2.5 py-1 text-left text-[12px] transition-colors",
+                            on ? "border-danger bg-danger-bg" : "border-ink-200 bg-white hover:border-ink-300",
+                          ].join(" ")}
+                        >
+                          <span className="text-ink-600">{why}</span>
+                          <span className="tabular ml-1.5 font-semibold text-danger">{rupees(v.total)}</span>
+                          <span className="ml-1 text-[11px] text-ink-400">{count(v.rows)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
 
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <div className="relative min-w-52 flex-1">
@@ -710,7 +755,7 @@ export function FinanceView(props: {
                       placeholder="Order number, SKU or account" className="h-8 pl-8 text-[13px]" />
                   </div>
                   <span className="tabular text-[12px] text-ink-500">
-                    {partQuery.trim() || partSign
+                    {partQuery.trim() || partSign || partReason
                       ? `${count(partRows.length)} of ${count(allPartRows.length)}`
                       : `${count(allPartRows.length)} orders`}
                   </span>
