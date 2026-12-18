@@ -45,21 +45,37 @@ type Row = ParsedLine & { drive_file_id: string; platform: string; firm: string 
  * A sale and the refund that later reverses it share an order item id, a
  * payment date and a SKU, so the occurrence number matters: 166 of one
  * month's 987 Flipkart rows are such a pair, and without it every refund
- * would be mistaken for a copy of its sale and thrown away.
+ * would be mistaken for a copy of its sale and thrown away. The settled
+ * amount tells those two apart on its own, but the number still guards the
+ * rare case of two identical charges on one order in one file.
+ *
+ * The firm is deliberately not in the key. It is read from the file's name,
+ * so the same statement saved twice - once as "Vrikshaa_Flipkart_1.xlsx" and
+ * once under the raw name Flipkart gives it - was landing under two different
+ * firms and counting twice. The order reference already says whose payment it
+ * is; the file name is only a label.
  *
  * The number is counted per file, so the same logical row gets the same key
  * whichever file it arrives in, and the database's unique index does the rest -
- * across files and across runs, not merely within one batch.
+ * across files and across runs, not merely within one batch. A month's roll-up
+ * and the daily statements inside it therefore collapse onto each other, while
+ * the rows only one of them holds are kept.
  */
 export function withKeys(rows: Row[]): (Row & { dedupe_key: string })[] {
   const seen = new Map<string, number>();
   return rows.map((r) => {
-    const base = [r.firm, r.platform, r.kind, r.ref ?? "", r.payment_date ?? "", r.sku ?? ""].join("|");
+    const base = keyBase(r);
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return { ...r, dedupe_key: `${base}|${n}` };
   });
 }
+
+/** Everything but the occurrence number. Kept apart so the backfill can match it. */
+const keyBase = (r: Row) => [
+  r.platform, r.kind, r.ref ?? "", r.payment_date ?? "", r.sku ?? "",
+  Number(r.settlement ?? 0).toFixed(2),
+].join("|");
 
 const toInsert = (r: Row & { dedupe_key: string }) => ({
   dedupe_key: r.dedupe_key,
