@@ -343,8 +343,18 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // about 2,700 references across every firm, so this holds most of one.
       const TOP = 2500;
       if (rows.length > TOP) {
-        const rest = rows.slice(TOP);
-        out[part] = [...rows.slice(0, TOP).map(shape), {
+        // Every order that took money is listed, however small, because those
+        // are the ones a reason chip is for: filtering to "Customer return"
+        // and finding a third of them missing is worse than a longer page.
+        // The cut only ever falls on the smaller orders that paid us.
+        const head = rows.slice(0, TOP);
+        const kept = new Set(head);
+        const alsoNegative = rows.slice(TOP).filter((r) => r.value < 0);
+        alsoNegative.forEach((r) => kept.add(r));
+        const rest = rows.slice(TOP).filter((r) => !kept.has(r));
+        const listed = [...head, ...alsoNegative]
+          .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+        out[part] = [...listed.map(shape), {
           order: `Everything else (${rest.length} orders)`, sku: "\u2014", reason: "", reasonKey: "", day: "",
           firm: "", platform: "", account: "",
           value: rest.reduce((a, r) => a + r.value, 0),
