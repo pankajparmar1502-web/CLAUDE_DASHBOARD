@@ -143,8 +143,11 @@ export async function processPdf(bytes: Uint8Array, meta: FileMeta, runId: strin
       if (error) throw new Error(error.message);
     }
     for (let i = 0; i < labels.length; i += 200) {
+      // One parcel is one tracking number, whichever file the label arrived in.
+      // The first reading wins, so a label reprinted the next morning - or the
+      // same PDF saved in two folders - keeps the day it actually went out.
       const { error } = await d.from("order_parcel_labels")
-        .upsert(labels.slice(i, i + 200), { onConflict: "source_file_id,order_number,awb" });
+        .upsert(labels.slice(i, i + 200), { onConflict: "order_number,awb", ignoreDuplicates: true });
       if (error) throw new Error(error.message);
     }
 
