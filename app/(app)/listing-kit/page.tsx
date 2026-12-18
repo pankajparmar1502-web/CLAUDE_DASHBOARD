@@ -26,16 +26,16 @@ export default async function ListingKitPage({ searchParams }: { searchParams: P
     readAll<ListingRow>((a, b) => supabase.from("sku_listings").select(
       "sku,product_title,description,keywords,weight_g,length_cm,width_cm,height_cm," +
       "meesho_length_cm,meesho_width_cm,meesho_height_cm,flipkart_length_cm,flipkart_width_cm,flipkart_height_cm",
-    ).range(a, b)),
+    ).order("sku").range(a, b)),
     readAll<PricingRow>((a, b) => supabase.from("sku_pricing").select(
       "sku,purchase_cost,gst_percent,hsn_code,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg",
-    ).range(a, b)),
+    ).order("sku").range(a, b)),
     readAll<{ category: string; margin_percent: number; mapping_margin_percent: number }>((a, b) =>
-      supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").range(a, b)),
+      supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").order("category").range(a, b)),
     readAll<Material>((a, b) => supabase.from("packaging_materials").select(
       "id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size",
-    ).range(a, b)),
-    readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").range(a, b)),
+    ).order("id").range(a, b)),
+    readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").order("sku").range(a, b)),
   ]);
 
   const chosen = sku && masters.some((m) => m.code === sku) ? sku : masters[0]?.code ?? null;

@@ -19,9 +19,9 @@ export default async function InventoryPage() {
       supabase.from("inventory_movements").select("id,item_id,movement_date,qty,kind,note")
         .order("movement_date", { ascending: false }).range(a, b)),
     readAll<Link>((a, b) =>
-      supabase.from("inventory_sku_links").select("sku,item_id,qty_per_unit").range(a, b)),
-    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").range(a, b)),
-    readAll<{ code: string }>((a, b) => supabase.from("master_skus").select("code").range(a, b)),
+      supabase.from("inventory_sku_links").select("sku,item_id,qty_per_unit").order("sku").order("item_id").range(a, b)),
+    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
+    readAll<{ code: string }>((a, b) => supabase.from("master_skus").select("code").order("code").range(a, b)),
     readActiveState(),
   ]);
 

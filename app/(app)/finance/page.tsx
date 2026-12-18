@@ -36,31 +36,31 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         supabase.from("expenses").select("id,expense_date,firm,category,sub_category,amount,payment_mode,paid_to,bill_number,remark")
           .gte("expense_date", from).lte("expense_date", to).order("expense_date", { ascending: false }).range(a, b)),
       readAll<SettlementFileRow>((a, b) =>
-        supabase.from("settlement_files").select("platform,firm,line_count").range(a, b)),
+        supabase.from("settlement_files").select("platform,firm,line_count").order("drive_file_id").range(a, b)),
       // Everything settled inside the chosen range. Three of the four passes
       // below discard anything outside it anyway, so reading the other 44,000
       // lines only to skip them was most of this page's wait.
       readAll<SettlementLine>((a, b) =>
         supabase.from("settlement_lines").select(
           "kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date",
-        ).gte("payment_date", from).lte("payment_date", to).range(a, b)),
+        ).gte("payment_date", from).lte("payment_date", to).order("id").range(a, b)),
       // The one figure that needs all of history: the average return charge a
       // platform levies. Only lines that carry such a charge can inform it.
       readAll<{ platform: string | null; return_charges: number | null }>((a, b) =>
         supabase.from("settlement_lines").select("platform,return_charges")
-          .not("return_charges", "is", null).neq("return_charges", 0).range(a, b)),
+          .not("return_charges", "is", null).neq("return_charges", 0).order("id").range(a, b)),
       readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
         supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),
-      readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+      readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").order("raw_sku").range(a, b)),
       readAll<{ sku: string; mapping: boolean }>((a, b) =>
-        supabase.from("flipkart_listing_skus").select("sku,mapping").eq("mapping", true).range(a, b)),
+        supabase.from("flipkart_listing_skus").select("sku,mapping").eq("mapping", true).order("firm").order("sku").range(a, b)),
       readAll<PricingInput>((a, b) =>
-        supabase.from("sku_pricing").select("sku,purchase_cost,hsn_code,gst_percent,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg").range(a, b)),
+        supabase.from("sku_pricing").select("sku,purchase_cost,hsn_code,gst_percent,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg").order("sku").range(a, b)),
       readAll<{ category: string; margin_percent: number; mapping_margin_percent: number }>((a, b) =>
-        supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").range(a, b)),
+        supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").order("category").range(a, b)),
       readAll<Material>((a, b) =>
-        supabase.from("packaging_materials").select("id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size").range(a, b)),
-      readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").range(a, b)),
+        supabase.from("packaging_materials").select("id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size").order("id").range(a, b)),
+      readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").order("sku").range(a, b)),
       readOrderFacts(),
       readActiveState(),
     ]);

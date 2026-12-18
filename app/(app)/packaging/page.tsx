@@ -21,7 +21,7 @@ export default async function PackagingPage() {
         .select("id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size")
         .order("kind").order("size").range(a, b)),
     readAll<{ sku: string; items: unknown }>((a, b) =>
-      supabase.from("packaging_recipes").select("sku,items").range(a, b)),
+      supabase.from("packaging_recipes").select("sku,items").order("sku").range(a, b)),
   ]);
 
   const recipes = new Map<string, RecipeItem[]>();

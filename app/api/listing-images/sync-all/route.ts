@@ -57,7 +57,7 @@ export async function POST() {
     // match nothing are reported back rather than registered under a name the
     // rest of the dashboard has never heard of.
     const masters = await readAll<{ code: string }>((a, b) =>
-      d.from("master_skus").select<{ code: string }[]>("code").range(a, b));
+      d.from("master_skus").select<{ code: string }[]>("code").order("code").range(a, b));
     const byKey = new Map(masters.map((m) => [skuKey(m.code), m.code]));
 
     const bySku = new Map<string, ScannedImage[]>();
@@ -71,7 +71,7 @@ export async function POST() {
     }
 
     const registered = await readAll<Row>((a, b) => d.from("listing_images")
-      .select<Row[]>("sku, drive_file_id, firm, catalog, folder_id, name, modified_time, status").range(a, b));
+      .select<Row[]>("sku, drive_file_id, firm, catalog, folder_id, name, modified_time, status").order("drive_file_id").range(a, b));
     const registeredBySku = new Map<string, Row[]>();
     for (const row of registered) {
       const list = registeredBySku.get(row.sku) ?? [];

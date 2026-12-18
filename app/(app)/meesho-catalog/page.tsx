@@ -19,8 +19,8 @@ export default async function MeeshoCatalogPage() {
         .select("id,firm_name,sku,catalog_id,product_name,selling_price,catalog_status,category,synced_at")
         .order("firm_name").order("sku").range(a, b)),
     readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
-      supabase.from("master_skus").select("code,category,shop_only").range(a, b)),
-    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").range(a, b)),
+      supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
+    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
   ]);
 
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));

@@ -23,20 +23,20 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
       supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),
     readAll<Mapping>((a, b) =>
-      supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+      supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").order("raw_sku").range(a, b)),
     readAll<ListingContent>((a, b) =>
-      supabase.from("sku_listings").select("sku,product_title,description,keywords,length_cm,width_cm,height_cm,weight_g").range(a, b)),
+      supabase.from("sku_listings").select("sku,product_title,description,keywords,length_cm,width_cm,height_cm,weight_g").order("sku").range(a, b)),
     readAll<{ sku: string; firm: string; status: string }>((a, b) =>
-      supabase.from("listing_images").select("sku,firm,status").eq("status", "active").range(a, b)),
+      supabase.from("listing_images").select("sku,firm,status").eq("status", "active").order("drive_file_id").range(a, b)),
     readAll<{ sku: string; items: unknown }>((a, b) =>
-      supabase.from("packaging_recipes").select("sku,items").range(a, b)),
+      supabase.from("packaging_recipes").select("sku,items").order("sku").range(a, b)),
     readAll<Material>((a, b) => supabase.from("packaging_materials").select(
       "id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size",
-    ).range(a, b)),
+    ).order("id").range(a, b)),
     readAll<{ sku: string; purchase_cost: number; margin_percent: number }>((a, b) =>
-      supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").range(a, b)),
+      supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").order("sku").range(a, b)),
     readAll<{ firm: string; sku: string; mapping: boolean }>((a, b) =>
-      supabase.from("flipkart_listing_skus").select("firm,sku,mapping").range(a, b)),
+      supabase.from("flipkart_listing_skus").select("firm,sku,mapping").order("firm").order("sku").range(a, b)),
     // Four columns of an order, not forty-five: this page counts dispatches by
     // SKU and never looks at the customer, the address or the risk notes.
     readOrderFactsInRange(from, to),

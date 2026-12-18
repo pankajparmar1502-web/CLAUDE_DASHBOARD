@@ -23,12 +23,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     readActiveState(),
     readParcelLabelsInRange(from, to),
     supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
-    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").range(a, b)),
+    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").order("raw_sku").range(a, b)),
     readAll<{ code: string; category: string | null }>((a, b) =>
-      supabase.from("master_skus").select("code,category").range(a, b)),
+      supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<ShopSaleRow>((a, b) =>
       supabase.from("shop_sales").select("id,sale_date,sku,category,qty,amount,customer_name,note")
-        .gte("sale_date", from).lte("sale_date", to).range(a, b)),
+        .gte("sale_date", from).lte("sale_date", to).order("id").range(a, b)),
   ]);
 
   const config = settings.data as AppSettingsRow | null;

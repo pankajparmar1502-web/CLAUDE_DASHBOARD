@@ -14,12 +14,12 @@ export default async function FlipkartCatalogPage() {
 
   const [accountsRaw, items, masters, mappings] = await Promise.all([
     readAll<{ id: string; firm_name: string; last_synced_at: string | null; last_sync_status: string; last_sync_error: string | null }>((a, b) =>
-      supabase.from("flipkart_accounts").select("id,firm_name,last_synced_at,last_sync_status,last_sync_error").range(a, b)),
+      supabase.from("flipkart_accounts").select("id,firm_name,last_synced_at,last_sync_status,last_sync_error").order("id").range(a, b)),
     readAll<{ id: string; account_id: string; listing_id: string; sku: string; fsn: string | null; product_name: string | null; selling_price: number | null; listing_status: string | null }>((a, b) =>
-      supabase.from("flipkart_catalog_items").select("id,account_id,listing_id,sku,fsn,product_name,selling_price,listing_status").range(a, b)),
+      supabase.from("flipkart_catalog_items").select("id,account_id,listing_id,sku,fsn,product_name,selling_price,listing_status").order("id").range(a, b)),
     readAll<{ code: string; category: string; shop_only: boolean }>((a, b) =>
-      supabase.from("master_skus").select("code,category,shop_only").range(a, b)),
-    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").range(a, b)),
+      supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
+    readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
   ]);
 
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));

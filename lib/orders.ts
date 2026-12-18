@@ -13,6 +13,15 @@ const PAGE = 1000;
  * it skips — fine for a few thousand rows, ruinous for a large table. For
  * those, use `readAllByKey`.
  */
+/**
+ * Read a whole table a page at a time.
+ *
+ * The query MUST carry a stable order on a unique column, or Postgres is free
+ * to hand back the rows in a different order for each page: a row then lands
+ * in two pages and is counted twice, while another is never read at all. That
+ * is not theoretical - one Flipkart order read twice showed a settlement of
+ * -1,526.92 against the -763.46 the file reported, exactly double.
+ */
 export async function readAll<T>(
   build: (from: number, to: number) => PromiseLike<unknown>,
   cap = 60000,
@@ -125,7 +134,7 @@ export async function readOrderFactsInRange(from: string, to: string): Promise<O
 
   const rows = scope
     ? await readAll<OrderFact>((a, b) =>
-        supabase.from("orders").select(FACT_COLUMNS).in("dispatch_month", scope.monthKeys).range(a, b))
+        supabase.from("orders").select(FACT_COLUMNS).in("dispatch_month", scope.monthKeys).order("id").range(a, b))
         .catch(async () => readOrderFacts())
     : await readOrderFacts();
 
@@ -141,7 +150,7 @@ export async function readOrdersInRange(from: string, to: string): Promise<Order
 
   const rows = scope
     ? await readAll<OrderRow>((a, b) =>
-        supabase.from("orders").select(ORDER_COLUMNS).in("dispatch_month", scope.monthKeys).range(a, b))
+        supabase.from("orders").select(ORDER_COLUMNS).in("dispatch_month", scope.monthKeys).order("id").range(a, b))
         .catch(async () => readAllOrders())
     : await readAllOrders();
 
@@ -169,9 +178,9 @@ export async function readActiveState(): Promise<ActiveState> {
   const supabase = await createClient();
   const [ex, rt] = await Promise.all([
     readAll<{ order_id: string | null }>((a, b) =>
-      supabase.from("order_exclusions").select("order_id").is("restored_at", null).range(a, b)),
+      supabase.from("order_exclusions").select("order_id").is("restored_at", null).order("id").range(a, b)),
     readAll<ActiveState["returns"][number]>((a, b) =>
-      supabase.from("order_returns").select("order_id,awb,restored_at,return_type,returned_at,condition").is("restored_at", null).range(a, b)),
+      supabase.from("order_returns").select("order_id,awb,restored_at,return_type,returned_at,condition").is("restored_at", null).order("id").range(a, b)),
   ]);
   return {
     excluded: new Set(ex.map((r) => r.order_id).filter((v): v is string => !!v)),
@@ -196,10 +205,10 @@ export async function readParcelLabelsInRange(from: string, to: string): Promise
   const scope = dispatchScope(from, to);
   const columns = "order_number,awb,platform,drive_path";
   if (!scope) {
-    return readAll((a, b) => supabase.from("order_parcel_labels").select(columns).range(a, b));
+    return readAll((a, b) => supabase.from("order_parcel_labels").select(columns).order("id").range(a, b));
   }
   const rows = await readAll<ParcelLabel>((a, b) =>
-    supabase.from("order_parcel_labels").select(columns).in("dispatch_month", scope.monthKeys).range(a, b));
+    supabase.from("order_parcel_labels").select(columns).in("dispatch_month", scope.monthKeys).order("id").range(a, b));
   // The month prefilter is deliberately wider than the range, and a parcel map
   // is keyed on order number alone — so an order dispatched twice in the same
   // month would otherwise lend its other day's tracking number to this one.
