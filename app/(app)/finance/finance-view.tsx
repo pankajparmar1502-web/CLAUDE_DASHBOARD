@@ -389,6 +389,24 @@ export function FinanceView(props: {
   }), { lines: 0, orders: 0, settlement: 0, commission: 0, fixed_fee: 0, collection_fee: 0, shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, fines: 0, compensation: 0, other: 0 }),
   [payoutRows]);
 
+  /**
+   * The platform split under a card's total, biggest first: "Flipkart -1,200 - Meesho -150".
+   * Only platforms that actually carry some of this amount appear, and nothing is
+   * shown when a single platform carries all of it - the card already says that.
+   */
+  const splitCaption = (read: (p: PayoutGroup) => number) => {
+    const m = new Map<string, number>();
+    for (const p of payoutRows) {
+      const v = read(p);
+      if (!v) continue;
+      m.set(p.platform || "Unknown", (m.get(p.platform || "Unknown") ?? 0) + v);
+    }
+    const parts = [...m.entries()].filter(([, v]) => v !== 0)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    if (parts.length < 2) return undefined;
+    return parts.map(([name, v]) => `${name} ${rupees(v)}`).join("  \u2014  ");
+  };
+
   const settlementTotals = useMemo(() => {
     const m = new Map<string, { files: number; lines: number }>();
     for (const f of props.files) {
@@ -566,6 +584,7 @@ export function FinanceView(props: {
 
           <div className="mb-2 grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4">
             <MoneyCard label="Net settlement" value={payoutTotal.settlement} strong
+              caption={splitCaption((p) => p.settlement)}
               selected={payPart === "settlement"} onClick={() => setPayPart(payPart === "settlement" ? null : "settlement")} />
             {/* One card for what Flipkart charges on an order. The file splits it
                 into commission and a fixed fee, but the commission is a rounding
@@ -574,6 +593,7 @@ export function FinanceView(props: {
                 almost all of it. Summed rather than swapped, or the fixed fee
                 would drop off the screen once the re-read has run. */}
             <MoneyCard label="Fixed fee" value={payoutTotal.commission + payoutTotal.fixed_fee}
+              caption={splitCaption((p) => p.commission + p.fixed_fee)}
               selected={payPart === "commission"} onClick={() => setPayPart(payPart === "commission" ? null : "commission")} />
             {/* Flipkart has the column but has never charged one - nil across a
                 whole month of 987 lines - and Meesho has no such fee at all. It
@@ -581,19 +601,26 @@ export function FinanceView(props: {
                 card only appears if there is something in it. */}
             {payoutTotal.collection_fee !== 0 && (
               <MoneyCard label="Collection fee" value={payoutTotal.collection_fee}
+                caption={splitCaption((p) => p.collection_fee)}
                 selected={payPart === "collection_fee"} onClick={() => setPayPart(payPart === "collection_fee" ? null : "collection_fee")} />
             )}
             <MoneyCard label="Shipping & collection fee" value={payoutTotal.shipping}
+              caption={splitCaption((p) => p.shipping)}
               selected={payPart === "shipping"} onClick={() => setPayPart(payPart === "shipping" ? null : "shipping")} />
             <MoneyCard label="Return shipping" value={payoutTotal.return_charges}
+              caption={splitCaption((p) => p.return_charges)}
               selected={payPart === "return_charges"} onClick={() => setPayPart(payPart === "return_charges" ? null : "return_charges")} />
             <MoneyCard label="Advertisement" value={payoutTotal.ads}
+              caption={splitCaption((p) => p.ads)}
               selected={payPart === "ads"} onClick={() => setPayPart(payPart === "ads" ? null : "ads")} />
             <MoneyCard label="Platform recovery" value={payoutTotal.recovery}
+              caption={splitCaption((p) => p.recovery)}
               selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />
             <MoneyCard label="Platform fines" value={payoutTotal.fines}
+              caption={splitCaption((p) => p.fines)}
               selected={payPart === "fines"} onClick={() => setPayPart(payPart === "fines" ? null : "fines")} />
             <MoneyCard label="Compensation" value={payoutTotal.compensation}
+              caption={splitCaption((p) => p.compensation)}
               selected={payPart === "compensation"} onClick={() => setPayPart(payPart === "compensation" ? null : "compensation")} />
           </div>
 
