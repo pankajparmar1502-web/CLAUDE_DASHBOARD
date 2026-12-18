@@ -313,13 +313,43 @@ export function ReportsView(props: {
     return [...map.entries()];
   }, [filtered]);
 
-  /** Category pills, counted over the Master SKUs actually dispatched. */
+  /**
+   * Category pills: how many Master SKUs the category holds, and how many
+   * orders actually brought one.
+   *
+   * Orders are counted by order number, not by line, because one order can
+   * carry several SKUs of the same category and is still one order. An order
+   * holding two categories counts under both, which is what "orders from this
+   * category" means.
+   */
   const packCategories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const [, v] of packingAll) counts.set(v.category, (counts.get(v.category) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) =>
-      a[0] === "Uncategorized" ? 1 : b[0] === "Uncategorized" ? -1 : a[0].localeCompare(b[0]));
-  }, [packingAll]);
+    const skus = new Map<string, number>();
+    for (const [, v] of packingAll) skus.set(v.category, (skus.get(v.category) ?? 0) + 1);
+
+    const orders = new Map<string, Set<string>>();
+    for (const r of filtered) {
+      const name = r.category || "Uncategorized";
+      const set = orders.get(name) ?? new Set<string>();
+      set.add(r.order_number);
+      orders.set(name, set);
+    }
+
+    return [...skus.entries()]
+      .map(([name, n]) => [name, n, orders.get(name)?.size ?? 0] as const)
+      .sort((a, b) =>
+        a[0] === "Uncategorized" ? 1 : b[0] === "Uncategorized" ? -1 : a[0].localeCompare(b[0]));
+  }, [packingAll, filtered]);
+
+  /** Every distinct order in range, however many categories it spans. */
+  const packOrderCount = useMemo(
+    () => new Set(filtered.map((r) => r.order_number)).size, [filtered]);
+
+  /** The same count for whatever category is selected, so the line agrees with the pill. */
+  const packShownOrders = useMemo(() => {
+    if (!packCategory) return packOrderCount;
+    return new Set(filtered.filter((r) => (r.category || "Uncategorized") === packCategory)
+      .map((r) => r.order_number)).size;
+  }, [filtered, packCategory, packOrderCount]);
 
   const packing = useMemo(() => {
     const rows = packCategory ? packingAll.filter(([, v]) => v.category === packCategory) : packingAll;
@@ -616,11 +646,12 @@ export function ReportsView(props: {
             <>
               <div className="mb-3 flex flex-wrap items-center gap-1.5">
                 <Pill active={!packCategory} onClick={() => setPackCategory("")}>
-                  All Categories
+                  All Categories <span className="opacity-60">&mdash; {count(packOrderCount)} orders</span>
                 </Pill>
-                {packCategories.map(([name, n]) => (
-                  <Pill key={name} active={packCategory === name} onClick={() => setPackCategory(name)}>
-                    {name} <span className="opacity-60">({count(n)})</span>
+                {packCategories.map(([name, n, orders]) => (
+                  <Pill key={name} active={packCategory === name} onClick={() => setPackCategory(name)}
+                    title={`${count(n)} Master SKUs · ${count(orders)} orders carried one`}>
+                    {name} <span className="opacity-60">({count(n)}) &mdash; {count(orders)} orders</span>
                   </Pill>
                 ))}
               </div>
@@ -640,7 +671,10 @@ export function ReportsView(props: {
               <p className="mb-3 text-[13px] text-ink-600">
                 {folder.length ? folder.join(" / ") : "All folders"}
                 {"  ·  "}Dispatch dates {props.from} to {props.to}
-                {"  ·  "}<strong className="tabular text-ink-900">{count(packing.reduce((n, [, v]) => n + v.orders, 0))}</strong> orders
+                {/* Counted by order number: the per-SKU figures beside each row
+                    are lines, and adding those would count an order once per
+                    SKU it carried. */}
+                {"  ·  "}<strong className="tabular text-ink-900">{count(packShownOrders)}</strong> orders
                 {"  ·  "}<strong className="tabular text-ink-900">{count(packing.reduce((n, [, v]) => n + v.qty, 0))}</strong> units
               </p>
 
