@@ -35,7 +35,7 @@ export const PART_LABEL: Record<PayoutPart, string> = {
   shipping: "Shipping & collection fee",
   return_charges: "Return shipping",
   ads: "Advertisement",
-  recovery: "Platform recovery",
+  recovery: "Affiliate / influencer fee",
   fines: "Platform fines",
   compensation: "Compensation",
 };
@@ -720,7 +720,13 @@ export function FinanceView(props: {
             <MoneyCard label="Return shipping" value={payoutTotal.return_charges}
               caption={splitCaption((p) => p.return_charges)}
               selected={payPart === "return_charges"} onClick={() => setPayPart(payPart === "return_charges" ? null : "return_charges")} />
-            <MoneyCard label="Platform recovery" value={payoutTotal.recovery}
+            {/* Meesho's own Recovery Reason column names this on every row:
+                "Affiliate Fee" - the cut taken when an affiliate or influencer
+                link brought the sale. Checked across July, October, November
+                and December files; the only other reason seen is a commission
+                on sales from short videos in the app, two rows and five
+                rupees in all. Flipkart has nothing of the kind. */}
+            <MoneyCard label="Affiliate / influencer fee" value={payoutTotal.recovery}
               caption={splitCaption((p) => p.recovery)}
               selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />
             <MoneyCard label="Compensation" value={payoutTotal.compensation}

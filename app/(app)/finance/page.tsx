@@ -46,7 +46,7 @@ function reasonOf(l: SettlementLine, value: number): string {
   }
   if (Number(l.sale_return ?? 0) < 0) return "Refunded";
   if (Number(l.return_charges ?? 0) < 0) return "Return shipping";
-  if (Number(l.recovery ?? 0) < 0) return "Platform recovery";
+  if (Number(l.recovery ?? 0) < 0) return "Affiliate fee";
   return "Fees above the sale";
 }
 
@@ -63,7 +63,7 @@ function creditOf(l: SettlementLine): string {
     return Number(l.sale_return ?? 0) < 0 ? "Sale, part returned" : "Sale";
   }
   if (Number(l.other ?? 0) > 0) return "Offer adjustment";
-  if (Number(l.recovery ?? 0) > 0) return "Recovery reversed";
+  if (Number(l.recovery ?? 0) > 0) return "Affiliate fee reversed";
   if (Number(l.sale_return ?? 0) > 0) return "Refund reversed";
   return "Other credit";
 }
@@ -274,7 +274,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     // months - so a bare number in the Order column read as a single enormous
     // order. The reference is kept, with a word in front of it saying what it is.
     const NOT_AN_ORDER: Record<string, string> = {
-      ads: "Ads campaign", fines: "Fine", recovery: "Recovery",
+      ads: "Ads campaign", fines: "Fine", recovery: "Affiliate fee",
       services: "Service", rebate: "Rebate",
     };
 
