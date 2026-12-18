@@ -794,6 +794,9 @@ export function FinanceView(props: {
                         </button>
                       );
                     })}
+                    <span className="self-center text-[11px] text-ink-400">
+                      each order sits under its single biggest reason
+                    </span>
                   </div>
                 ) : null}
 
