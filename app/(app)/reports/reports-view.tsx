@@ -135,10 +135,15 @@ function UndoButton({ onClick, label, text = "Undo", confirm }: {
   );
 }
 
-function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function Pill({ active, onClick, children, title }: {
+  active: boolean; onClick: () => void; children: React.ReactNode;
+  /** Hover text, for a pill whose short label leaves something unsaid. */
+  title?: string;
+}) {
   return (
     <button
       onClick={onClick}
+      title={title}
       className={active
         ? "rounded-md border border-transparent bg-brand-700 px-3 py-1.5 text-[13px] font-medium text-white"
         : "rounded-md border border-ink-200 bg-white px-3 py-1.5 text-[13px] font-medium text-ink-600 hover:bg-ink-100 hover:text-ink-900"}
