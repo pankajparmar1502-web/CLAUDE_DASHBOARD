@@ -412,7 +412,14 @@ export function FinanceView(props: {
     }
     const parts = [...m.entries()].filter(([, v]) => v !== 0)
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-    if (parts.length < 2) return undefined;
+    if (!parts.length) return undefined;
+    // With several platforms in view, one of them carrying the whole amount is
+    // worth saying out loud: Flipkart reports no shipping fee at all, so that
+    // card is Meesho's alone and looked like a gap until it said so.
+    const inView = new Set(payoutRows.map((p) => p.platform || "Unknown"));
+    if (parts.length === 1) {
+      return inView.size > 1 && parts[0] ? `${parts[0][0]} only` : undefined;
+    }
     return parts.map(([name, v]) => `${name} ${rupees(v)}`).join("  \u2014  ");
   };
 
