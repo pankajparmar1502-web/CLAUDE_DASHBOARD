@@ -657,7 +657,7 @@ export function FinanceView(props: {
                   <Table>
                     <thead><tr>
                       <Th>Order</Th><Th>SKU</Th><Th>Paid on</Th><Th>Account</Th>
-                      <Th className="text-right">Lines</Th><Th className="text-right">Amount</Th>
+                      <Th className="text-right">Amount</Th>
                       <Th className="text-right">Share</Th>
                     </tr></thead>
                     <tbody>
@@ -667,7 +667,6 @@ export function FinanceView(props: {
                           <Td className="sku text-ink-600">{r.sku}</Td>
                           <Td className="text-ink-600">{r.day ? prettyDay(r.day) : <span className="text-ink-300">&mdash;</span>}</Td>
                           <Td className="text-ink-600">{r.account || <span className="text-ink-300">&mdash;</span>}</Td>
-                          <Td className="tabular text-right">{count(r.lines)}</Td>
                           <Td className="tabular text-right font-medium"><Money v={r.value} /></Td>
                           <Td className="tabular text-right text-ink-500">
                             {partTotal ? `${Math.round((100 * r.value) / partTotal)}%` : "\u2014"}
@@ -675,7 +674,7 @@ export function FinanceView(props: {
                         </Tr>
                       ))}
                       {!partRows.length ? (
-                        <Empty colSpan={7}>
+                        <Empty colSpan={6}>
                           {partQuery.trim()
                             ? "No order here matches that. The panel lists the thousand largest, so try a shorter date range."
                             : "Nothing under this heading in the chosen range."}
