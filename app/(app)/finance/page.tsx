@@ -227,8 +227,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       services: "Service", rebate: "Rebate",
     };
 
-    type Row = { order: string; skus: Set<string>; kinds: Set<string>; day: string; account: string; value: number; lines: number };
-    const out: Record<string, { order: string; sku: string; day: string; account: string; value: number; lines: number }[]> = {};
+    type Row = { order: string; skus: Set<string>; kinds: Set<string>; day: string; firm: string; platform: string; account: string; value: number; lines: number };
+    const out: Record<string, { order: string; sku: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
 
     for (const [part, read] of Object.entries(parts)) {
       const m = new Map<string, Row>();
@@ -240,6 +240,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         const order = l.ref?.trim() || `(no order) ${day}`;
         const e = m.get(order) ?? {
           order, skus: new Set<string>(), kinds: new Set<string>(), day,
+          firm: l.firm || "Unassigned", platform: l.platform || "Unknown",
           account: `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`,
           value: 0, lines: 0,
         };
@@ -261,19 +262,23 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         const label = kinds.length === 1 && kinds[0] ? NOT_AN_ORDER[kinds[0]] : undefined;
         return {
           order: label ? `${label} ${r.order}` : r.order,
-          sku, day: r.day, account: r.account, value: r.value, lines: r.lines,
+          sku, day: r.day, firm: r.firm, platform: r.platform,
+          account: r.account, value: r.value, lines: r.lines,
         };
       };
 
       // Biggest money first, whichever way it ran.
       const rows = [...m.values()].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
       // Generous, so the panel's search has the whole of a normal month to look
-      // through; a wider range falls back to the largest and says so.
-      const TOP = 1000;
+      // through even once the firm and platform pickers have narrowed it; a
+      // wider range falls back to the largest and says so. A month runs to
+      // about 2,700 references across every firm, so this holds most of one.
+      const TOP = 2500;
       if (rows.length > TOP) {
         const rest = rows.slice(TOP);
         out[part] = [...rows.slice(0, TOP).map(shape), {
-          order: `Everything else (${rest.length} orders)`, sku: "\u2014", day: "", account: "",
+          order: `Everything else (${rest.length} orders)`, sku: "\u2014", day: "",
+          firm: "", platform: "", account: "",
           value: rest.reduce((a, r) => a + r.value, 0),
           lines: rest.reduce((a, r) => a + r.lines, 0),
         }];

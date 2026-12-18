@@ -67,7 +67,8 @@ export type PricingRow = {
 /** Average received per delivered unit, for one firm or one marketplace. */
 /** One order's share of a payout card; advertising and fines fall back to the day paid. */
 export type PartDetailRow = {
-  order: string; sku: string; day: string; account: string; value: number; lines: number;
+  order: string; sku: string; day: string; firm: string; platform: string;
+  account: string; value: number; lines: number;
 };
 
 export type DeliveredRow = {
@@ -297,7 +298,15 @@ export function FinanceView(props: {
   const [partQuery, setPartQuery] = useState("");
   // A term left over from the last card would silently cut down the next one.
   useEffect(() => { setPartQuery(""); }, [payPart]);
-  const allPartRows = payPart ? (props.payoutDetail[payPart] ?? []) : [];
+  // The pickers above the cards must reach the panel too, or a card showing one
+  // firm's money opens on to every firm's orders. The tail row ("Everything
+  // else") carries no firm, so it only survives when nothing is being filtered.
+  const allPartRows = useMemo(() => {
+    const rows = payPart ? (props.payoutDetail[payPart] ?? []) : [];
+    if (!payPlatform && !payFirm) return rows;
+    return rows.filter((r) =>
+      (!payPlatform || r.platform === payPlatform) && (!payFirm || r.firm === payFirm));
+  }, [props.payoutDetail, payPart, payPlatform, payFirm]);
   // The share is read against the whole card, not against whatever the search left.
   const partTotal = allPartRows.reduce((a, r) => a + r.value, 0);
   const partRows = useMemo(() => {
