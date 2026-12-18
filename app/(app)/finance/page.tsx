@@ -8,7 +8,7 @@ import {
   settlementVsPrice, mappingSkuKeys, type PricingInput, type Cell,
 } from "@/lib/pricing";
 import { resolveRange, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
-import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow } from "./finance-view";
+import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow, type PayoutSummaryRow } from "./finance-view";
 
 export const dynamic = "force-dynamic";
 
@@ -259,6 +259,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
     type Row = { order: string; skus: Set<string>; kinds: Set<string>; reasons: Map<string, number>; day: string; firm: string; platform: string; account: string; value: number; lines: number };
     const out: Record<string, { order: string; sku: string; reason: string; reasonKey: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
+    // Counted over every order, not just the ones the panel lists. The table
+    // shows the largest few thousand; the chips above it must still add up to
+    // the card, or the screen contradicts itself.
+    const summary: Record<string, PayoutSummaryRow[]> = {};
 
     for (const [part, read] of Object.entries(parts)) {
       const m = new Map<string, Row>();
@@ -312,6 +316,27 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
       // Biggest money first, whichever way it ran.
       const rows = [...m.values()].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+
+      const buckets = new Map<string, PayoutSummaryRow>();
+      for (const r of rows) {
+        const key = `${r.firm}|${r.platform}`;
+        const b = buckets.get(key) ?? {
+          firm: r.firm, platform: r.platform,
+          plus: 0, plusRows: 0, minus: 0, minusRows: 0, reasons: [],
+        };
+        if (r.value > 0) { b.plus += r.value; b.plusRows += 1; }
+        if (r.value < 0) {
+          b.minus += r.value; b.minusRows += 1;
+          const why = [...r.reasons.entries()].sort((a, c) => a[1] - c[1])[0]?.[0] ?? "";
+          if (why) {
+            const hit = b.reasons.find((x) => x.reason === why);
+            if (hit) { hit.total += r.value; hit.rows += 1; }
+            else b.reasons.push({ reason: why, total: r.value, rows: 1 });
+          }
+        }
+        buckets.set(key, b);
+      }
+      summary[part] = [...buckets.values()];
       // Generous, so the panel's search has the whole of a normal month to look
       // through even once the firm and platform pickers have narrowed it; a
       // wider range falls back to the largest and says so. A month runs to
@@ -328,8 +353,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       } else {
         out[part] = rows.map(shape);
       }
+
     }
-    return out;
+    return { out, summary };
   })();
 
   const pricing: PricingRow[] = masters.map((m) => {
@@ -476,7 +502,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       expenses={expenses}
       files={files}
       payout={payoutGroups}
-      payoutDetail={payoutDetail}
+      payoutDetail={payoutDetail.out}
+      payoutSummary={payoutDetail.summary}
       pricing={pricing}
       skuSettlement={skuSettlement}
       delivered={delivered}

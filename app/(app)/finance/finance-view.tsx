@@ -66,6 +66,13 @@ export type PricingRow = {
 };
 /** Average received per delivered unit, for one firm or one marketplace. */
 /** One order's share of a payout card; advertising and fines fall back to the day paid. */
+/** One firm-and-platform's share of a card, counted over every order in range. */
+export type PayoutSummaryRow = {
+  firm: string; platform: string;
+  plus: number; plusRows: number; minus: number; minusRows: number;
+  reasons: { reason: string; total: number; rows: number }[];
+};
+
 export type PartDetailRow = {
   order: string; sku: string; reason: string; reasonKey: string; day: string;
   firm: string; platform: string; account: string; value: number; lines: number;
@@ -223,6 +230,7 @@ export function FinanceView(props: {
   expenses: ExpenseRow[]; files: SettlementFileRow[]; payout: PayoutGroup[];
   pricing: PricingRow[]; skuSettlement: SkuSettlementRow[];
   payoutDetail: Record<string, PartDetailRow[]>;
+  payoutSummary: Record<string, PayoutSummaryRow[]>;
   delivered: { firms: DeliveredRow[]; platforms: DeliveredRow[] };
   categories: string[]; margins: { category: string; margin: number; mapping: number }[];
 }) {
@@ -335,26 +343,44 @@ export function FinanceView(props: {
     return rows.filter((r) =>
       (!payPlatform || r.platform === payPlatform) && (!payFirm || r.firm === payFirm));
   }, [props.payoutDetail, payPart, payPlatform, payFirm]);
+  /**
+   * The chips read the whole card, the table lists the largest few thousand.
+   * Adding up only what the table holds made the chips disagree with the card
+   * above them whenever the range ran past a couple of thousand orders.
+   */
+  const partSummary = useMemo(() => {
+    const rows = (payPart ? (props.payoutSummary[payPart] ?? []) : []).filter((b) =>
+      (!payPlatform || b.platform === payPlatform) && (!payFirm || b.firm === payFirm));
+    const reasons = new Map<string, { total: number; rows: number }>();
+    let plus = 0, plusRows = 0, minus = 0, minusRows = 0;
+    for (const b of rows) {
+      plus += b.plus; plusRows += b.plusRows; minus += b.minus; minusRows += b.minusRows;
+      for (const r of b.reasons) {
+        const e = reasons.get(r.reason) ?? { total: 0, rows: 0 };
+        e.total += r.total; e.rows += r.rows;
+        reasons.set(r.reason, e);
+      }
+    }
+    return {
+      plus, plusRows, minus, minusRows,
+      reasons: [...reasons.entries()].sort((a, b) => a[1].total - b[1].total),
+    };
+  }, [props.payoutSummary, payPart, payPlatform, payFirm]);
+
   // The share is read against the whole card, not against whatever the search
   // or the plus/minus filter left.
-  const partTotal = allPartRows.reduce((a, r) => a + r.value, 0);
-  const partPlus = allPartRows.reduce((a, r) => (r.value > 0 ? a + r.value : a), 0);
-  const partMinus = allPartRows.reduce((a, r) => (r.value < 0 ? a + r.value : a), 0);
+  const partTotal = partSummary.plus + partSummary.minus;
+  const partPlus = partSummary.plus;
+  const partMinus = partSummary.minus;
   /** Every reason money left, heaviest first, with what each one took. */
-  const partReasons = useMemo(() => {
-    const m = new Map<string, { total: number; rows: number }>();
-    for (const r of allPartRows) {
-      if (r.value >= 0 || !r.reasonKey) continue;
-      const e = m.get(r.reasonKey) ?? { total: 0, rows: 0 };
-      e.total += r.value; e.rows += 1;
-      m.set(r.reasonKey, e);
-    }
-    return [...m.entries()].sort((a, b) => a[1].total - b[1].total);
-  }, [allPartRows]);
+  const partReasons = partSummary.reasons;
 
   const partRows = useMemo(() => {
     const q = partQuery.trim().toLowerCase();
     return allPartRows.filter((r) => {
+      // The tail row is a net of many orders, in and out together, so it
+      // belongs to no sign and no reason.
+      if ((partSign || partReason) && !r.account) return false;
       if (partSign === "plus" && r.value <= 0) return false;
       if (partSign === "minus" && r.value >= 0) return false;
       if (partReason && r.reasonKey !== partReason) return false;
@@ -710,14 +736,14 @@ export function FinanceView(props: {
                     already a card, and the table below it is the point. */}
                 <div className="mb-3 flex flex-wrap gap-2">
                   <SignChip tone="ok" label="Money in" value={partPlus}
-                    note={`${count(allPartRows.filter((r) => r.value > 0).length)} paid us`}
+                    note={`${count(partSummary.plusRows)} paid us`}
                     on={partSign === "plus"}
                     onClick={() => {
                       setPartReason("");
                       setPartSign(partSign === "plus" ? "" : "plus");
                     }} />
                   <SignChip tone="danger" label="Money out" value={partMinus}
-                    note={`${count(allPartRows.filter((r) => r.value < 0).length)} cost us`}
+                    note={`${count(partSummary.minusRows)} cost us`}
                     on={partSign === "minus"} onClick={() => setPartSign(partSign === "minus" ? "" : "minus")} />
                 </div>
 
