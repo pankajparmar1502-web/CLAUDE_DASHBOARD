@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExportButtons } from "@/components/export-buttons";
+import { CatalogImport } from "./catalog-import";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { Donut, StackedRows } from "@/components/ui/charts";
 import { TabStrip } from "@/components/ui/tabs";
@@ -45,6 +46,10 @@ export function CatalogView({ platform, rows, pending, accounts }: {
   const blocked = rows.filter((r) => r.status === "Blocked").length;
   const outOfStock = rows.filter((r) => r.status === "Out of Stock").length;
   const catalogs = new Set(rows.map((r) => r.catalogId).filter(Boolean)).size;
+  // A catalog holds several SKUs, so "452 live" and "315 live catalogs" are
+  // both true and people ask for whichever one they are working from.
+  const catalogsWhere = (keep: (status: string) => boolean) =>
+    new Set(rows.filter((r) => keep(r.status)).map((r) => r.catalogId).filter(Boolean)).size;
 
   const exportTable = () => ({
     title: `${platform} catalog`, name: `${platform.toLowerCase()}-catalog`,
@@ -110,11 +115,25 @@ export function CatalogView({ platform, rows, pending, accounts }: {
         actions={<ExportButtons build={exportTable} />}
       />
 
+      <Card className="mb-4">
+        <CardHeader><CardTitle>Import a catalog export</CardTitle></CardHeader>
+        <CardBody>
+          <p className="mb-3 text-[12px] text-ink-500">
+            Supplier panel &rarr; Catalogs &rarr; Download, then pick the file here. Live, blocked and
+            out-of-stock counts come straight from it. A status you set by hand in this app is kept.
+          </p>
+          <CatalogImport firms={accounts} />
+        </CardBody>
+      </Card>
+
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label="Catalogs / SKUs" value={<span>{count(catalogs)} <span className="text-ink-300">/</span> {count(rows.length)}</span>} />
-        <StatCard label="Live" value={count(live)} tone="ok" />
-        <StatCard label="Blocked" value={count(blocked)} tone={blocked ? "warn" : "default"} />
-        <StatCard label="Out of stock" value={count(outOfStock)} tone={outOfStock ? "warn" : "default"} />
+        <StatCard label="Live" value={count(live)} tone="ok"
+          caption={`${count(catalogsWhere((x) => LIVE.includes(x)))} catalogs`} />
+        <StatCard label="Blocked" value={count(blocked)} tone={blocked ? "warn" : "default"}
+          caption={`${count(catalogsWhere((x) => x === "Blocked"))} catalogs`} />
+        <StatCard label="Out of stock" value={count(outOfStock)} tone={outOfStock ? "warn" : "default"}
+          caption={`${count(catalogsWhere((x) => x === "Out of Stock"))} catalogs`} />
         <StatCard label="Not listed" value={count(pending.length)} tone={pending.length ? "warn" : "default"} caption="Across all accounts" />
       </div>
 
