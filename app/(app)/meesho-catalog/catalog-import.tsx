@@ -42,6 +42,25 @@ export function CatalogImport({ firms }: { firms: string[] }) {
       const { read: readBook, utils } = await import("xlsx");
       const book = readBook(await f.arrayBuffer(), { type: "array" });
       const sheet = book.Sheets[book.SheetNames[0]!]!;
+
+      // Meesho's inventory file declares its range as A3:K128, leaving the two
+      // heading rows outside it. A reader that trusts that range sees the
+      // first product as the headings. The range is rebuilt from the cells
+      // that are actually there.
+      let min = { r: Infinity, c: Infinity };
+      let max = { r: -1, c: -1 };
+      for (const key of Object.keys(sheet)) {
+        if (key.startsWith("!")) continue;
+        const { r, c } = utils.decode_cell(key);
+        if (r < min.r) min.r = r;
+        if (c < min.c) min.c = c;
+        if (r > max.r) max.r = r;
+        if (c > max.c) max.c = c;
+      }
+      if (max.r >= 0) {
+        sheet["!ref"] = utils.encode_range({ s: { r: min.r, c: min.c }, e: { r: max.r, c: max.c } });
+      }
+
       const grid = utils.sheet_to_json<unknown[]>(sheet, { header: 1, blankrows: false, defval: null });
       const parsed = parseCatalogGrid(grid);
       setHeaders(parsed.headers);
