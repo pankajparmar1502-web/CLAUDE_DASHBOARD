@@ -31,6 +31,10 @@ export type ParsedLine = {
   return_type: string | null;
   /** Units on the line, which is what makes a large fee read as fair or not. */
   quantity: number | null;
+  /** What a reverse-shipping slab is chosen by: weight, and how far it went. */
+  dead_weight: number | null;
+  volumetric_weight: number | null;
+  shipping_zone: string | null;
   sale: number;
   sale_return: number;
   commission: number;
@@ -55,6 +59,7 @@ const EMPTY: Omit<ParsedLine, "kind"> = {
   shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0,
   return_type: null,
   quantity: null,
+  dead_weight: null, volumetric_weight: null, shipping_zone: null,
   settlement: 0, reported_settlement: null,
 };
 
@@ -192,6 +197,10 @@ function parseFlipkart(wb: XLSX.WorkBook): ParsedLine[] {
           // Logistics Return is an RTO, a Customer Return is the buyer
           // sending it back after delivery.
           return_type: c.text(row, "Return Type"),
+          // The three facts a reverse-shipping slab is picked by.
+          dead_weight: c.money(row, "Dead Weight") || null,
+          volumetric_weight: c.money(row, "Volumetric Weight") || null,
+          shipping_zone: c.text(row, "Shipping Zone"),
           sale: c.moneyAt(row, saleCol),
           sale_return: c.money(row, "Refund"),
           commission: c.money(row, "Commission"),
@@ -399,4 +408,4 @@ export function parseSettlementFile(
 }
 
 /** The parser that wrote a row, so a re-read replaces only its own earlier work. */
-export const PARSER_VERSION = 4;
+export const PARSER_VERSION = 5;
