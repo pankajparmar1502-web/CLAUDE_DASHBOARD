@@ -171,6 +171,9 @@ export function ReportsView(props: {
   const [skuMetric, setSkuMetric] = useState<Metric>("orders");
   const [stateMetric, setStateMetric] = useState<Metric>("orders");
   const [packCategory, setPackCategory] = useState("");
+  // The search above the tabs looks through dispatched orders; a return is a
+  // different record, with its own order number and AWB, so it gets its own.
+  const [returnQuery, setReturnQuery] = useState("");
   const [packSort, setPackSort] = useState<"units-desc" | "units-asc" | "orders-desc" | "orders-asc">("units-desc");
 
   const tree = useMemo(() => buildTree(rows), [rows]);
@@ -195,6 +198,14 @@ export function ReportsView(props: {
       );
     });
   }, [rows, query, payment, risk, folder]);
+
+  const shownReturns = useMemo(() => {
+    const q = returnQuery.trim().toLowerCase();
+    if (!q) return returns;
+    return returns.filter((r) => [
+      r.order_number, r.awb, r.sku, r.customer, r.type, r.condition, r.platform, r.firm,
+    ].some((v) => (v ?? "").toLowerCase().includes(q)));
+  }, [returns, returnQuery]);
 
   const totals = useMemo(() => {
     let units = 0, revenue = 0, tax = 0, cod = 0, prepaid = 0;
@@ -733,11 +744,30 @@ export function ReportsView(props: {
           {tab === "returns" && (
             <>
               <AddReturnForm />
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <div className="relative min-w-56 flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+                <Input value={returnQuery} onChange={(e) => setReturnQuery(e.target.value)}
+                  placeholder="Search order number, AWB, SKU, customer, firm"
+                  className="h-8 pl-8 text-[13px]" />
+              </div>
+              <span className="tabular text-[12px] text-ink-500">
+                {returnQuery.trim()
+                  ? `${count(shownReturns.length)} of ${count(returns.length)}`
+                  : `${count(returns.length)} returns`}
+              </span>
+              {returnQuery.trim() ? (
+                <button type="button" onClick={() => setReturnQuery("")}
+                  className="rounded-input border border-ink-200 px-2 py-1 text-[12px] text-ink-600 hover:border-ink-300">
+                  Clear
+                </button>
+              ) : null}
+            </div>
             <TableWrap>
               <Table>
                 <thead><tr><Th>Received</Th><Th>Order no.</Th><Th>AWB</Th><Th>Type</Th><Th>Condition</Th><Th>Platform</Th><Th>Firm</Th><Th>SKU</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
                 <tbody>
-                  {returns.slice(0, CAP).map((r) => (
+                  {shownReturns.slice(0, CAP).map((r) => (
                     <Tr key={r.id}>
                       <Td className="whitespace-nowrap">{prettyDay(r.received)}</Td>
                       <Td><span className="sku">{r.order_number || "—"}</span></Td>
@@ -752,7 +782,13 @@ export function ReportsView(props: {
                       </Td>
                     </Tr>
                   ))}
-                  {!returns.length ? <Empty colSpan={10}>No returns received in this range.</Empty> : null}
+                  {!shownReturns.length ? (
+                    <Empty colSpan={10}>
+                      {returnQuery.trim()
+                        ? "No return here matches that."
+                        : "No returns received in this range."}
+                    </Empty>
+                  ) : null}
                 </tbody>
               </Table>
             </TableWrap>
