@@ -16,6 +16,7 @@ type ChargedLine = {
   ref: string | null; sku: string | null; payment_date: string | null;
   return_charges: number | null; sale: number | null;
   commission: number | null; fixed_fee: number | null; return_type: string | null;
+  sub_category: string | null;
   dead_weight: number | null; volumetric_weight: number | null; shipping_zone: string | null;
 };
 
@@ -30,12 +31,12 @@ export default async function TeamBreakdownPage() {
         .order("member").order("sort_order").order("title").range(a, b)),
     readAll<ChargedLine>((a, b) =>
       supabase.from("settlement_lines")
-        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,dead_weight,volumetric_weight,shipping_zone")
+        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,dead_weight,volumetric_weight,shipping_zone")
         .eq("kind", "order").gt("sale", 0)
         .order("id").range(a, b)),
     readAll<RateSlab>((a, b) =>
       supabase.from("shipping_rate_cards")
-        .select("platform,category,fee_type,percent,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step")
+        .select("platform,sub_category,category,fee_type,percent,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step")
         .order("platform").order("category").order("weight_from").range(a, b)),
     readAll<{ code: string; category: string }>((a, b) =>
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
@@ -53,9 +54,14 @@ export default async function TeamBreakdownPage() {
    */
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
   const categoryOf = new Map(masters.map((m) => [m.code, m.category]));
+  // Keyed on the marketplace's own sub-category, which it writes on every
+  // order row. Keying on our category instead put garden sprayers on the plant
+  // container card and made almost every row look overcharged.
+  const norm = (v: string | null) => (v ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
   const byCategory = new Map<string, RateSlab[]>();
   for (const c of cards) {
-    const key = `${c.platform.toLowerCase()}|${c.category.toLowerCase()}|${c.fee_type}`;
+    if (!c.sub_category) continue;
+    const key = `${c.platform.toLowerCase()}|${norm(c.sub_category)}|${c.fee_type}`;
     byCategory.set(key, [...(byCategory.get(key) ?? []), c]);
   }
 
@@ -65,21 +71,23 @@ export default async function TeamBreakdownPage() {
     const category = master ? categoryOf.get(master) ?? "" : "";
     if (!category) continue;
     const platform = (l.platform ?? "").toLowerCase();
-    const slabsOf = (fee: string) => byCategory.get(`${platform}|${category.toLowerCase()}|${fee}`) ?? [];
+    const shelf = norm(l.sub_category);
+    if (!shelf) continue;
+    const slabsOf = (fee: string) => byCategory.get(`${platform}|${shelf}|${fee}`) ?? [];
     const value = Math.abs(Number(l.sale ?? 0));
     const day = l.payment_date?.slice(0, 10) ?? "";
     const account = `${l.firm ?? "Unassigned"} · ${l.platform ?? "Unknown"}`;
     const returned = !!l.return_type && l.return_type.trim().toLowerCase() !== "na";
     const head = [
       `Order item ID: ${l.ref}`,
-      `SKU: ${l.sku ?? "—"}  |  Category: ${category}`,
+      `SKU: ${l.sku ?? "—"}  |  Sub-category: ${l.sub_category}`,
       `Settled on: ${day ? prettyDay(day) : "—"}  |  Seller account: ${account}`,
       `Order item value: ${rupees(value)}`,
       "",
     ];
     const common = {
       platform: l.platform ?? "", firm: l.firm ?? "", account,
-      ref: l.ref ?? "", sku: l.sku ?? "", day, category, value,
+      ref: l.ref ?? "", sku: l.sku ?? "", day, category: l.sub_category ?? category, value,
     };
 
     // Reverse shipping, where the file reported the weight and the zone.
@@ -95,7 +103,7 @@ export default async function TeamBreakdownPage() {
           weight, zone: l.shipping_zone,
           charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
           slab: describeSlab(verdict.slab),
-          title: `Reverse shipping overcharged on order ${l.ref} — ${rupees(verdict.excess)} above the ${category} rate card`,
+          title: `Reverse shipping overcharged on order ${l.ref} — ${rupees(verdict.excess)} above the ${l.sub_category} rate card`,
           body: [
             ...head,
             `Shipment weight: ${weight} kg (dead ${l.dead_weight ?? 0} kg, volumetric ${l.volumetric_weight ?? 0} kg)`,
@@ -106,7 +114,7 @@ export default async function TeamBreakdownPage() {
             `Difference: ${rupees(verdict.excess)}`,
             "",
             "The reverse shipping fee charged on this return is above the rate published",
-            `for ${category} at this weight, order value and zone. Please review the charge`,
+            `for ${l.sub_category} at this weight, order value and zone. Please review the charge`,
             "and credit the difference to the next settlement.",
           ].join("\n"),
         });
@@ -128,14 +136,14 @@ export default async function TeamBreakdownPage() {
         weight: 0, zone: "",
         charged: fixed, expected: fixedCard.expected, excess,
         slab: describeBand(fixedCard.slab),
-        title: `Fixed fee overcharged on order ${l.ref} — ${rupees(excess)} above the ${category} rate card`,
+        title: `Fixed fee overcharged on order ${l.ref} — ${rupees(excess)} above the ${l.sub_category} rate card`,
         body: [
           ...head,
           `Published fixed fee for ${describeBand(fixedCard.slab)}: ${rupees(fixedCard.expected)}`,
           `Fixed fee charged: ${rupees(fixed)}`,
           `Difference: ${rupees(excess)}`,
           "",
-          `The fixed fee charged on this order is above the rate published for ${category}`,
+          `The fixed fee charged on this order is above the rate published for ${l.sub_category}`,
           "at this order item value. Please review the charge and credit the difference",
           "to the next settlement.",
         ].join("\n"),
@@ -151,14 +159,14 @@ export default async function TeamBreakdownPage() {
         weight: 0, zone: "",
         charged: comm, expected: commCard.expected, excess,
         slab: describeBand(commCard.slab),
-        title: `Commission overcharged on order ${l.ref} — ${rupees(excess)} above the ${category} rate card`,
+        title: `Commission overcharged on order ${l.ref} — ${rupees(excess)} above the ${l.sub_category} rate card`,
         body: [
           ...head,
           `Published commission for ${describeBand(commCard.slab)}: ${rupees(commCard.expected)}`,
           `Commission charged: ${rupees(comm)}`,
           `Difference: ${rupees(excess)}`,
           "",
-          `The commission charged on this order is above the rate published for ${category}`,
+          `The commission charged on this order is above the rate published for ${l.sub_category}`,
           "at this order item value. Please review the charge and credit the difference",
           "to the next settlement.",
         ].join("\n"),

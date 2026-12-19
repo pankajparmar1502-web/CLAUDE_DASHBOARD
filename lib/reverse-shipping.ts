@@ -11,6 +11,8 @@
 
 export type RateSlab = {
   platform: string; category: string;
+  /** The marketplace's own name for the shelf, which is what the card is for. */
+  sub_category: string | null;
   fee_type: "reverse_shipping" | "commission" | "fixed_fee";
   /** Null on the fees that are chosen by order value alone. */
   percent: number | null;

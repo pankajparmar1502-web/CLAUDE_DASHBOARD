@@ -35,6 +35,7 @@ export type ParsedLine = {
   dead_weight: number | null;
   volumetric_weight: number | null;
   shipping_zone: string | null;
+  sub_category: string | null;
   sale: number;
   sale_return: number;
   commission: number;
@@ -59,7 +60,7 @@ const EMPTY: Omit<ParsedLine, "kind"> = {
   shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0,
   return_type: null,
   quantity: null,
-  dead_weight: null, volumetric_weight: null, shipping_zone: null,
+  dead_weight: null, volumetric_weight: null, shipping_zone: null, sub_category: null,
   settlement: 0, reported_settlement: null,
 };
 
@@ -201,6 +202,10 @@ function parseFlipkart(wb: XLSX.WorkBook): ParsedLine[] {
           dead_weight: c.money(row, "Dead Weight") || null,
           volumetric_weight: c.money(row, "Volumetric Weight") || null,
           shipping_zone: c.text(row, "Shipping Zone"),
+          // Flipkart's own name for the shelf this item sits on. The fee
+          // tables are published per sub-category, so this is what a charge
+          // must be checked against.
+          sub_category: c.text(row, "Product Sub Category"),
           sale: c.moneyAt(row, saleCol),
           sale_return: c.money(row, "Refund"),
           commission: c.money(row, "Commission"),
@@ -408,4 +413,4 @@ export function parseSettlementFile(
 }
 
 /** The parser that wrote a row, so a re-read replaces only its own earlier work. */
-export const PARSER_VERSION = 5;
+export const PARSER_VERSION = 6;
