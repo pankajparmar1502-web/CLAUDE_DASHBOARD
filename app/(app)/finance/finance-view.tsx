@@ -726,6 +726,12 @@ export function FinanceView(props: {
                 and December files; the only other reason seen is a commission
                 on sales from short videos in the app, two rows and five
                 rupees in all. Flipkart has nothing of the kind. */}
+            <MoneyCard label="Advertisement" value={payoutTotal.ads}
+              caption={splitCaption((p) => p.ads)}
+              selected={payPart === "ads"} onClick={() => setPayPart(payPart === "ads" ? null : "ads")} />
+            <MoneyCard label="Platform fines" value={payoutTotal.fines}
+              caption={splitCaption((p) => p.fines)}
+              selected={payPart === "fines"} onClick={() => setPayPart(payPart === "fines" ? null : "fines")} />
             <MoneyCard label="Affiliate / influencer fee" value={payoutTotal.recovery}
               caption={splitCaption((p) => p.recovery)}
               selected={payPart === "recovery"} onClick={() => setPayPart(payPart === "recovery" ? null : "recovery")} />

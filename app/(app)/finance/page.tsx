@@ -275,11 +275,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       collection_fee: (l: SettlementLine) => Number(l.collection_fee ?? 0),
       shipping: (l: SettlementLine) => Number(l.shipping ?? 0),
       return_charges: (l: SettlementLine) => Number(l.return_charges ?? 0),
-      // Advertising and fines no longer have a card of their own: both are
-      // inside Net settlement, where the reason chips name them, and a second
-      // card for each only invited the question of whether they were counted
-      // twice. The figures are still read and still settle.
+      ads: (l: SettlementLine) => Number(l.ads ?? 0),
+      // A fine arrives in the recovery column on a row of its own, so the two
+      // read the same field and each takes only the rows that are its own.
       recovery: (l: SettlementLine) => (l.kind === "fines" ? 0 : Number(l.recovery ?? 0)),
+      fines: (l: SettlementLine) => (l.kind === "fines" ? Number(l.recovery ?? 0) : 0),
       compensation: (l: SettlementLine) => Number(l.compensation ?? 0),
     };
 
