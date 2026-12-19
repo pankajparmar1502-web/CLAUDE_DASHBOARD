@@ -264,10 +264,19 @@ export function FinanceView(props: {
   const [query, setQuery] = useState("");
   const [gapFilter, setGapFilter] = useState<"" | "plus" | "minus">("");
   const [openMasters, setOpenMasters] = useState<Set<string>>(new Set());
+  const [pricingQuery, setPricingQuery] = useState("");
+  // 261 SKUs is past the point of scrolling, and the product view hides the
+  // sizes, so a size can only be found by searching for it.
+  const pricingRows = useMemo(() => {
+    const q = pricingQuery.trim().toLowerCase();
+    if (!q) return props.pricing;
+    return props.pricing.filter((p) => [p.sku, p.category, p.product, p.hsn]
+      .some((v) => (v ?? "").toLowerCase().includes(q)));
+  }, [props.pricing, pricingQuery]);
   const {
     groups: pricingGroups, grouped: pricingGrouped, setGrouped: setPricingGrouped,
     products: pricingProducts, isOpen: pricingOpen, toggle: togglePricing,
-  } = useProductGroups(props.pricing, productOfPricing, skuOfPricing);
+  } = useProductGroups(pricingRows, productOfPricing, skuOfPricing);
   const [stackSku, setStackSku] = useState("");
   const [payPlatform, setPayPlatform] = useState("");
   const [payFirm, setPayFirm] = useState("");
@@ -1255,7 +1264,20 @@ export function FinanceView(props: {
               onClick={() => setPricingGrouped(false)}
               className={cn("rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
                 !pricingGrouped ? "border-transparent bg-brand-700 text-white" : "border-ink-200 bg-white text-ink-600 hover:bg-ink-100")}
-            >Every SKU ({count(props.pricing.length)})</button>
+            >Every SKU ({count(pricingRows.length)})</button>
+
+            <div className="relative ml-auto min-w-56 flex-1 sm:flex-none sm:basis-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-400" />
+              <Input value={pricingQuery} onChange={(e) => setPricingQuery(e.target.value)}
+                placeholder="Search SKU, product, category, HSN"
+                className="h-8 pl-8 text-[13px]" />
+            </div>
+            {pricingQuery.trim() ? (
+              <button type="button" onClick={() => setPricingQuery("")}
+                className="rounded-md border border-ink-200 px-2 py-1.5 text-[12px] text-ink-600 hover:border-ink-300">
+                Clear
+              </button>
+            ) : null}
           </div>
           <TableWrap>
             <Table>
@@ -1267,6 +1289,11 @@ export function FinanceView(props: {
                 <Th />
               </tr></thead>
               <tbody>
+                {!pricingGroups.length ? (
+                  <Empty colSpan={13}>
+                    {pricingQuery.trim() ? "No SKU here matches that." : "No priced SKUs yet."}
+                  </Empty>
+                ) : null}
                 {pricingGroups.map((g) => {
                   if (!g.product) return <PricingTr key={g.key} p={g.rows[0]!} onEdit={setEditPricing} />;
                   const open = pricingOpen(g.product);
