@@ -198,6 +198,28 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   };
 
   /**
+   * What one unit of this SKU costs us, all in: the goods, GST on them, the
+   * flat ten rupees, transport, packaging, and the share of returns this SKU
+   * earns. It is the same figure the target price is built on, before any
+   * margin or advertising is added, so the two always agree.
+   *
+   * Advertising is deliberately not in it. The marketplaces bill advertising
+   * per campaign, not per unit, so it never reaches a SKU's settlement line.
+   */
+  const costFor = (sku: string, platform: "Meesho" | "Flipkart"): number | null => {
+    const saved = inputBySku.get(sku);
+    if (!saved) return null;
+    const category = categoryOf.get(sku) ?? "";
+    const key = `${sku}|${platform.toLowerCase()}`;
+    return calculatePricing(effectiveInput(saved, category),
+      packagingFor(sku, platform.toLowerCase() as "meesho" | "flipkart"), {
+        dispatches: dispatches.get(key) ?? 0,
+        customerReturns: custReturns.get(key) ?? 0,
+        averageReturnCost: averageReturnCost(platform),
+      }).subtotal;
+  };
+
+  /**
    * Settlement components for the chosen range, grouped by account. Grouping
    * here rather than on the screen keeps tens of thousands of lines on the
    * server; the screen only needs to add a few dozen rows together.
@@ -539,11 +561,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     const mappingPrice = priceFor(e.master, e.platform as "Meesho" | "Flipkart", true);
     const gap = settlementVsPrice(e.own, e.mapped, ownPrice, mappingPrice);
     if (!gap) continue;
+    const cost = costFor(e.master, e.platform as "Meesho" | "Flipkart");
     skuSettlement.push({
       master: e.master, sku: e.sku, platform: e.platform,
       mapping: e.mapped.units > 0, units: gap.units,
       target: gap.price, received: gap.received, receivedPerUnit: gap.receivedPerUnit,
       perUnit: gap.perUnit, total: gap.total, ok: gap.ok,
+      cost, code: cost === null ? null : Math.round((gap.receivedPerUnit - cost) * 100) / 100,
     });
   }
   skuSettlement.sort((a, b) => b.total - a.total);

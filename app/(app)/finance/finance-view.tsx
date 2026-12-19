@@ -92,6 +92,8 @@ export type SkuSettlementRow = {
   /** What the marketplace actually paid out for these units, and per unit. */
   received: number; receivedPerUnit: number;
   perUnit: number; total: number; ok: boolean;
+  /** All-in cost of one unit, and what one unit actually earned over it. */
+  cost: number | null; code: number | null;
 };
 
 /** Every expense is booked to this firm. */
@@ -122,6 +124,24 @@ function SignChip({ tone, label, value, note, on, onClick }: {
       <span className={`tabular text-[14px] font-semibold ${text}`}>{rupees(value)}</span>
       <span className="text-[11px] text-ink-400">{note}</span>
     </button>
+  );
+}
+
+/**
+ * What one unit earned over everything it cost. Blank where the SKU has no
+ * saved purchase price, because a guess here would read as a fact.
+ */
+function CodeCell({ value, cost }: { value: number | null; cost?: number | null }) {
+  if (value === null) {
+    return <Td className="tabular text-right text-ink-300" title="No purchase price saved for this SKU yet">&mdash;</Td>;
+  }
+  return (
+    <Td
+      className={value >= 0 ? "tabular text-right font-medium text-ok" : "tabular text-right font-medium text-danger"}
+      title={cost == null ? undefined : `Cost per unit ${rupees(cost)}`}
+    >
+      {value >= 0 ? "+" : ""}{inr(value)}
+    </Td>
   );
 }
 
@@ -310,6 +330,11 @@ export function FinanceView(props: {
         ownCount: children.filter((r) => !r.mapping).length,
         mappingCount: children.filter((r) => r.mapping).length,
         units, received, total,
+        // A master is only as priceable as its children: if one listing has no
+        // saved cost, the master's figure would quietly understate it, so it
+        // goes blank rather than wrong.
+        code: children.some((r) => r.code === null) ? null
+          : children.reduce((a, r) => a + (r.code ?? 0) * r.units, 0) / (units || 1),
         target: units ? targetTotal / units : 0,
         receivedPerUnit: units ? received / units : 0,
         perUnit: units ? total / units : 0,
@@ -536,9 +561,9 @@ export function FinanceView(props: {
     }
     if (tab === "skusettlement") {
       return { title: "SKU wise settlement", name: "sku-wise-settlement",
-        columns: ["Master SKU", "Listed SKU", "Platform", "Listing", "Units", "Target price", "Received / unit", "Received", "Per unit", "Total"],
+        columns: ["Master SKU", "Listed SKU", "Platform", "Listing", "Units", "Target price", "Received / unit", "Received", "Per unit", "Code", "Total"],
         rows: gaps.map((r) => [r.master, r.sku, r.platform, r.mapping ? "Mapping" : "Own", r.units, r.target,
-          r.receivedPerUnit, r.received, r.perUnit, r.total]) };
+          r.receivedPerUnit, r.received, r.perUnit, r.code ?? "", r.total]) };
     }
     if (tab === "pricing") {
       return { title: "SKU pricing breakdown", name: "sku-pricing-breakdown",
@@ -1061,7 +1086,7 @@ export function FinanceView(props: {
 
           <TableWrap>
             <Table>
-              <thead><tr><Th>Master SKU</Th><Th>Listed SKU</Th><Th>Platform</Th><Th>Listing</Th><Th className="text-right">Units</Th><Th className="text-right">Target price</Th><Th className="text-right">Received / unit</Th><Th className="text-right">Received</Th><Th className="text-right">Per unit</Th><Th className="text-right">Total</Th></tr></thead>
+              <thead><tr><Th>Master SKU</Th><Th>Listed SKU</Th><Th>Platform</Th><Th>Listing</Th><Th className="text-right">Units</Th><Th className="text-right">Target price</Th><Th className="text-right">Received / unit</Th><Th className="text-right">Received</Th><Th className="text-right">Per unit</Th><Th className="text-right">Code</Th><Th className="text-right">Total</Th></tr></thead>
               <tbody>
                 {gapGroups.slice(0, 400).map((g) => {
                   const open = openMasters.has(g.master);
@@ -1120,6 +1145,7 @@ export function FinanceView(props: {
                         <Td className={g.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
                           {g.perUnit >= 0 ? "+" : ""}{inr(g.perUnit)}
                         </Td>
+                        <CodeCell value={g.code} />
                         <Td className={g.total >= 0 ? "tabular text-right font-semibold text-ok" : "tabular text-right font-semibold text-danger"}>
                           {g.total >= 0 ? "+" : ""}{inr(g.total)}
                         </Td>
@@ -1137,6 +1163,7 @@ export function FinanceView(props: {
                           <Td className={r.perUnit >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
                             {r.perUnit >= 0 ? "+" : ""}{inr(r.perUnit)}
                           </Td>
+                          <CodeCell value={r.code} cost={r.cost} />
                           <Td className={r.total >= 0 ? "tabular text-right text-ok" : "tabular text-right text-danger"}>
                             {r.total >= 0 ? "+" : ""}{inr(r.total)}
                           </Td>
@@ -1145,7 +1172,7 @@ export function FinanceView(props: {
                     </Fragment>
                   );
                 })}
-                {!gaps.length ? <Empty colSpan={10}>No settlement lines can be compared yet. Prices must be saved for the SKU first.</Empty> : null}
+                {!gaps.length ? <Empty colSpan={11}>No settlement lines can be compared yet. Prices must be saved for the SKU first.</Empty> : null}
               </tbody>
             </Table>
           </TableWrap>
