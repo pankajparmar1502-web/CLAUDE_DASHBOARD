@@ -29,6 +29,8 @@ export type ParsedLine = {
   status: string | null;
   /** Flipkart's Return Type: "Customer Return" or "Logistics Return" (an RTO). */
   return_type: string | null;
+  /** Units on the line, which is what makes a large fee read as fair or not. */
+  quantity: number | null;
   sale: number;
   sale_return: number;
   commission: number;
@@ -52,6 +54,7 @@ const EMPTY: Omit<ParsedLine, "kind"> = {
   sale: 0, sale_return: 0, commission: 0, fixed_fee: 0, collection_fee: 0,
   shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0,
   return_type: null,
+  quantity: null,
   settlement: 0, reported_settlement: null,
 };
 
@@ -127,6 +130,13 @@ function columns(header: unknown[]) {
     money: (row: unknown[], want: string) => { const i = at(want); return i < 0 ? 0 : money(row[i]); },
     moneyAt: (row: unknown[], i: number) => (i < 0 ? 0 : money(row[i])),
     text: (row: unknown[], want: string) => { const i = at(want); return i < 0 ? null : text(row[i]); },
+    /** A whole count, where a missing or unreadable cell means "not stated". */
+    int: (row: unknown[], want: string) => {
+      const i = at(want);
+      if (i < 0) return null;
+      const n = Math.round(money(row[i]));
+      return Number.isFinite(n) && n !== 0 ? n : null;
+    },
     day: (row: unknown[], want: string) => { const i = at(want); return i < 0 ? null : day(row[i]); },
   };
 }
@@ -176,6 +186,7 @@ function parseFlipkart(wb: XLSX.WorkBook): ParsedLine[] {
           payment_date: c.day(row, "Payment Date"),
           ref: c.text(row, "Order item ID"),
           sku: c.text(row, "Seller SKU"),
+          quantity: c.int(row, "Quantity"),
           status: c.text(row, "Item Return Status") ?? c.text(row, "Additional Information"),
           // Whose return this is, which the status alone never says: a
           // Logistics Return is an RTO, a Customer Return is the buyer
@@ -297,6 +308,7 @@ function parseMeesho(wb: XLSX.WorkBook): ParsedLine[] {
           payment_date: c.day(row, "Payment Date"),
           ref,
           sku: c.text(row, "Supplier SKU"),
+          quantity: c.int(row, "Quantity"),
           status: c.text(row, "Live Order Status"),
           sale: c.money(row, "Total Sale Amount"),
           sale_return: c.money(row, "Total Sale Return Amount"),
@@ -387,4 +399,4 @@ export function parseSettlementFile(
 }
 
 /** The parser that wrote a row, so a re-read replaces only its own earlier work. */
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;

@@ -76,7 +76,7 @@ export type PayoutSummaryRow = {
 };
 
 export type PartDetailRow = {
-  order: string; sku: string; reason: string; reasonKey: string; day: string;
+  order: string; sku: string; units: number; reason: string; reasonKey: string; day: string;
   firm: string; platform: string; account: string; value: number; lines: number;
 };
 
@@ -831,7 +831,15 @@ export function FinanceView(props: {
                       {partRows.map((r) => (
                         <Tr key={r.order}>
                           <Td className="sku">{r.order}</Td>
-                          <Td className="sku text-ink-600">{r.sku}</Td>
+                          <Td className="sku text-ink-600">
+                            {r.sku}
+                            {r.units > 1 ? (
+                              <span className="ml-1.5 rounded-input bg-ink-100 px-1 py-0.5 text-[11px] font-semibold text-ink-600"
+                                title={`${count(r.units)} units on this order \u2014 ${rupees(r.value / r.units)} each`}>
+                                &times;{count(r.units)}
+                              </span>
+                            ) : null}
+                          </Td>
                           <Td>{r.reason
                             ? <span className="text-[12px] text-ink-600">{r.reason}</span>
                             : <span className="text-ink-300">&mdash;</span>}</Td>

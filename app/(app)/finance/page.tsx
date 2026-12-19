@@ -19,7 +19,8 @@ type SettlementLine = {
   collection_fee: number; shipping: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
   payment_date: string | null;
-  status: string | null; return_type: string | null; sale: number; sale_return: number;
+  status: string | null; return_type: string | null; quantity: number | null;
+  sale: number; sale_return: number;
 };
 
 /**
@@ -103,7 +104,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // lines only to skip them was most of this page's wait.
       readAllByKey<SettlementLine & { id: string }>((after, limit) =>
         supabase.from("settlement_lines").select(
-          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,return_type,sale,sale_return",
+          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,return_type,quantity,sale,sale_return",
         ).gte("payment_date", from).lte("payment_date", to)
           .gt("id", after).order("id").limit(limit)),
       // The one figure that needs all of history: the average return charge a
@@ -292,8 +293,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       services: "Service", rebate: "Rebate",
     };
 
-    type Row = { order: string; skus: Set<string>; kinds: Set<string>; reasons: Map<string, number>; day: string; firm: string; platform: string; account: string; value: number; lines: number };
-    const out: Record<string, { order: string; sku: string; reason: string; reasonKey: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
+    type Row = { order: string; skus: Set<string>; kinds: Set<string>; reasons: Map<string, number>; day: string; firm: string; platform: string; account: string; value: number; lines: number; units: number };
+    const out: Record<string, { order: string; sku: string; units: number; reason: string; reasonKey: string; day: string; firm: string; platform: string; account: string; value: number; lines: number }[]> = {};
     // Counted over every order, not just the ones the panel lists. The table
     // shows the largest few thousand; the chips above it must still add up to
     // the card, or the screen contradicts itself.
@@ -311,10 +312,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           order, skus: new Set<string>(), kinds: new Set<string>(), reasons: new Map<string, number>(), day,
           firm: l.firm || "Unassigned", platform: l.platform || "Unknown",
           account: `${l.firm || "Unassigned"} \u00b7 ${l.platform || "Unknown"}`,
-          value: 0, lines: 0,
+          value: 0, lines: 0, units: 0,
         };
         if (l.sku?.trim()) e.skus.add(l.sku.trim());
         e.kinds.add(l.kind ?? "order");
+        // The largest count on any one line, not the sum: a sale and the refund
+        // that reverses it both carry the same eight units.
+        e.units = Math.max(e.units, Number(l.quantity ?? 0));
         // Both directions are explained now: money out by what took it, money
         // in by what paid it.
         if (value) {
@@ -345,7 +349,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           : `${reasonKey} +${why.length - 1}`;
         return {
           order: label ? `${label} ${r.order}` : r.order,
-          sku, reason, reasonKey, day: r.day, firm: r.firm, platform: r.platform,
+          sku, units: r.units, reason, reasonKey, day: r.day, firm: r.firm, platform: r.platform,
           account: r.account, value: r.value, lines: r.lines,
         };
       };
@@ -393,7 +397,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         const listed = [...head, ...alsoNegative]
           .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
         out[part] = [...listed.map(shape), {
-          order: `Everything else (${rest.length} orders)`, sku: "\u2014", reason: "", reasonKey: "", day: "",
+          order: `Everything else (${rest.length} orders)`, sku: "\u2014", units: 0, reason: "", reasonKey: "", day: "",
           firm: "", platform: "", account: "",
           value: rest.reduce((a, r) => a + r.value, 0),
           lines: rest.reduce((a, r) => a + r.lines, 0),
