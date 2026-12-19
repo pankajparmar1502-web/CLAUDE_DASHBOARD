@@ -11,10 +11,13 @@
 
 export type RateSlab = {
   platform: string; category: string;
-  weight_from: number; weight_to: number | null;
+  fee_type: "reverse_shipping" | "commission" | "fixed_fee";
+  /** Null on the fees that are chosen by order value alone. */
+  percent: number | null;
+  weight_from: number | null; weight_to: number | null;
   value_from: number; value_to: number | null;
-  zone: string;
-  base_rate: number; extra_rate: number; extra_step: number;
+  zone: string | null;
+  base_rate: number | null; extra_rate: number; extra_step: number;
 };
 
 export type ChargeFacts = {
@@ -50,9 +53,9 @@ export const billableWeight = (dead: number | null, volumetric: number | null) =
 export function slabFor(slabs: RateSlab[], facts: ChargeFacts): RateSlab | null {
   const zone = facts.zone.trim().toLowerCase();
   const hit = slabs.filter((s) =>
-    s.zone.trim().toLowerCase() === zone
+    (s.zone ?? "").trim().toLowerCase() === zone
     && inBand(facts.value, s.value_from, s.value_to)
-    && facts.weight > (s.weight_from === 0 ? -1 : s.weight_from)
+    && facts.weight > ((s.weight_from ?? 0) === 0 ? -1 : (s.weight_from ?? 0))
     && (s.weight_to === null || facts.weight <= s.weight_to));
   // Narrower bands win, so a 3 kg parcel takes the 2-3 band rather than 3-12.
   return hit.sort((a, b) => (a.weight_to ?? 1e9) - (b.weight_to ?? 1e9))[0] ?? null;
@@ -60,11 +63,31 @@ export function slabFor(slabs: RateSlab[], facts: ChargeFacts): RateSlab | null 
 
 /** What the card says this shipment should have cost. */
 export function expectedCharge(slab: RateSlab, weight: number): number {
-  if (!slab.extra_rate || !slab.extra_step) return slab.base_rate;
-  const above = Math.max(0, weight - slab.weight_from);
+  const base = slab.base_rate ?? 0;
+  if (!slab.extra_rate || !slab.extra_step) return base;
+  const above = Math.max(0, weight - (slab.weight_from ?? 0));
   const steps = Math.ceil(above / slab.extra_step);
-  return slab.base_rate + steps * slab.extra_rate;
+  return base + steps * slab.extra_rate;
 }
+
+/**
+ * A fee chosen by order value alone: the fixed fee as a flat amount, the
+ * commission as a share of it. Returns null where no band covers the value,
+ * because an unknown band is not the same as a fee of nothing.
+ */
+export function valueBandFee(slabs: RateSlab[], value: number): { expected: number; slab: RateSlab } | null {
+  const slab = slabs.find((s) => inBand(value, s.value_from, s.value_to));
+  if (!slab) return null;
+  const expected = slab.percent !== null && slab.percent !== undefined
+    ? Math.round(value * slab.percent) / 100
+    : slab.base_rate ?? 0;
+  return { expected: Math.round(expected * 100) / 100, slab };
+}
+
+/** How a value band reads in a sentence. */
+export const describeBand = (s: RateSlab) =>
+  `\u20b9${s.value_from}\u2013${s.value_to ?? "\u221e"}`
+  + (s.percent !== null && s.percent !== undefined ? ` at ${s.percent}%` : "");
 
 /** The whole check, or null when the card cannot speak to this shipment. */
 export function checkCharge(slabs: RateSlab[], facts: ChargeFacts): Verdict | null {
@@ -82,5 +105,5 @@ export function checkCharge(slabs: RateSlab[], facts: ChargeFacts): Verdict | nu
 
 /** How a slab reads in a sentence, for a ticket that has to stand on its own. */
 export const describeSlab = (s: RateSlab) =>
-  `${s.weight_from}\u2013${s.weight_to ?? "\u221e"} kg, `
+  `${s.weight_from ?? 0}\u2013${s.weight_to ?? "\u221e"} kg, `
   + `\u20b9${s.value_from}\u2013${s.value_to ?? "\u221e"}, ${s.zone}`;

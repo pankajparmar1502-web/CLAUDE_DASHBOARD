@@ -10,6 +10,8 @@ export type TicketRow = {
   key: string;
   platform: string; firm: string; account: string;
   ref: string; sku: string; day: string;
+  /** Which charge this ticket is about. */
+  fee: string;
   weight: number; zone: string; value: number;
   charged: number; expected: number; excess: number;
   slab: string; category: string;
@@ -33,7 +35,7 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
   const q = query.trim().toLowerCase();
   const shown = q
     ? rows.filter((r) => [r.ref, r.sku, r.account, r.zone, r.category]
-        .some((v) => v.toLowerCase().includes(q)))
+        .some((v) => v.toLowerCase().includes(q)) || r.fee.toLowerCase().includes(q))
     : rows;
   const total = rows.reduce((a, r) => a + r.excess, 0);
 
@@ -70,7 +72,7 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
         ) : (
           <>
             <Input value={query} onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search order, SKU, account, zone, category"
+              placeholder="Search order, SKU, account, zone, category, fee"
               className="mb-3 h-8 text-[13px]" />
 
             <ul className="space-y-2">
@@ -80,7 +82,8 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
                     <span className="sku text-[13px] font-medium text-ink-900">{r.ref}</span>
                     <span className="sku text-[12px] text-ink-600">{r.sku}</span>
                     <span className="text-[12px] text-ink-500">{r.account}</span>
-                    <span className="text-[12px] text-ink-500">{r.zone} · {r.weight} kg</span>
+                    <Badge tone={r.fee === "Reverse shipping" ? "warn" : "neutral"}>{r.fee}</Badge>
+                    {r.zone ? <span className="text-[12px] text-ink-500">{r.zone} · {r.weight} kg</span> : null}
                     <span className="ml-auto text-[12px] text-ink-500">
                       card <span className="tabular text-ink-700">{rupees(r.expected)}</span>
                       {" · "}charged <span className="tabular text-danger">{rupees(r.charged)}</span>

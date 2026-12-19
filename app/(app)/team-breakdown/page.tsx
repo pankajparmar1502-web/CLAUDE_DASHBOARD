@@ -2,7 +2,7 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/orders";
 import { masterResolver } from "@/lib/sku";
-import { checkCharge, billableWeight, describeSlab, type RateSlab } from "@/lib/reverse-shipping";
+import { checkCharge, billableWeight, describeSlab, describeBand, valueBandFee, type RateSlab } from "@/lib/reverse-shipping";
 import { rupees } from "@/lib/utils";
 import { prettyDay } from "@/lib/ist";
 import { PageHeader } from "@/components/page-header";
@@ -15,6 +15,7 @@ type ChargedLine = {
   id: string; platform: string | null; firm: string | null;
   ref: string | null; sku: string | null; payment_date: string | null;
   return_charges: number | null; sale: number | null;
+  commission: number | null; fixed_fee: number | null; return_type: string | null;
   dead_weight: number | null; volumetric_weight: number | null; shipping_zone: string | null;
 };
 
@@ -29,13 +30,12 @@ export default async function TeamBreakdownPage() {
         .order("member").order("sort_order").order("title").range(a, b)),
     readAll<ChargedLine>((a, b) =>
       supabase.from("settlement_lines")
-        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,dead_weight,volumetric_weight,shipping_zone")
-        .not("return_charges", "is", null).neq("return_charges", 0)
-        .not("shipping_zone", "is", null)
+        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,dead_weight,volumetric_weight,shipping_zone")
+        .eq("kind", "order").gt("sale", 0)
         .order("id").range(a, b)),
     readAll<RateSlab>((a, b) =>
       supabase.from("shipping_rate_cards")
-        .select("platform,category,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step")
+        .select("platform,category,fee_type,percent,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step")
         .order("platform").order("category").order("weight_from").range(a, b)),
     readAll<{ code: string; category: string }>((a, b) =>
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
@@ -55,7 +55,7 @@ export default async function TeamBreakdownPage() {
   const categoryOf = new Map(masters.map((m) => [m.code, m.category]));
   const byCategory = new Map<string, RateSlab[]>();
   for (const c of cards) {
-    const key = `${c.platform.toLowerCase()}|${c.category.toLowerCase()}`;
+    const key = `${c.platform.toLowerCase()}|${c.category.toLowerCase()}|${c.fee_type}`;
     byCategory.set(key, [...(byCategory.get(key) ?? []), c]);
   }
 
@@ -63,48 +63,107 @@ export default async function TeamBreakdownPage() {
   for (const l of charged) {
     const master = toMaster(l.sku);
     const category = master ? categoryOf.get(master) ?? "" : "";
-    const slabs = byCategory.get(`${(l.platform ?? "").toLowerCase()}|${category.toLowerCase()}`);
-    if (!slabs?.length) continue;
-
-    const weight = billableWeight(l.dead_weight, l.volumetric_weight);
-    if (!weight) continue;
-
-    const verdict = checkCharge(slabs, {
-      weight,
-      value: Math.abs(Number(l.sale ?? 0)),
-      zone: l.shipping_zone ?? "",
-      charged: Math.abs(Number(l.return_charges ?? 0)),
-    });
-    if (!verdict || verdict.excess <= 1) continue;
-
+    if (!category) continue;
+    const platform = (l.platform ?? "").toLowerCase();
+    const slabsOf = (fee: string) => byCategory.get(`${platform}|${category.toLowerCase()}|${fee}`) ?? [];
+    const value = Math.abs(Number(l.sale ?? 0));
     const day = l.payment_date?.slice(0, 10) ?? "";
     const account = `${l.firm ?? "Unassigned"} · ${l.platform ?? "Unknown"}`;
-    tickets.push({
-      key: l.id,
+    const returned = !!l.return_type && l.return_type.trim().toLowerCase() !== "na";
+    const head = [
+      `Order item ID: ${l.ref}`,
+      `SKU: ${l.sku ?? "—"}  |  Category: ${category}`,
+      `Settled on: ${day ? prettyDay(day) : "—"}  |  Seller account: ${account}`,
+      `Order item value: ${rupees(value)}`,
+      "",
+    ];
+    const common = {
       platform: l.platform ?? "", firm: l.firm ?? "", account,
-      ref: l.ref ?? "", sku: l.sku ?? "", day,
-      weight, zone: l.shipping_zone ?? "", value: Math.abs(Number(l.sale ?? 0)),
-      charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
-      slab: describeSlab(verdict.slab), category,
-      title: `Reverse shipping overcharged on order ${l.ref} — ${rupees(verdict.excess)} above the ${category} rate card`,
-      body: [
-        `Order item ID: ${l.ref}`,
-        `SKU: ${l.sku ?? "—"}  |  Category: ${category}`,
-        `Settled on: ${day ? prettyDay(day) : "—"}  |  Seller account: ${account}`,
-        "",
-        `Shipment weight: ${weight} kg (dead ${l.dead_weight ?? 0} kg, volumetric ${l.volumetric_weight ?? 0} kg)`,
-        `Order item value: ${rupees(Math.abs(Number(l.sale ?? 0)))}`,
-        `Shipping zone: ${l.shipping_zone}`,
-        "",
-        `Published rate for this slab (${describeSlab(verdict.slab)}): ${rupees(verdict.expected)}`,
-        `Reverse shipping fee charged: ${rupees(verdict.charged)}`,
-        `Difference: ${rupees(verdict.excess)}`,
-        "",
-        "The reverse shipping fee charged on this return is above the rate published",
-        `for ${category} at this weight, order value and zone. Please review the charge`,
-        "and credit the difference to the next settlement.",
-      ].join("\n"),
-    });
+      ref: l.ref ?? "", sku: l.sku ?? "", day, category, value,
+    };
+
+    // Reverse shipping, where the file reported the weight and the zone.
+    const weight = billableWeight(l.dead_weight, l.volumetric_weight);
+    const rev = Math.abs(Number(l.return_charges ?? 0));
+    if (weight && rev && l.shipping_zone) {
+      const verdict = checkCharge(slabsOf("reverse_shipping"), {
+        weight, value, zone: l.shipping_zone, charged: rev,
+      });
+      if (verdict && verdict.excess > 1) {
+        tickets.push({
+          ...common, key: `${l.id}|rev`, fee: "Reverse shipping",
+          weight, zone: l.shipping_zone,
+          charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
+          slab: describeSlab(verdict.slab),
+          title: `Reverse shipping overcharged on order ${l.ref} — ${rupees(verdict.excess)} above the ${category} rate card`,
+          body: [
+            ...head,
+            `Shipment weight: ${weight} kg (dead ${l.dead_weight ?? 0} kg, volumetric ${l.volumetric_weight ?? 0} kg)`,
+            `Shipping zone: ${l.shipping_zone}`,
+            "",
+            `Published rate for this slab (${describeSlab(verdict.slab)}): ${rupees(verdict.expected)}`,
+            `Reverse shipping fee charged: ${rupees(verdict.charged)}`,
+            `Difference: ${rupees(verdict.excess)}`,
+            "",
+            "The reverse shipping fee charged on this return is above the rate published",
+            `for ${category} at this weight, order value and zone. Please review the charge`,
+            "and credit the difference to the next settlement.",
+          ].join("\n"),
+        });
+      }
+    }
+
+    // The fixed fee and the commission are only checked on a clean sale. On a
+    // return both are partly charged and partly reversed, and the published
+    // table does not say in what proportion, so a ticket there would be a
+    // guess dressed as a finding.
+    if (returned) continue;
+
+    const fixed = Math.abs(Number(l.fixed_fee ?? 0));
+    const fixedCard = valueBandFee(slabsOf("fixed_fee"), value);
+    if (fixed && fixedCard && fixed - fixedCard.expected > 1) {
+      const excess = Math.round((fixed - fixedCard.expected) * 100) / 100;
+      tickets.push({
+        ...common, key: `${l.id}|fixed`, fee: "Fixed fee",
+        weight: 0, zone: "",
+        charged: fixed, expected: fixedCard.expected, excess,
+        slab: describeBand(fixedCard.slab),
+        title: `Fixed fee overcharged on order ${l.ref} — ${rupees(excess)} above the ${category} rate card`,
+        body: [
+          ...head,
+          `Published fixed fee for ${describeBand(fixedCard.slab)}: ${rupees(fixedCard.expected)}`,
+          `Fixed fee charged: ${rupees(fixed)}`,
+          `Difference: ${rupees(excess)}`,
+          "",
+          `The fixed fee charged on this order is above the rate published for ${category}`,
+          "at this order item value. Please review the charge and credit the difference",
+          "to the next settlement.",
+        ].join("\n"),
+      });
+    }
+
+    const comm = Math.abs(Number(l.commission ?? 0));
+    const commCard = valueBandFee(slabsOf("commission"), value);
+    if (comm && commCard && comm - commCard.expected > 1) {
+      const excess = Math.round((comm - commCard.expected) * 100) / 100;
+      tickets.push({
+        ...common, key: `${l.id}|comm`, fee: "Commission",
+        weight: 0, zone: "",
+        charged: comm, expected: commCard.expected, excess,
+        slab: describeBand(commCard.slab),
+        title: `Commission overcharged on order ${l.ref} — ${rupees(excess)} above the ${category} rate card`,
+        body: [
+          ...head,
+          `Published commission for ${describeBand(commCard.slab)}: ${rupees(commCard.expected)}`,
+          `Commission charged: ${rupees(comm)}`,
+          `Difference: ${rupees(excess)}`,
+          "",
+          `The commission charged on this order is above the rate published for ${category}`,
+          "at this order item value. Please review the charge and credit the difference",
+          "to the next settlement.",
+        ].join("\n"),
+      });
+    }
   }
   tickets.sort((a, b) => b.excess - a.excess);
 
