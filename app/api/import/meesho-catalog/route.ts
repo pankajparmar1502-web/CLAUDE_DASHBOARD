@@ -37,13 +37,16 @@ export async function POST(request: Request) {
 
   const { data: existing, error: readError } = await admin
     .from("meesho_catalog_items")
-    .select("sku,catalog_status,category,is_manual_status,is_manual_category")
+    .select("sku,catalog_status,category,selling_price,catalog_id,catalog_name,product_id,style_id,variation,product_name,is_manual_status,is_manual_category")
     .eq("firm_name", firm)
     .in("sku", skus);
   if (readError) return NextResponse.json({ error: readError.message }, { status: 500 });
 
   type Prior = {
     sku: string; catalog_status: string | null; category: string | null;
+    selling_price: number | null; catalog_id: string | null; catalog_name: string | null;
+    product_id: string | null; style_id: string | null; variation: string | null;
+    product_name: string | null;
     is_manual_status: boolean | null; is_manual_category: boolean | null;
   };
   const prior = new Map((existing as Prior[] | null ?? []).map((r) => [r.sku, r]));
@@ -55,18 +58,30 @@ export async function POST(request: Request) {
     const keepStatus = was?.is_manual_status === true;
     const keepCategory = was?.is_manual_category === true;
     if (keepStatus || keepCategory) kept += 1;
+    // Meesho hands out two different exports, each carrying part of the
+    // picture: the catalog export knows the status and the price, the
+    // inventory update file knows the catalog and style ids and the stock. A
+    // field the file does not carry keeps whatever the other one last said.
+    const keep = <T,>(fresh: T | null, had: T | null | undefined) => fresh ?? had ?? null;
     return {
       firm_name: firm,
       sku: r.sku,
-      catalog_id: r.catalog_id,
-      catalog_name: r.catalog_name,
-      product_id: r.product_id,
-      style_id: r.style_id,
-      variation: r.variation,
-      product_name: r.product_name,
-      selling_price: r.selling_price,
-      catalog_status: keepStatus ? was?.catalog_status ?? r.catalog_status : r.catalog_status,
-      category: keepCategory ? was?.category ?? r.category : r.category,
+      catalog_id: keep(r.catalog_id, was?.catalog_id),
+      catalog_name: keep(r.catalog_name, was?.catalog_name),
+      product_id: keep(r.product_id, was?.product_id),
+      style_id: keep(r.style_id, was?.style_id),
+      variation: keep(r.variation, was?.variation),
+      product_name: keep(r.product_name, was?.product_name),
+      selling_price: keep(r.selling_price, was?.selling_price),
+      // A file that says nothing about the status leaves the status alone. The
+      // inventory update file has no status column at all, and importing it
+      // must not blank out what the catalog export last said.
+      catalog_status: keepStatus
+        ? was?.catalog_status ?? r.catalog_status
+        : r.catalog_status ?? was?.catalog_status ?? null,
+      category: keepCategory
+        ? was?.category ?? r.category
+        : r.category ?? was?.category ?? null,
       is_manual_status: keepStatus,
       is_manual_category: keepCategory,
       system_stock_count: r.system_stock_count,

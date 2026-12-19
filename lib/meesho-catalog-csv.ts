@@ -36,7 +36,10 @@ const norm = (s: unknown): string =>
 
 /** Each field, with the headings it has been seen under, best first. */
 const FIELDS: Record<keyof CatalogRow, string[]> = {
-  sku: ["sku", "sku id", "supplier sku", "seller sku", "sku code"],
+  // The catalog export calls it SKU; the inventory update file carries the
+  // same code under Style ID, with no SKU column at all.
+  sku: ["sku", "sku id", "supplier sku", "seller sku", "sku code",
+        "style id", "product id style id"],
   catalog_id: ["catalog id", "catalogue id", "catalog"],
   catalog_name: ["catalog name", "catalogue name"],
   product_id: ["product id"],
@@ -44,14 +47,19 @@ const FIELDS: Record<keyof CatalogRow, string[]> = {
   variation: ["variation", "variant"],
   product_name: ["product name", "name"],
   selling_price: ["selling price", "price", "final price", "mrp"],
-  catalog_status: ["catalog status", "catalogue status", "status", "live status"],
+  catalog_status: ["catalog status", "catalogue status", "status", "live status", "stock"],
   system_stock_count: ["system stock count", "meesho stock", "system stock"],
   your_stock_count: ["your stock count", "your stock", "seller stock"],
   stock_quantity_used: ["stock quantity used", "stock used"],
   category: ["category", "product category"],
 };
 
-const REQUIRED: (keyof CatalogRow)[] = ["sku", "catalog_status"];
+/**
+ * Only the code is required. The inventory update file has no status column,
+ * and refusing it for that would turn a file that carries real catalog ids and
+ * stock counts into an error message.
+ */
+const REQUIRED: (keyof CatalogRow)[] = ["sku"];
 
 const num = (v: unknown): number | null => {
   const n = Number(String(v ?? "").replace(/[^0-9.-]/g, ""));
@@ -70,6 +78,11 @@ const str = (v: unknown): string | null => {
 function tidyStatus(v: unknown): string | null {
   const k = norm(v);
   if (!k) return null;
+  // The inventory file's stock column: ALL means "every variation", which says
+  // nothing about whether the catalog is live, so it leaves the status alone.
+  if (k === "all") return null;
+  if (k === "out of stock" || k === "out_of_stock") return "Out of Stock";
+  if (k === "in stock" || k === "in_stock") return "Active";
   if (k.includes("out of stock") || k === "oos") return "Out of Stock";
   if (k.includes("block") || k.includes("disable") || k.includes("inactive")) return "Blocked";
   if (k.includes("review") || k.includes("pending")) return "Review Required";
@@ -102,11 +115,18 @@ function columns(header: unknown[]) {
  * sometimes carries a title line above it.
  */
 export function parseCatalogGrid(grid: unknown[][]): CatalogParse {
+  // The heading row is looked for rather than assumed: these files carry a
+  // title line above it, and the inventory update file puts a row of
+  // explanations below it. The row that matches the most fields wins, so a
+  // line of data never passes for a heading.
   let headerAt = -1;
   let at: Partial<Record<keyof CatalogRow, number>> = {};
-  for (let i = 0; i < Math.min(grid.length, 12); i += 1) {
+  let best = 0;
+  for (let i = 0; i < Math.min(grid.length, 15); i += 1) {
     const found = columns(grid[i] ?? []);
-    if (found.sku !== undefined) { headerAt = i; at = found; break; }
+    if (found.sku === undefined) continue;
+    const score = Object.keys(found).length;
+    if (score > best) { best = score; headerAt = i; at = found; }
   }
   if (headerAt < 0) {
     return { rows: [], headers: (grid[0] ?? []).map((h) => String(h ?? "")), matched: [], missing: REQUIRED };
@@ -121,12 +141,17 @@ export function parseCatalogGrid(grid: unknown[][]): CatalogParse {
     return i === undefined ? null : row[i];
   };
 
+  // The inventory update file puts a row of explanations under the headings
+  // ("Row identifier", "Product ID/Style ID"). Left in, it would import as a
+  // SKU of its own.
+  const headingWords = new Set(Object.values(FIELDS).flat());
+
   const rows: CatalogRow[] = [];
   const seen = new Set<string>();
   for (const row of grid.slice(headerAt + 1)) {
     if (!row) continue;
     const sku = str(pick(row, "sku"));
-    if (!sku || seen.has(sku)) continue;
+    if (!sku || seen.has(sku) || headingWords.has(norm(sku))) continue;
     seen.add(sku);
     rows.push({
       sku,
