@@ -19,7 +19,7 @@ type SettlementLine = {
   collection_fee: number; shipping: number; ads: number;
   tax: number; recovery: number; compensation: number; other: number;
   payment_date: string | null;
-  status: string | null; sale: number; sale_return: number;
+  status: string | null; return_type: string | null; sale: number; sale_return: number;
 };
 
 /**
@@ -34,14 +34,28 @@ function reasonOf(l: SettlementLine, value: number): string {
   if (l.kind === "ads") return "Ads campaign";
   if (l.kind === "fines") return "Platform fine";
   const s = (l.status ?? "").trim();
+  const k = s.toLowerCase();
+
+  // Flipkart. Return Type says whose return it is, Item Return Status how far
+  // it has got. Reading the status alone had every return filed as an RTO,
+  // including the ones Flipkart's own panel calls RVP / Customer Return.
+  const t = (l.return_type ?? "").trim().toLowerCase();
+  if (t && t !== "na") {
+    const whose = t.startsWith("logistics") ? "RTO" : "Customer return";
+    if (/^don.{0,4}t expect/.test(k)) return `${whose} \u00b7 not coming back`;
+    if (k === "expect product") return `${whose} \u00b7 coming back`;
+    if (k === "product delivered") return `${whose} \u00b7 back with us`;
+    return whose;
+  }
+
   if (s) {
-    const k = s.toLowerCase();
-    if (/^don.{0,4}t expect/.test(k)) return "RTO \u00b7 parcel lost";
-    if (k === "expect product") return "RTO \u00b7 parcel coming back";
-    if (k === "product delivered") return "Customer return";
+    // Meesho says it in one word.
     if (k === "rto") return "RTO";
     if (k === "return") return "Customer return";
     if (k === "exchange") return "Exchange";
+    if (/^don.{0,4}t expect/.test(k)) return "Returned \u00b7 not coming back";
+    if (k === "expect product") return "Returned \u00b7 coming back";
+    if (k === "product delivered") return "Returned \u00b7 back with us";
     return s.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
   }
   if (Number(l.sale_return ?? 0) < 0) return "Refunded";
@@ -89,7 +103,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       // lines only to skip them was most of this page's wait.
       readAllByKey<SettlementLine & { id: string }>((after, limit) =>
         supabase.from("settlement_lines").select(
-          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,sale,sale_return",
+          "id,kind,sku,ref,platform,firm,settlement,return_charges,commission,fixed_fee,collection_fee,shipping,ads,tax,recovery,compensation,other,payment_date,status,return_type,sale,sale_return",
         ).gte("payment_date", from).lte("payment_date", to)
           .gt("id", after).order("id").limit(limit)),
       // The one figure that needs all of history: the average return charge a

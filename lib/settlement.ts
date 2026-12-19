@@ -27,6 +27,8 @@ export type ParsedLine = {
   ref: string | null;
   sku: string | null;
   status: string | null;
+  /** Flipkart's Return Type: "Customer Return" or "Logistics Return" (an RTO). */
+  return_type: string | null;
   sale: number;
   sale_return: number;
   commission: number;
@@ -49,6 +51,7 @@ const EMPTY: Omit<ParsedLine, "kind"> = {
   payment_date: null, ref: null, sku: null, status: null,
   sale: 0, sale_return: 0, commission: 0, fixed_fee: 0, collection_fee: 0,
   shipping: 0, return_charges: 0, ads: 0, tax: 0, recovery: 0, compensation: 0, other: 0,
+  return_type: null,
   settlement: 0, reported_settlement: null,
 };
 
@@ -174,6 +177,10 @@ function parseFlipkart(wb: XLSX.WorkBook): ParsedLine[] {
           ref: c.text(row, "Order item ID"),
           sku: c.text(row, "Seller SKU"),
           status: c.text(row, "Item Return Status") ?? c.text(row, "Additional Information"),
+          // Whose return this is, which the status alone never says: a
+          // Logistics Return is an RTO, a Customer Return is the buyer
+          // sending it back after delivery.
+          return_type: c.text(row, "Return Type"),
           sale: c.moneyAt(row, saleCol),
           sale_return: c.money(row, "Refund"),
           commission: c.money(row, "Commission"),
@@ -380,4 +387,4 @@ export function parseSettlementFile(
 }
 
 /** The parser that wrote a row, so a re-read replaces only its own earlier work. */
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
