@@ -73,6 +73,25 @@ function batchesOf(rows: TicketRow[]): Batch[] {
   return out;
 }
 
+/**
+ * The marketplace's form has three boxes, not one: a subject, a description,
+ * and a list of order ids it turns into chips. One button for the lot would
+ * mean splitting the text by hand at every ticket, so each box gets its own.
+ */
+const COPY_FIELDS: {
+  id: string;
+  label: (n: number) => string;
+  of: (g: Group, b: Batch, rows: TicketRow[], title: string) => string;
+}[] = [
+  { id: "subject", label: () => "Subject", of: (_g, _b, _r, title) => title },
+  { id: "body", label: () => "Description", of: (g, b, rows) => batchBody(g, b, rows) },
+  {
+    id: "ids",
+    label: (n) => `${n} order ID${n === 1 ? "" : "s"}`,
+    of: (_g, _b, rows) => rows.map((r) => r.ref).join(", "),
+  },
+];
+
 /** The subject line of the dispute. */
 function batchTitle(group: Group, b: Batch, rows: TicketRow[]): string {
   const n = rows.length;
@@ -380,7 +399,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [showing, setShowing] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -474,17 +493,21 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
         ) : null}
 
         {covered.length ? (
-          <button type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(`${title}\n\n${batchBody(group, batch, covered)}`)
-                .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); })
-                .catch(() => { setShowing(true); });
-            }}
-            className="inline-flex items-center gap-1 rounded-input border border-ink-200 px-2.5 py-1 text-[12px] text-ink-600 hover:border-ink-300">
-            {copied
-              ? <><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2} />Copied</>
-              : <><Copy className="h-3.5 w-3.5" strokeWidth={1.75} />Copy all {covered.length}</>}
-          </button>
+          <span className="inline-flex items-center gap-1">
+            {COPY_FIELDS.map((f) => (
+              <button key={f.id} type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(f.of(group, batch, covered, title))
+                    .then(() => { setCopied(f.id); setTimeout(() => setCopied(null), 1600); })
+                    .catch(() => { setShowing(true); });
+                }}
+                className="inline-flex items-center gap-1 rounded-input border border-ink-200 px-2 py-1 text-[12px] text-ink-600 hover:border-ink-300">
+                {copied === f.id
+                  ? <><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2} />Copied</>
+                  : <><Copy className="h-3.5 w-3.5" strokeWidth={1.75} />{f.label(covered.length)}</>}
+              </button>
+            ))}
+          </span>
         ) : null}
 
         {take.length ? (
@@ -520,6 +543,14 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
           <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-ink-600">
             {batchBody(group, batch, covered)}
           </pre>
+          <div className="mt-2 border-t border-ink-100 pt-2">
+            <div className="mb-1 text-[11px] uppercase tracking-wider text-ink-500">
+              Order IDs, for the form&rsquo;s own box
+            </div>
+            <pre className="max-h-32 overflow-auto whitespace-pre-wrap font-sans text-[12px] text-ink-600">
+              {covered.map((r) => r.ref).join(", ")}
+            </pre>
+          </div>
         </div>
       ) : null}
 
