@@ -73,28 +73,124 @@ function batchesOf(rows: TicketRow[]): Batch[] {
   return out;
 }
 
-/** The one title every order in a batch is filed under. */
-function batchTitle(group: Group, b: Batch, n: number): string {
-  const many = `${n} order${n === 1 ? "" : "s"}`;
-  return group.key === "High risk"
-    ? `Risky orders held for confirmation — ${many} (${b.account})`
-    : `${group.label} overcharged on ${many} — ${b.account}`;
+/** The subject line of the dispute. */
+function batchTitle(group: Group, b: Batch, rows: TicketRow[]): string {
+  const n = rows.length;
+  const total = rows.reduce((t, r) => t + r.excess, 0);
+  if (group.key === "High risk") {
+    return `Confirmation Request \u2013 ${n} High-Risk Order${n === 1 ? "" : "s"} Flagged Before Dispatch | ${b.firm}`;
+  }
+  return `Formal Dispute \u2013 Excess ${group.label} Charges on ${n} Order${n === 1 ? "" : "s"} `
+    + `| Total Refund Claim ${rupees(total)} | ${b.firm}`;
 }
 
+/** 13 November 2026, the way a support agent expects to read a date. */
+function longDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+}
+
+/**
+ * The letter itself.
+ *
+ * A bare list of numbers gets a generic reply, so the body states what was
+ * compared, shows the working order by order, totals it, and asks for a
+ * specific action. It is written to be sent as it stands.
+ */
 function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
-  const head = [
-    `Seller: ${b.firm}`,
-    `Platform: ${b.platform}`,
-    group.key === "High risk"
-      ? `${rows.length} orders flagged before dispatch. Please confirm each with the buyer.`
-      : `${rows.length} orders charged above your published rate card. Total claimed: ${rupees(rows.reduce((t, r) => t + r.excess, 0))}.`,
+  const out: string[] = [];
+  const n = rows.length;
+  const many = `${n} order${n === 1 ? "" : "s"}`;
+
+  out.push(`Dear ${b.platform} Seller Support Team,`, "");
+
+  if (group.key === "High risk") {
+    out.push(
+      `We are reporting ${many} on our seller account ${b.firm} that our pre-dispatch checks have flagged as high risk.`,
+      "",
+      "These orders match patterns we have previously seen on fraudulent or duplicate bookings. We are reporting them before dispatch so that they can be confirmed with the buyer.",
+      "", "Flagged orders.", "",
+    );
+    rows.forEach((r, i) => {
+      out.push(
+        `${i + 1}. Order ID: ${r.ref}`,
+        ...(r.itemRef && r.itemRef !== r.ref ? [`   Order Item ID: ${r.itemRef}`] : []),
+        `   SKU: ${r.sku}`,
+        `   Order Value: ${rupees(r.value)}`,
+        `   Order Date: ${longDay(r.day)}`,
+        `   Reason Flagged: ${r.reasons.join("; ") || "flagged before dispatch"}`,
+        "",
+      );
+    });
+    out.push(
+      "Our Request", "",
+      "1. Verify each of these orders directly with the buyer before they are dispatched.",
+      "2. Confirm in writing which orders are genuine.",
+      "3. Where an order is later found to be fraudulent despite your confirmation, we will quote this ticket number and claim a reversal of the resulting loss.",
+      "",
+      `Regards,`, `${b.firm} Seller Account`,
+    );
+    return out.join("\n");
+  }
+
+  const cardTotal = rows.reduce((t, r) => t + r.expected, 0);
+  const paidTotal = rows.reduce((t, r) => t + r.charged, 0);
+  const excessTotal = rows.reduce((t, r) => t + r.excess, 0);
+  const fee = group.label.toLowerCase();
+
+  out.push(
+    `We are raising a formal dispute regarding excess ${fee} deductions from our seller account ${b.firm}.`,
     "",
-    "Orders:",
-  ];
-  const lines = rows.map((r) => (group.key === "High risk"
-    ? `${r.ref} | ${r.sku} | ${r.reasons.join("; ") || "flagged before dispatch"}`
-    : `${r.ref} | ${r.sku} | card ${rupees(r.expected)} | charged ${rupees(r.charged)} | claim ${rupees(r.excess)}`));
-  return [...head, ...lines].join("\n");
+    `We have conducted an order-wise audit by comparing the actual ${fee} charges deducted in our settlement statements against the published ${b.platform} rate card applicable to each product category, shipment weight, order value and shipping zone.`,
+    "",
+    `During this audit, we identified discrepancies in the following ${many}.`,
+    "",
+  );
+
+  rows.forEach((r, i) => {
+    out.push(
+      `${i + 1}. Order ID: ${r.ref}`,
+      ...(r.itemRef && r.itemRef !== r.ref ? [`   Order Item ID: ${r.itemRef}`] : []),
+      `   SKU: ${r.sku}`,
+      ...(r.category ? [`   Sub-category: ${r.category}`] : []),
+      `   Settlement Date: ${longDay(r.day)}`,
+      ...(r.weight ? [`   Shipment Weight: ${r.weight.toFixed(2)} KG`] : []),
+      ...(r.zone ? [`   Shipping Zone: ${r.zone}`] : []),
+      ...(r.value ? [`   Order Value: ${rupees(r.value)}`] : []),
+      ...(r.slab ? [`   Applicable Rate Card Slab: ${r.slab}`] : []),
+      `   Applicable Rate Card Charge: ${rupees(r.expected)}`,
+      `   Actual ${group.label} Charge: ${rupees(r.charged)}`,
+      `   Excess Deduction: ${rupees(r.excess)}`,
+      "",
+    );
+  });
+
+  out.push(
+    "Consolidated Financial Summary", "",
+    `Total Published Rate Card Charges: ${rupees(cardTotal)}`,
+    `Total Actual ${group.label} Charges: ${rupees(paidTotal)}`,
+    `Total Excess Charges: ${rupees(excessTotal)}`,
+    `Total Disputed Orders: ${n}`,
+    "",
+    "Our Request", "",
+    `We request ${b.platform} to:`,
+    "",
+    `1. Perform a detailed investigation of all ${n} ${fee} transaction${n === 1 ? "" : "s"} listed above.`,
+    "2. Verify the applicable rate card against the actual chargeable weight, category, order value and shipping zone.",
+    `3. Explain why the ${fee} charges are substantially higher than the published applicable rates.`,
+    "4. Provide a detailed order-wise breakup of all additional charges, surcharges or adjustments, if any.",
+    `5. Reverse the incorrectly deducted amount of ${rupees(excessTotal)} and credit it to our upcoming seller settlement.`,
+    "",
+    "These discrepancies have been identified through a detailed comparison of your published rate card against our actual settlement deductions.",
+    "",
+    "Please escalate this case to the concerned Finance and Logistics Rate Card Audit Team instead of providing a generic system-generated response. We request a proper written explanation and resolution for every order listed.",
+    "",
+    "Regards,",
+    `${b.firm} Seller Account`,
+    `Total Refund Requested: ${rupees(excessTotal)}`,
+  );
+  return out.join("\n");
 }
 
 export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: number }) {
@@ -299,7 +395,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   // The text has to stay reachable after the orders are recorded: that is the
   // moment it is needed, because the ticket is filed on the marketplace next.
   const covered = take.length ? take : waiting.length ? waiting : filed;
-  const title = batchTitle(group, batch, covered.length);
+  const title = batchTitle(group, batch, covered);
   const numbers = [...new Set(filed.map((r) => r.ticket!.ticket_id!))];
 
   // How long the oldest claim in this batch has gone unanswered, which is the
@@ -396,7 +492,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
             onClick={() => void run(() => raiseTicketBatch({
               platform: batch.platform, seller: batch.firm,
               kind: group.key === "High risk" ? "risk" : "fee_overcharge",
-              issue: batchTitle(group, batch, take.length), note: batchBody(group, batch, take),
+              issue: batchTitle(group, batch, take), note: batchBody(group, batch, take),
               orders: take.map((r) => r.ref),
               claimKey: batch.rows[0]!.claimKey,
             }))}
