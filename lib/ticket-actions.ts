@@ -154,3 +154,96 @@ export async function logFollowUp(id: string, count: number): Promise<TicketResu
   revalidatePath("/team-breakdown");
   return { ok: true, message: "Follow-up noted." };
 }
+
+/**
+ * One ticket covering many orders of the same account.
+ *
+ * A marketplace answers a batch of identical claims with a single ticket
+ * number, so raising them one at a time only multiplies the chasing. A row is
+ * still written per order - that is what keeps each one from being claimed
+ * twice - and they all carry the same number once it is typed in.
+ */
+export async function raiseTicketBatch(input: {
+  platform: string; seller: string; issue: string; note: string;
+  orders: string[]; kind: string;
+}): Promise<TicketResult & { ids?: string[] }> {
+  const staff = await requireStaff();
+
+  const headline = input.issue.trim();
+  const orders = [...new Set(input.orders.map((o) => o.trim()).filter(Boolean))];
+  if (!headline) return { ok: false, message: "Say what the ticket is about." };
+  if (!orders.length) return { ok: false, message: "Nothing left to raise here." };
+
+  const suspicious = input.kind !== "fee_overcharge";
+  const issue = suspicious ? "Other Suspicious Activity" : headline;
+  const now = new Date().toISOString();
+
+  const d = db();
+  const { data: already } = await d.from("support_tickets")
+    .select("order_number").in("order_number", orders).eq("issue", issue);
+  const done = new Set(((already ?? []) as { order_number: string | null }[]).map((r) => r.order_number));
+  const fresh = orders.filter((o) => !done.has(o));
+  if (!fresh.length) return { ok: false, message: "Already raised for these orders." };
+
+  const { data, error } = await d.from("support_tickets").insert(fresh.map((order) => ({
+    ticket_date: now.slice(0, 10),
+    platform: input.platform.trim() || null,
+    seller: input.seller.trim() || null,
+    issue,
+    order_number: order,
+    note: [headline, "", input.note.trim()].join("\n").trim() || null,
+    ticket_kind: suspicious ? "SUSPICIOUS" : "GENERAL",
+    status: "OPEN",
+    created_by: staff.id,
+    created_by_email: staff.email || null,
+  }))).select("id");
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/team-breakdown");
+  return {
+    ok: true,
+    message: `${fresh.length} order${fresh.length === 1 ? "" : "s"} recorded. Raise one ticket on the marketplace and put its number in.`,
+    ids: ((data ?? []) as { id: string }[]).map((r) => r.id),
+  };
+}
+
+/** The one number the marketplace gave for a batch, written to all of them. */
+export async function setTicketIdForOrders(
+  orders: string[], issue: string, ticketId: string,
+): Promise<TicketResult> {
+  await requireStaff();
+  const value = ticketId.trim();
+  if (!value) return { ok: false, message: "Enter the ticket number the marketplace gave you." };
+  const list = [...new Set(orders.filter(Boolean))];
+  if (!list.length) return { ok: false, message: "No orders to update." };
+
+  const { error } = await db().from("support_tickets")
+    .update({ ticket_id: value, updated_at: new Date().toISOString() })
+    .in("order_number", list).eq("issue", issue);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: "Saved." };
+}
+
+/** One more chase recorded against every ticket in a batch. */
+export async function logFollowUpMany(ids: string[]): Promise<TicketResult> {
+  await requireStaff();
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return { ok: false, message: "Nothing to chase." };
+
+  const d = db();
+  const { data } = await d.from("support_tickets")
+    .select("id,followup_count").in("id", list);
+  const counts = new Map(((data ?? []) as { id: string; followup_count: number | null }[])
+    .map((r) => [r.id, r.followup_count ?? 0]));
+
+  const now = new Date().toISOString();
+  for (const id of list) {
+    const { error } = await d.from("support_tickets")
+      .update({ followed_up_at: now, followup_count: (counts.get(id) ?? 0) + 1, updated_at: now })
+      .eq("id", id);
+    if (error) return { ok: false, message: error.message };
+  }
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: "Chase recorded." };
+}

@@ -1,14 +1,14 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlarmClock, Check, Copy, Ticket } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { rupees } from "@/lib/utils";
-import { prettyDay } from "@/lib/ist";
-import { RaiseTicketButton } from "@/components/raise-ticket-button";
-import { setTicketId, logFollowUp } from "@/lib/ticket-actions";
+import {
+  raiseTicketBatch, setTicketIdForOrders, logFollowUpMany,
+} from "@/lib/ticket-actions";
 
 /** What a ticket already recorded against this row looks like. */
 export type RaisedTicket = {
@@ -45,6 +45,55 @@ export type TicketRow = {
 };
 
 type Group = { key: string; label: string; rows: TicketRow[]; money: number; chase: boolean };
+
+/** How many orders go on one ticket before it gets unwieldy to file. */
+const BATCH_MAX = 50;
+
+type Batch = { account: string; platform: string; firm: string; rows: TicketRow[]; money: number };
+
+/**
+ * The marketplace answers a run of identical claims on one account with a
+ * single ticket number, so the orders are gathered per account rather than
+ * offered one at a time.
+ */
+function batchesOf(rows: TicketRow[]): Batch[] {
+  const out: Batch[] = [];
+  for (const r of rows) {
+    let b = out.find((x) => x.account === r.account);
+    if (!b) {
+      b = { account: r.account, platform: r.platform, firm: r.firm, rows: [], money: 0 };
+      out.push(b);
+    }
+    b.rows.push(r);
+    b.money += r.excess;
+  }
+  out.sort((a, b) => Math.abs(b.money) - Math.abs(a.money) || b.rows.length - a.rows.length);
+  return out;
+}
+
+/** The one title every order in a batch is filed under. */
+function batchTitle(group: Group, b: Batch, n: number): string {
+  const many = `${n} order${n === 1 ? "" : "s"}`;
+  return group.key === "High risk"
+    ? `Risky orders held for confirmation — ${many} (${b.account})`
+    : `${group.label} overcharged on ${many} — ${b.account}`;
+}
+
+function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
+  const head = [
+    `Seller: ${b.firm}`,
+    `Platform: ${b.platform}`,
+    group.key === "High risk"
+      ? `${rows.length} orders flagged before dispatch. Please confirm each with the buyer.`
+      : `${rows.length} orders charged above your published rate card. Total claimed: ${rupees(rows.reduce((t, r) => t + r.excess, 0))}.`,
+    "",
+    "Orders:",
+  ];
+  const lines = rows.map((r) => (group.key === "High risk"
+    ? `${r.ref} | ${r.sku} | ${r.reasons.join("; ") || "flagged before dispatch"}`
+    : `${r.ref} | ${r.sku} | card ${rupees(r.expected)} | charged ${rupees(r.charged)} | claim ${rupees(r.excess)}`));
+  return [...head, ...lines].join("\n");
+}
 
 export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: number }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -150,8 +199,12 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                 className="ml-auto h-8 max-w-72 text-[13px]" />
             </div>
 
-            <ul className="space-y-2">
-              {shown.slice(0, 100).map((r) => (
+            <div className="space-y-4">
+              {batchesOf(shown).map((b) => (
+                <div key={b.account} className="rounded-card border border-ink-200 bg-white">
+                  <BatchState group={group} batch={b} />
+                  <ul className="space-y-2 px-3 pb-3">
+                    {b.rows.slice(0, 100).map((r) => (
                 <li key={r.key} className="rounded-card border border-ink-200 bg-paper">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <span className="sku text-[13px] font-medium text-ink-900">{r.ref}</span>
@@ -187,8 +240,6 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                     </button>
                   </div>
 
-                  <TicketState row={r} />
-
                   {showing === r.key ? (
                     <div className="border-t border-ink-100 px-3 py-2">
                       <div className="mb-1 flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-ink-500">
@@ -201,14 +252,17 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                     </div>
                   ) : null}
                 </li>
+                    ))}
+                  </ul>
+                  {b.rows.length > 100 ? (
+                    <p className="px-3 pb-3 text-[12px] text-ink-400">
+                      Showing the first 100 of {b.rows.length.toLocaleString("en-IN")} on this account.
+                      Search to narrow it.
+                    </p>
+                  ) : null}
+                </div>
               ))}
-            </ul>
-
-            {shown.length > 100 ? (
-              <p className="mt-2 text-[12px] text-ink-400">
-                Showing the first 100 of {shown.length.toLocaleString("en-IN")}. Search to narrow it.
-              </p>
-            ) : null}
+            </div>
             {!shown.length ? (
               <p className="text-[13px] text-ink-500">Nothing here matches that.</p>
             ) : null}
@@ -220,91 +274,118 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
 }
 
 /**
- * Where a ticket stands: not raised, raised but without a number, or raised
- * with one. A fee ticket that has sat unanswered also says how long.
+ * The header of one account's batch, and the one action that covers all of
+ * its orders: raise them together, then record the single number the
+ * marketplace gives back against every one of them.
  */
-function TicketState({ row }: { row: TicketRow }) {
+function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const t = row.ticket;
 
-  if (!t) {
-    if (row.kind === "risk" && !row.sameDay) {
-      return (
-        <div className="border-t border-ink-100 px-3 py-1.5 text-[12px] text-ink-400">
-          Past its day &mdash; the parcel has gone, so there is nothing to hold.
-        </div>
-      );
-    }
-    return (
-      <div className="border-t border-ink-100 px-3 py-1.5">
-        <RaiseTicketButton
-          platform={row.platform} seller={row.firm} orderNumber={row.ref}
-          issue={row.title} note={row.body}
-          kind={row.kind === "risk" ? "risk_order" : "fee_overcharge"} />
-      </div>
-    );
-  }
+  const fresh = batch.rows.filter((r) => !r.ticket && (r.kind === "fee" || r.sameDay));
+  const waiting = batch.rows.filter((r) => r.ticket && !r.ticket.ticket_id);
+  const filed = batch.rows.filter((r) => r.ticket?.ticket_id);
+  const stale = batch.rows.filter((r) => !r.ticket && r.kind === "risk" && !r.sameDay);
 
-  const days = t.ticket_date
-    ? Math.floor((Date.now() - new Date(t.ticket_date).getTime()) / 86400000)
-    : 0;
+  const take = fresh.slice(0, BATCH_MAX);
+  const title = batchTitle(group, batch, take.length);
+  const numbers = [...new Set(filed.map((r) => r.ticket!.ticket_id!))];
 
-  if (!t.ticket_id) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 px-3 py-1.5">
-        <span className="text-[12px] text-warn">Raised here &mdash; add the marketplace&rsquo;s ticket number</span>
-        <Input value={value} onChange={(e) => setValue(e.target.value)}
-          placeholder="Ticket number" className="h-7 max-w-44 text-[12px]" />
-        <button type="button" disabled={busy || !value.trim()}
-          onClick={async () => {
-            setBusy(true); setProblem(null);
-            const r = await setTicketId(t.id, value);
-            setBusy(false);
-            if (r.ok) startTransition(() => router.refresh());
-            else setProblem(r.message);
-          }}
-          className="rounded-input border border-ink-200 px-2 py-0.5 text-[12px] text-ink-600 hover:border-ink-300 disabled:opacity-60">
-          {busy ? "Saving…" : "Save"}
-        </button>
-        {problem ? <span className="text-[11px] text-danger">{problem}</span> : null}
-      </div>
-    );
+  // How long the oldest claim in this batch has gone unanswered, which is the
+  // only thing that says whether chasing is overdue.
+  const since = filed
+    .map((r) => r.ticket!.followed_up_at ?? r.ticket!.ticket_date)
+    .filter((d): d is string => !!d).sort()[0];
+  const chasedFor = since
+    ? Math.floor((Date.now() - new Date(since).getTime()) / 86_400_000)
+    : null;
+
+  async function run(fn: () => Promise<{ ok: boolean; message: string }>) {
+    setBusy(true); setProblem(null);
+    const res = await fn();
+    setBusy(false);
+    if (!res.ok) { setProblem(res.message); return; }
+    setValue("");
+    router.refresh();
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-ink-100 px-3 py-1.5">
-      <span className="inline-flex items-center gap-1 rounded-input border border-brand-400 bg-brand-50 px-2 py-0.5 text-[12px] text-ok">
-        <Check className="h-3.5 w-3.5" strokeWidth={2} />Raised
-      </span>
-      <span className="sku text-[12px] text-ink-700">{t.ticket_id}</span>
-      <span className="text-[12px] text-ink-400">
-        {t.ticket_date ? prettyDay(t.ticket_date) : ""}
-        {days > 0 ? ` · ${days} day${days === 1 ? "" : "s"} ago` : " · today"}
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-ink-100 px-3 py-2.5">
+      <span className="text-[13px] font-medium text-ink-900">{batch.account}</span>
+      <span className="text-[12px] text-ink-500">
+        {batch.rows.length.toLocaleString("en-IN")} order{batch.rows.length === 1 ? "" : "s"}
+        {group.key === "High risk" ? null : <> &middot; <span className="tabular font-semibold text-danger">{rupees(batch.money)}</span> to claim</>}
       </span>
 
-      {row.kind === "fee" && t.status !== "RESOLVED" ? (
-        <>
-          <span className="ml-auto text-[12px] text-ink-500">
-            {t.followup_count
-              ? `chased ${t.followup_count}×${t.followed_up_at ? `, last ${prettyDay(t.followed_up_at.slice(0, 10))}` : ""}`
-              : "no reply yet"}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {numbers.length ? (
+          <span className="inline-flex items-center gap-1.5 rounded-input bg-ok-50 px-2 py-1 text-[12px] font-medium text-ok">
+            <Check className="h-3.5 w-3.5" strokeWidth={2} />
+            Raised &middot; {numbers.join(", ")}
+            <span className="font-normal text-ink-500">({filed.length})</span>
           </span>
+        ) : null}
+
+        {waiting.length ? (
+          <>
+            <Input value={value} onChange={(e) => setValue(e.target.value)}
+              placeholder="Ticket number from the marketplace"
+              className="h-8 w-60 text-[13px]" />
+            <button type="button" disabled={busy || !value.trim()}
+              onClick={() => void run(() => setTicketIdForOrders(
+                waiting.map((r) => r.ref),
+                group.key === "High risk" ? "Other Suspicious Activity" : batchTitle(group, batch, waiting.length),
+                value,
+              ))}
+              className="rounded-input bg-ink-900 px-2.5 py-1 text-[12px] font-medium text-white disabled:opacity-40">
+              {busy ? "Saving\u2026" : `Save for ${waiting.length}`}
+            </button>
+          </>
+        ) : null}
+
+        {group.chase && filed.length ? (
+          <>
+            <span className="text-[12px] text-ink-500">
+              {chasedFor === null ? null : <>waiting {chasedFor} day{chasedFor === 1 ? "" : "s"}</>}
+            </span>
+            <button type="button" disabled={busy}
+              onClick={() => void run(() => logFollowUpMany(filed.map((r) => r.ticket!.id)))}
+              className="rounded-input border border-ink-200 px-2.5 py-1 text-[12px] text-ink-600 hover:border-ink-300 disabled:opacity-40">
+              Chased again
+            </button>
+          </>
+        ) : null}
+
+        {take.length ? (
           <button type="button" disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await logFollowUp(t.id, t.followup_count);
-              setBusy(false);
-              startTransition(() => router.refresh());
-            }}
-            className="rounded-input border border-ink-200 px-2 py-0.5 text-[12px] text-ink-600 hover:border-ink-300 disabled:opacity-60">
-            Chased again
+            onClick={() => void run(() => raiseTicketBatch({
+              platform: batch.platform, seller: batch.firm,
+              kind: group.key === "High risk" ? "risk" : "fee_overcharge",
+              issue: title, note: batchBody(group, batch, take),
+              orders: take.map((r) => r.ref),
+            }))}
+            className="inline-flex items-center gap-1.5 rounded-input border border-ink-200 bg-white px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:border-ink-300 disabled:opacity-40">
+            <Ticket className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {busy ? "Working\u2026" : `Raise one ticket for ${take.length}`}
           </button>
-        </>
+        ) : null}
+
+        {stale.length ? (
+          <span className="inline-flex items-center gap-1 text-[12px] text-ink-400">
+            <AlarmClock className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {stale.length} past the same-day window
+          </span>
+        ) : null}
+      </div>
+
+      {fresh.length > BATCH_MAX ? (
+        <p className="w-full text-[12px] text-ink-400">
+          {BATCH_MAX} go on this ticket. Raise again for the remaining {fresh.length - BATCH_MAX}.
+        </p>
       ) : null}
+      {problem ? <p className="w-full text-[12px] text-danger">{problem}</p> : null}
     </div>
   );
 }
