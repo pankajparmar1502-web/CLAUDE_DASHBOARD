@@ -173,13 +173,15 @@ export function AddShopSaleForm({ skus }: { skus: SkuOption[] }) {
   const [busy, setBusy] = useState(false);
   const [note2, setNote2] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const categories = [...new Set(skus.map((s) => s.category).filter(Boolean))].sort();
-  const options = category ? skus.filter((s) => s.category === category) : skus;
-
+  /**
+   * Every SKU already carries its category, so asking for it again only
+   * offered a way to file a sale under the wrong one. It is read off the SKU
+   * instead, and still saved with the sale.
+   */
   function chooseSku(value: string) {
     setSku(value);
     const found = skus.find((s) => s.code.toLowerCase() === value.trim().toLowerCase());
-    if (found && !category) setCategory(found.category);
+    setCategory(found?.category ?? "");
   }
 
   return (
@@ -190,14 +192,10 @@ export function AddShopSaleForm({ skus }: { skus: SkuOption[] }) {
         <div className="flex flex-wrap items-center gap-2">
           <Input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} className="h-9 w-44 text-[13px]" />
           <Input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Customer name" className="h-9 w-56 text-[13px]" />
-          <Select value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 w-44 text-[13px]">
-            <option value="">All categories</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </Select>
           <Input list="shop-sale-skus" value={sku} onChange={(e) => chooseSku(e.target.value)}
             placeholder="SKU" className="h-9 w-full sm:w-64 text-[13px]" />
           <datalist id="shop-sale-skus">
-            {options.map((s) => <option key={s.code} value={s.code} />)}
+            {skus.map((s) => <option key={s.code} value={s.code} />)}
           </datalist>
         </div>
 
@@ -205,7 +203,7 @@ export function AddShopSaleForm({ skus }: { skus: SkuOption[] }) {
           <Input type="number" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)}
             className="h-9 w-20 text-[13px]" />
           <Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)}
-            placeholder="Amount \u20b9" className="h-9 w-40 text-[13px]" />
+            placeholder="Amount &#8377;" className="h-9 w-40 text-[13px]" />
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="h-9 w-full sm:w-64 text-[13px]" />
           <Button variant="primary" disabled={busy || !sku.trim() || !amount.trim()} onClick={async () => {
             setBusy(true);
