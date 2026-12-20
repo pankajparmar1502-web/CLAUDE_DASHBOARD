@@ -69,6 +69,9 @@ function batchesOf(rows: TicketRow[]): Batch[] {
     b.rows.push(r);
     b.money += r.excess;
   }
+  // What still needs doing comes first; what is already filed sinks, so an
+  // old order that was raised weeks ago is not mistaken for today's work.
+  for (const b of out) b.rows.sort((x, y) => Number(!!x.ticket) - Number(!!y.ticket));
   out.sort((a, b) => Math.abs(b.money) - Math.abs(a.money) || b.rows.length - a.rows.length);
   return out;
 }
@@ -126,6 +129,13 @@ const OBSERVATIONS: { test: RegExp; says: string }[] = [
   { test: /full name/i, says: "Repeated orders placed under identical or similar customer details." },
   { test: /Quantity/i, says: "Unusually high quantities in certain orders compared to their individual order values." },
 ];
+
+/** 07 Dec, for a list where the date matters but the year does not. */
+function shortDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" });
+}
 
 /** 13 November 2026, the way a support agent expects to read a date. */
 function longDay(iso: string): string {
@@ -391,6 +401,13 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                     ) : null}
                     <span className="sku text-[12px] text-ink-600">{r.sku}</span>
                     <span className="text-[12px] text-ink-500">{r.account}</span>
+                    {r.day ? <span className="text-[12px] text-ink-400">{shortDay(r.day)}</span> : null}
+                    {r.ticket ? (
+                      <span className="inline-flex items-center gap-1 rounded-input bg-ok-50 px-1.5 py-0.5 text-[11px] font-medium text-ok">
+                        <Check className="h-3 w-3" strokeWidth={2} />
+                        {r.ticket.ticket_id ? `Raised · ${r.ticket.ticket_id}` : "Recorded"}
+                      </span>
+                    ) : null}
                     {r.kind === "fee" ? (
                       <span className="ml-auto text-[12px] text-ink-500">
                         card <span className="tabular text-ink-700">{rupees(r.expected)}</span>
