@@ -7,7 +7,7 @@ import { rupees } from "@/lib/utils";
 import { prettyDay } from "@/lib/ist";
 import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
-import { TicketsCard, type TicketRow } from "./tickets-card";
+import { TicketsCard, type TicketRow, type RaisedTicket } from "./tickets-card";
 import { riskIssue } from "../dashboard/risk-issue";
 
 export const dynamic = "force-dynamic";
@@ -43,19 +43,29 @@ export default async function TeamBreakdownPage() {
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<{ raw_sku: string; master_code: string }>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
-    readAll<{ order_number: string | null; issue: string | null; ticket_kind: string | null }>((a, b) =>
-      supabase.from("support_tickets").select("order_number,issue,ticket_kind")
+    readAll<RaisedTicket & { order_number: string | null; issue: string | null; ticket_kind: string | null }>((a, b) =>
+      supabase.from("support_tickets")
+        .select("id,order_number,issue,ticket_kind,ticket_id,status,ticket_date,followed_up_at,followup_count")
         .order("id").range(a, b)),
   ]);
 
   // What has already been raised, so the card shows it as done rather than
   // offering it again.
-  const raised = new Set(raisedRows.map((t) => `${t.order_number ?? ""}|${t.issue ?? ""}`));
-  // A flagged order gets one ticket whatever the reason, so it is recognised
-  // by the order alone.
-  const raisedOrders = new Set(raisedRows
+  // A fee ticket is recognised by the order and the claim; a flagged order gets
+  // one ticket whatever the reason, so the order alone finds it.
+  const byFee = new Map(raisedRows
+    .filter((t) => t.ticket_kind !== "SUSPICIOUS")
+    .map((t) => [`${t.order_number ?? ""}|${t.issue ?? ""}`, t]));
+  const byOrder = new Map(raisedRows
     .filter((t) => t.ticket_kind === "SUSPICIOUS")
-    .map((t) => t.order_number ?? ""));
+    .map((t) => [t.order_number ?? "", t]));
+  const asRaised = (t: RaisedTicket | undefined): RaisedTicket | null => t
+    ? {
+        id: t.id, ticket_id: t.ticket_id, status: t.status,
+        ticket_date: t.ticket_date, followed_up_at: t.followed_up_at,
+        followup_count: t.followup_count ?? 0,
+      }
+    : null;
 
   /**
    * Overcharged returns, one ticket each.
@@ -101,7 +111,7 @@ export default async function TeamBreakdownPage() {
     const common = {
       platform: l.platform ?? "", firm: l.firm ?? "", account,
       ref: l.ref ?? "", sku: l.sku ?? "", day, category: l.sub_category ?? category, value,
-      kind: "fee" as const, score: 0, reasons: [],
+      kind: "fee" as const, score: 0, reasons: [], sameDay: true,
     };
 
     // Reverse shipping, where the file reported the weight and the zone.
@@ -113,7 +123,7 @@ export default async function TeamBreakdownPage() {
       });
       if (verdict && verdict.excess > 1) {
         tickets.push({
-          ...common, key: `${l.id}|rev`, fee: "Reverse shipping", raised: false,
+          ...common, key: `${l.id}|rev`, fee: "Reverse shipping", ticket: null,
           weight, zone: l.shipping_zone,
           charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
           slab: describeSlab(verdict.slab),
@@ -146,7 +156,7 @@ export default async function TeamBreakdownPage() {
     if (fixed && fixedCard && fixed - fixedCard.expected > 1) {
       const excess = Math.round((fixed - fixedCard.expected) * 100) / 100;
       tickets.push({
-        ...common, key: `${l.id}|fixed`, fee: "Fixed fee", raised: false,
+        ...common, key: `${l.id}|fixed`, fee: "Fixed fee", ticket: null,
         weight: 0, zone: "",
         charged: fixed, expected: fixedCard.expected, excess,
         slab: describeBand(fixedCard.slab),
@@ -169,7 +179,7 @@ export default async function TeamBreakdownPage() {
     if (comm && commCard && comm - commCard.expected > 1) {
       const excess = Math.round((comm - commCard.expected) * 100) / 100;
       tickets.push({
-        ...common, key: `${l.id}|comm`, fee: "Commission", raised: false,
+        ...common, key: `${l.id}|comm`, fee: "Commission", ticket: null,
         weight: 0, zone: "",
         charged: comm, expected: commCard.expected, excess,
         slab: describeBand(commCard.slab),
@@ -198,6 +208,9 @@ export default async function TeamBreakdownPage() {
   // thirty days, so an older order still carries whatever the rules said when
   // it was last seen - and it cannot be held back from dispatch now anyway.
   const scoredSince = new Date(Date.now() - 30 * 86400000).toISOString();
+  // A flagged order can only be held on the day it goes out, so "today" is
+  // read in IST - the day the warehouse is working, not UTC's.
+  const todayIST = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
   const { data: flaggedRows } = await supabase
     .from("orders")
     .select("id,order_number,marketplace,firm,sku,customer_name,city,state,pincode,amount,payment,risk_level,risk_score,risk_reasons,order_date,review_status")
@@ -225,6 +238,7 @@ export default async function TeamBreakdownPage() {
       fee: "High risk", weight: 0, zone: "", value: Number(o.amount ?? 0),
       charged: 0, expected: 0, excess: 0, slab: "",
       category: o.payment ?? "", score: o.risk_score ?? 0, reasons,
+      sameDay: (o.order_date?.slice(0, 10) ?? "") === todayIST,
       title: issue,
       body: [
         `Order ${o.order_number} was flagged before dispatch`
@@ -239,15 +253,24 @@ export default async function TeamBreakdownPage() {
         `Seller account: ${account}`,
         `Review status: ${o.review_status ?? "—"}`,
       ].join("\n"),
-      raised: false,
+      ticket: null,
     });
   }
 
   for (const t of tickets) {
-    t.raised = t.kind === "risk" ? raisedOrders.has(t.ref) : raised.has(`${t.ref}|${t.title}`);
+    t.ticket = asRaised(t.kind === "risk"
+      ? byOrder.get(t.ref)
+      : byFee.get(`${t.ref}|${t.title}`));
   }
+
+  // What was flagged but never reported in time. Only the count is wanted:
+  // nothing can be done about them now, and a list would only be a list of
+  // regrets.
+  const missed = tickets.filter((t) => t.kind === "risk" && !t.sameDay && !t.ticket).length;
+  const live = tickets.filter((t) => t.kind !== "risk" || t.sameDay || t.ticket);
+
   // Overcharges first, by what they cost; flagged orders after, by score.
-  tickets.sort((a, b) => (b.excess - a.excess) || (b.score - a.score));
+  live.sort((a, b) => (b.excess - a.excess) || (b.score - a.score));
 
   return (
     <>
@@ -255,7 +278,7 @@ export default async function TeamBreakdownPage() {
         title="Team Breakdown"
         subtitle="Who is responsible for what, how long one round takes and how often it comes round."
       />
-      <TicketsCard rows={tickets} />
+      <TicketsCard rows={live} missed={missed} />
       <TeamBreakdownView rows={rows} />
     </>
   );

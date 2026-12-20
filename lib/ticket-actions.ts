@@ -123,3 +123,34 @@ export async function closeTicket(id: string, note: string): Promise<TicketResul
   revalidatePath("/dashboard");
   return { ok: true, message: "Resolved." };
 }
+
+/**
+ * The marketplace's own ticket number, typed in after raising it there.
+ *
+ * Until it is here, the ticket only exists in our list: nothing can be chased
+ * and nothing can be proved. That is why a ticket does not count as raised
+ * until this is filled in.
+ */
+export async function setTicketId(id: string, ticketId: string): Promise<TicketResult> {
+  await requireStaff();
+  const value = ticketId.trim();
+  if (!value) return { ok: false, message: "Enter the ticket number the marketplace gave you." };
+  const { error } = await db().from("support_tickets")
+    .update({ ticket_id: value, updated_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: "Saved." };
+}
+
+/** One more chase on a ticket that has not been answered. */
+export async function logFollowUp(id: string, count: number): Promise<TicketResult> {
+  await requireStaff();
+  const now = new Date().toISOString();
+  const { error } = await db().from("support_tickets")
+    .update({ followed_up_at: now, followup_count: count + 1, updated_at: now })
+    .eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: "Follow-up noted." };
+}
