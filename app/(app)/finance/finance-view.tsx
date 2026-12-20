@@ -20,6 +20,7 @@ import { prettyDay, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
+import { OrderLookup } from "./order-lookup";
 import { subCategoriesFor } from "@/lib/expenses";
 
 /** The settlement components a card can open. */
@@ -982,6 +983,8 @@ export function FinanceView(props: {
             money arrived, not the day the parcel went out. A settlement file pays for dispatches from weeks
             earlier, so the two never line up.
           </p>
+
+          <OrderLookup />
 
           {/* The headline on its own: the two averages everybody wants. The
               eleven firm and platform cards are a click away, and open
