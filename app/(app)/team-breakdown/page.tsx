@@ -194,10 +194,15 @@ export default async function TeamBreakdownPage() {
    * has to look at it, decide, and tell the marketplace. Splitting them across
    * two screens only meant one of the two was never opened.
    */
+  // Only orders inside the scoring window. Scores are recomputed over the last
+  // thirty days, so an older order still carries whatever the rules said when
+  // it was last seen - and it cannot be held back from dispatch now anyway.
+  const scoredSince = new Date(Date.now() - 30 * 86400000).toISOString();
   const { data: flaggedRows } = await supabase
     .from("orders")
     .select("id,order_number,marketplace,firm,sku,customer_name,city,state,pincode,amount,payment,risk_level,risk_score,risk_reasons,order_date,review_status")
     .eq("risk_level", "RED")
+    .gte("created_at", scoredSince)
     .order("risk_score", { ascending: false })
     .limit(300);
 
