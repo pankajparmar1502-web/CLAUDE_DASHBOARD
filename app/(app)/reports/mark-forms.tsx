@@ -191,7 +191,17 @@ export function AddShopSaleForm({ skus }: { skus: SkuOption[] }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <Input type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} className="h-9 w-44 text-[13px]" />
-          <Input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Customer name" className="h-9 w-56 text-[13px]" />
+          {/*
+            Most counter sales are recorded as Cash or Online rather than by
+            name, so both are offered as suggestions - and the box still takes
+            a real customer name typed in full.
+          */}
+          <Input list="shop-sale-customers" value={customer} onChange={(e) => setCustomer(e.target.value)}
+            placeholder="Customer name, Cash or Online" className="h-9 w-56 text-[13px]" />
+          <datalist id="shop-sale-customers">
+            <option value="Cash" />
+            <option value="Online" />
+          </datalist>
           <Input list="shop-sale-skus" value={sku} onChange={(e) => chooseSku(e.target.value)}
             placeholder="SKU" className="h-9 w-full sm:w-64 text-[13px]" />
           <datalist id="shop-sale-skus">
