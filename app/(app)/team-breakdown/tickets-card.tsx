@@ -34,18 +34,32 @@ export type TicketRow = {
  * wording is copied into the marketplace's own ticket form, where the reply
  * and the refund have to live anyway.
  */
+function KindChip({ on, onClick, label, n }: { on: boolean; onClick: () => void; label: string; n: number }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={[
+        "rounded-input border px-2.5 py-1 text-[12px] transition-colors",
+        on ? "border-brand-400 bg-brand-50 text-ink-900" : "border-ink-200 bg-white text-ink-600 hover:border-ink-300",
+      ].join(" ")}>
+      {label}<span className="tabular ml-1.5 text-ink-400">{n.toLocaleString("en-IN")}</span>
+    </button>
+  );
+}
+
 export function TicketsCard({ rows }: { rows: TicketRow[] }) {
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
+  const [only, setOnly] = useState<"" | "fee" | "risk">("");
   const q = query.trim().toLowerCase();
-  const shown = q
-    ? rows.filter((r) => [r.ref, r.sku, r.account, r.zone, r.category]
-        .some((v) => v.toLowerCase().includes(q))
-        || r.fee.toLowerCase().includes(q)
-        || r.reasons.some((why) => why.toLowerCase().includes(q)))
-    : rows;
+  const shown = rows.filter((r) => {
+    if (only && r.kind !== only) return false;
+    if (!q) return true;
+    return [r.ref, r.sku, r.account, r.zone, r.category].some((v) => v.toLowerCase().includes(q))
+      || r.fee.toLowerCase().includes(q)
+      || r.reasons.some((why) => why.toLowerCase().includes(q));
+  });
   const total = rows.reduce((a, r) => a + r.excess, 0);
   const fees = rows.filter((r) => r.kind === "fee").length;
   const risks = rows.length - fees;
@@ -85,8 +99,17 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
           </p>
         ) : (
           <>
+            {/* Overcharges run to thousands and flagged orders to hundreds.
+                With one list and a hundred rows on screen, the flagged orders
+                sat below every fee and were never reached. */}
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              <KindChip on={only === ""} onClick={() => setOnly("")} label="Everything" n={rows.length} />
+              <KindChip on={only === "fee"} onClick={() => setOnly("fee")} label="Overcharged fees" n={fees} />
+              <KindChip on={only === "risk"} onClick={() => setOnly("risk")} label="Flagged orders" n={risks} />
+            </div>
+
             <Input value={query} onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search order, SKU, account, zone, category, fee"
+              placeholder="Search order, SKU, account, zone, category, fee, reason"
               className="mb-3 h-8 text-[13px]" />
 
             <ul className="space-y-2">
@@ -158,7 +181,7 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
 
             {shown.length > 100 ? (
               <p className="mt-2 text-[12px] text-ink-400">
-                Showing the 100 largest of {shown.length}. Search to narrow it.
+                Showing the first 100 of {shown.length.toLocaleString("en-IN")}. Search, or pick a kind above, to narrow it.
               </p>
             ) : null}
           </>
