@@ -43,9 +43,9 @@ export default async function TeamBreakdownPage() {
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<{ raw_sku: string; master_code: string }>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
-    readAll<RaisedTicket & { order_number: string | null; issue: string | null; ticket_kind: string | null }>((a, b) =>
+    readAll<RaisedTicket & { order_number: string | null; issue: string | null; claim_key: string | null; ticket_kind: string | null }>((a, b) =>
       supabase.from("support_tickets")
-        .select("id,order_number,issue,ticket_kind,ticket_id,status,ticket_date,followed_up_at,followup_count")
+        .select("id,order_number,issue,claim_key,ticket_kind,ticket_id,status,ticket_date,followed_up_at,followup_count")
         .order("id").range(a, b)),
   ]);
 
@@ -53,9 +53,11 @@ export default async function TeamBreakdownPage() {
   // offering it again.
   // A fee ticket is recognised by the order and the claim; a flagged order gets
   // one ticket whatever the reason, so the order alone finds it.
+  // Keyed on the claim, not the wording: one ticket now carries many orders,
+  // so its title names the batch rather than any single order.
   const byFee = new Map(raisedRows
     .filter((t) => t.ticket_kind !== "SUSPICIOUS")
-    .map((t) => [`${t.order_number ?? ""}|${t.issue ?? ""}`, t]));
+    .map((t) => [`${t.order_number ?? ""}|${t.claim_key ?? t.issue ?? ""}`, t]));
   const byOrder = new Map(raisedRows
     .filter((t) => t.ticket_kind === "SUSPICIOUS")
     .map((t) => [t.order_number ?? "", t]));
@@ -128,7 +130,7 @@ export default async function TeamBreakdownPage() {
       });
       if (verdict && verdict.excess > 1) {
         tickets.push({
-          ...common, key: `${l.id}|rev`, fee: "Reverse shipping", ticket: null,
+          ...common, key: `${l.id}|rev`, fee: "Reverse shipping", claimKey: "reverse_shipping", ticket: null,
           weight, zone: l.shipping_zone,
           charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
           slab: describeSlab(verdict.slab),
@@ -161,7 +163,7 @@ export default async function TeamBreakdownPage() {
     if (fixed && fixedCard && fixed - fixedCard.expected > 1) {
       const excess = Math.round((fixed - fixedCard.expected) * 100) / 100;
       tickets.push({
-        ...common, key: `${l.id}|fixed`, fee: "Fixed fee", ticket: null,
+        ...common, key: `${l.id}|fixed`, fee: "Fixed fee", claimKey: "fixed_fee", ticket: null,
         weight: 0, zone: "",
         charged: fixed, expected: fixedCard.expected, excess,
         slab: describeBand(fixedCard.slab),
@@ -184,7 +186,7 @@ export default async function TeamBreakdownPage() {
     if (comm && commCard && comm - commCard.expected > 1) {
       const excess = Math.round((comm - commCard.expected) * 100) / 100;
       tickets.push({
-        ...common, key: `${l.id}|comm`, fee: "Commission", ticket: null,
+        ...common, key: `${l.id}|comm`, fee: "Commission", claimKey: "commission", ticket: null,
         weight: 0, zone: "",
         charged: comm, expected: commCard.expected, excess,
         slab: describeBand(commCard.slab),
@@ -240,7 +242,7 @@ export default async function TeamBreakdownPage() {
       key: `risk|${o.id}`, kind: "risk",
       platform: o.marketplace ?? "", firm: o.firm ?? "", account,
       ref: o.order_number, itemRef: "", sku: o.sku ?? "", day: o.order_date?.slice(0, 10) ?? "",
-      fee: "High risk", weight: 0, zone: "", value: Number(o.amount ?? 0),
+      fee: "High risk", claimKey: "high_risk", weight: 0, zone: "", value: Number(o.amount ?? 0),
       charged: 0, expected: 0, excess: 0, slab: "",
       category: o.payment ?? "", score: o.risk_score ?? 0, reasons,
       sameDay: (o.order_date?.slice(0, 10) ?? "") === todayIST,
@@ -265,7 +267,7 @@ export default async function TeamBreakdownPage() {
   for (const t of tickets) {
     t.ticket = asRaised(t.kind === "risk"
       ? byOrder.get(t.ref)
-      : byFee.get(`${t.ref}|${t.title}`));
+      : byFee.get(`${t.ref}|${t.claimKey}`) ?? byFee.get(`${t.ref}|${t.title}`));
   }
 
   // What was flagged but never reported in time. Only the count is wanted:

@@ -28,6 +28,8 @@ export type TicketRow = {
   sku: string; day: string;
   /** Which charge, or which level of risk, this ticket is about. */
   fee: string;
+  /** The stable name of the claim, which is how a merged ticket is found again. */
+  claimKey: string;
   weight: number; zone: string; value: number;
   charged: number; expected: number; excess: number;
   slab: string; category: string;
@@ -281,6 +283,8 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
 function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const router = useRouter();
   const [value, setValue] = useState("");
+  const [showing, setShowing] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -335,9 +339,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
               className="h-8 w-60 text-[13px]" />
             <button type="button" disabled={busy || !value.trim()}
               onClick={() => void run(() => setTicketIdForOrders(
-                waiting.map((r) => r.ref),
-                group.key === "High risk" ? "Other Suspicious Activity" : batchTitle(group, batch, waiting.length),
-                value,
+                waiting.map((r) => r.ref), batch.rows[0]!.claimKey, value,
               ))}
               className="rounded-input bg-ink-900 px-2.5 py-1 text-[12px] font-medium text-white disabled:opacity-40">
               {busy ? "Saving\u2026" : `Save for ${waiting.length}`}
@@ -359,12 +361,34 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
         ) : null}
 
         {take.length ? (
+          <button type="button" onClick={() => setShowing(!showing)}
+            className="rounded-input border border-ink-200 px-2.5 py-1 text-[12px] text-ink-600 hover:border-ink-300">
+            {showing ? "Hide ticket" : "See ticket"}
+          </button>
+        ) : null}
+
+        {take.length ? (
+          <button type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(`${title}\n\n${batchBody(group, batch, take)}`)
+                .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); })
+                .catch(() => { setShowing(true); });
+            }}
+            className="inline-flex items-center gap-1 rounded-input border border-ink-200 px-2.5 py-1 text-[12px] text-ink-600 hover:border-ink-300">
+            {copied
+              ? <><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2} />Copied</>
+              : <><Copy className="h-3.5 w-3.5" strokeWidth={1.75} />Copy all {take.length}</>}
+          </button>
+        ) : null}
+
+        {take.length ? (
           <button type="button" disabled={busy}
             onClick={() => void run(() => raiseTicketBatch({
               platform: batch.platform, seller: batch.firm,
               kind: group.key === "High risk" ? "risk" : "fee_overcharge",
               issue: title, note: batchBody(group, batch, take),
               orders: take.map((r) => r.ref),
+              claimKey: batch.rows[0]!.claimKey,
             }))}
             className="inline-flex items-center gap-1.5 rounded-input border border-ink-200 bg-white px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:border-ink-300 disabled:opacity-40">
             <Ticket className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -379,6 +403,19 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
           </span>
         ) : null}
       </div>
+
+      {showing ? (
+        <div className="w-full rounded-card border border-ink-200 bg-paper px-3 py-2">
+          <div className="mb-1 flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-ink-500">
+            <Ticket className="h-3.5 w-3.5" strokeWidth={1.75} />
+            One ticket, {take.length} order{take.length === 1 ? "" : "s"}
+          </div>
+          <p className="text-[13px] font-medium text-ink-900">{title}</p>
+          <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-ink-600">
+            {batchBody(group, batch, take)}
+          </pre>
+        </div>
+      ) : null}
 
       {fresh.length > BATCH_MAX ? (
         <p className="w-full text-[12px] text-ink-400">

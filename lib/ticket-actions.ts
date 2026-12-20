@@ -166,6 +166,8 @@ export async function logFollowUp(id: string, count: number): Promise<TicketResu
 export async function raiseTicketBatch(input: {
   platform: string; seller: string; issue: string; note: string;
   orders: string[]; kind: string;
+  /** Which claim this is, so the merged ticket can be found again. */
+  claimKey: string;
 }): Promise<TicketResult & { ids?: string[] }> {
   const staff = await requireStaff();
 
@@ -180,7 +182,7 @@ export async function raiseTicketBatch(input: {
 
   const d = db();
   const { data: already } = await d.from("support_tickets")
-    .select("order_number").in("order_number", orders).eq("issue", issue);
+    .select("order_number").in("order_number", orders).eq("claim_key", input.claimKey);
   const done = new Set(((already ?? []) as { order_number: string | null }[]).map((r) => r.order_number));
   const fresh = orders.filter((o) => !done.has(o));
   if (!fresh.length) return { ok: false, message: "Already raised for these orders." };
@@ -193,6 +195,7 @@ export async function raiseTicketBatch(input: {
     order_number: order,
     note: [headline, "", input.note.trim()].join("\n").trim() || null,
     ticket_kind: suspicious ? "SUSPICIOUS" : "GENERAL",
+    claim_key: input.claimKey,
     status: "OPEN",
     created_by: staff.id,
     created_by_email: staff.email || null,
@@ -209,7 +212,7 @@ export async function raiseTicketBatch(input: {
 
 /** The one number the marketplace gave for a batch, written to all of them. */
 export async function setTicketIdForOrders(
-  orders: string[], issue: string, ticketId: string,
+  orders: string[], claimKey: string, ticketId: string,
 ): Promise<TicketResult> {
   await requireStaff();
   const value = ticketId.trim();
@@ -219,7 +222,7 @@ export async function setTicketIdForOrders(
 
   const { error } = await db().from("support_tickets")
     .update({ ticket_id: value, updated_at: new Date().toISOString() })
-    .in("order_number", list).eq("issue", issue);
+    .in("order_number", list).eq("claim_key", claimKey);
   if (error) return { ok: false, message: error.message };
   revalidatePath("/team-breakdown");
   return { ok: true, message: "Saved." };
