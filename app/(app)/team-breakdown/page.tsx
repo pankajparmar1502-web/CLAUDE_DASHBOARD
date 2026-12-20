@@ -24,7 +24,7 @@ export default async function TeamBreakdownPage() {
   await requireStaff();
   const supabase = await createClient();
 
-  const [rows, charged, cards, masters, mappings] = await Promise.all([
+  const [rows, charged, cards, masters, mappings, raisedRows] = await Promise.all([
     readAll<ResponsibilityRow>((a, b) =>
       supabase.from("team_responsibilities")
         .select("id,member,title,description,minutes,frequency")
@@ -42,7 +42,14 @@ export default async function TeamBreakdownPage() {
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<{ raw_sku: string; master_code: string }>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
+    readAll<{ order_number: string | null; issue: string | null }>((a, b) =>
+      supabase.from("support_tickets").select("order_number,issue")
+        .order("id").range(a, b)),
   ]);
+
+  // What has already been raised, so the card shows it as done rather than
+  // offering it again.
+  const raised = new Set(raisedRows.map((t) => `${t.order_number ?? ""}|${t.issue ?? ""}`));
 
   /**
    * Overcharged returns, one ticket each.
@@ -99,7 +106,7 @@ export default async function TeamBreakdownPage() {
       });
       if (verdict && verdict.excess > 1) {
         tickets.push({
-          ...common, key: `${l.id}|rev`, fee: "Reverse shipping",
+          ...common, key: `${l.id}|rev`, fee: "Reverse shipping", raised: false,
           weight, zone: l.shipping_zone,
           charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
           slab: describeSlab(verdict.slab),
@@ -132,7 +139,7 @@ export default async function TeamBreakdownPage() {
     if (fixed && fixedCard && fixed - fixedCard.expected > 1) {
       const excess = Math.round((fixed - fixedCard.expected) * 100) / 100;
       tickets.push({
-        ...common, key: `${l.id}|fixed`, fee: "Fixed fee",
+        ...common, key: `${l.id}|fixed`, fee: "Fixed fee", raised: false,
         weight: 0, zone: "",
         charged: fixed, expected: fixedCard.expected, excess,
         slab: describeBand(fixedCard.slab),
@@ -155,7 +162,7 @@ export default async function TeamBreakdownPage() {
     if (comm && commCard && comm - commCard.expected > 1) {
       const excess = Math.round((comm - commCard.expected) * 100) / 100;
       tickets.push({
-        ...common, key: `${l.id}|comm`, fee: "Commission",
+        ...common, key: `${l.id}|comm`, fee: "Commission", raised: false,
         weight: 0, zone: "",
         charged: comm, expected: commCard.expected, excess,
         slab: describeBand(commCard.slab),
@@ -173,6 +180,7 @@ export default async function TeamBreakdownPage() {
       });
     }
   }
+  for (const t of tickets) t.raised = raised.has(`${t.ref}|${t.title}`);
   tickets.sort((a, b) => b.excess - a.excess);
 
   return (

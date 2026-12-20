@@ -13,6 +13,7 @@ import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui
 import { Badge } from "@/components/ui/badge";
 import { SyncDriveButton } from "@/components/sync-drive-button";
 import { PendingPanel } from "./pending-panel";
+import { RaiseTicketButton } from "@/components/raise-ticket-button";
 import type { AppSettingsRow } from "@/lib/rows";
 import { DriveErrorBanner } from "@/components/drive-error-banner";
 
@@ -78,6 +79,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const excludedInRange = orders.filter((o) => active.excluded.has(o.id)).length;
   const pendingReview = scored.filter((o) => o.review_status === "PENDING" && o.risk_level !== "GREEN");
   const related = groupRelated(scored.filter((o) => o.risk_level !== "GREEN")).filter((g) => g.length > 1).slice(0, 6);
+
+  // Tickets already recorded, so a group that has been reported shows as done
+  // instead of inviting a second report of the same thing.
+  const { data: raisedRows } = await supabase.from("support_tickets").select("order_number,issue");
+  const raisedIssues = new Set(((raisedRows ?? []) as { order_number: string | null; issue: string | null }[])
+    .map((t) => `${t.order_number ?? ""}|${t.issue ?? ""}`));
 
   const [, processedRes, failedRes, duplicateRes] = sourceCounts;
   const processed = processedRes.count ?? 0;
@@ -208,23 +215,60 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <div className="grid gap-2 sm:grid-cols-2">
                 {related.map((group) => {
                   const head = group[0]!;
+                  // Every reason, not the first one. A group is flagged for
+                  // several things at once and the one that matters is rarely
+                  // the one that happens to be first in the list.
                   const reasons = Array.isArray(head.risk_reasons) ? (head.risk_reasons as string[]) : [];
+                  const shown = reasons.length ? reasons
+                    : [`${group.length} orders to the same customer or address`];
+                  const orders = group.map((o) => o.order_number).filter(Boolean);
+                  const issue = `${head.risk_level === "RED" ? "High risk" : "Review"}`
+                    + `: ${group.length} related orders — ${shown[0]}`;
+                  const note = [
+                    `${group.length} orders flagged together${head.risk_score ? `, risk score ${head.risk_score}` : ""}.`,
+                    "",
+                    "Why they were flagged:",
+                    ...shown.map((r) => `• ${r}`),
+                    "",
+                    `Customer: ${head.customer_name ?? "—"}`,
+                    `Pincode: ${head.pincode ?? "—"}  |  Payment: ${head.payment ?? "—"}`,
+                    "",
+                    "Order numbers:",
+                    ...orders.map((o) => `• ${o}`),
+                  ].join("\n");
                   return (
-                    <Link
-                      key={head.id}
-                      href={`/reports?q=${encodeURIComponent(head.pincode ?? head.order_number)}&range=${rangeKey}`}
-                      className="rounded-md border border-ink-200 p-3 transition-colors hover:border-ink-300 hover:bg-ink-50"
-                    >
+                    <div key={head.id} className="rounded-md border border-ink-200 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <Badge tone={head.risk_level === "RED" ? "danger" : "warn"}>
                           {head.risk_level === "RED" ? "High risk" : "Review"}
                         </Badge>
-                        <span className="tabular text-[11px] text-ink-500">{group.length} orders</span>
+                        <span className="tabular text-[11px] text-ink-500">
+                          {group.length} orders{head.risk_score ? ` · score ${head.risk_score}` : ""}
+                        </span>
                       </div>
-                      <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-ink-700">
-                        {reasons[0] ?? `${group.length} orders to the same customer or address`}
-                      </p>
-                    </Link>
+
+                      <ul className="mt-2 space-y-0.5">
+                        {shown.map((r, i) => (
+                          <li key={i} className="flex gap-1.5 text-[13px] leading-snug text-ink-700">
+                            <span className="text-ink-300">&bull;</span>{r}
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/reports?q=${encodeURIComponent(head.pincode ?? head.order_number)}&range=${rangeKey}`}
+                          className="rounded-input border border-ink-200 px-2 py-0.5 text-[12px] text-ink-600 hover:border-ink-300"
+                        >
+                          See the orders
+                        </Link>
+                        <RaiseTicketButton
+                          platform={head.marketplace ?? ""} seller={head.firm ?? ""}
+                          orderNumber={head.order_number} issue={issue} note={note}
+                          kind="risk_group" done={raisedIssues.has(`${head.order_number}|${issue}`)}
+                        />
+                      </div>
+                    </div>
                   );
                 })}
               </div>

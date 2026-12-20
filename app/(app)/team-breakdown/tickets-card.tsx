@@ -5,6 +5,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { rupees } from "@/lib/utils";
+import { RaiseTicketButton } from "@/components/raise-ticket-button";
 
 export type TicketRow = {
   key: string;
@@ -16,6 +17,8 @@ export type TicketRow = {
   charged: number; expected: number; excess: number;
   slab: string; category: string;
   title: string; body: string;
+  /** True once this one has been recorded, so it is not chased twice. */
+  raised: boolean;
 };
 
 /**
@@ -93,6 +96,9 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
                       className="rounded-input border border-ink-200 px-2 py-0.5 text-[12px] text-ink-600 hover:border-ink-300">
                       {open === r.key ? "Hide" : "Ticket"}
                     </button>
+                    <RaiseTicketButton
+                      platform={r.platform} seller={r.firm} orderNumber={r.ref}
+                      issue={r.title} note={r.body} kind="fee_overcharge" done={r.raised} />
                     <button type="button" onClick={() => void copy(r)}
                       className="inline-flex items-center gap-1 rounded-input border border-ink-200 px-2 py-0.5 text-[12px] text-ink-600 hover:border-ink-300">
                       {copied === r.key
