@@ -132,26 +132,45 @@ export function scoreOrders(orders: ScoreOrder[], rules: RiskRules): { results: 
   });
   for (const l of byNamePin.values()) for (let k = 1; k < l.length; k++) union(l[0]!, l[k]!);
 
+  /**
+   * The order a line belongs to.
+   *
+   * Meesho splits one order into sub-orders - 353785070162395269_1 through
+   * _10 - and each arrives as its own line. Counted as they come, one customer
+   * buying ten units of one thing looked like ten orders to the same address
+   * and scored 200. The suffix is dropped so an order counts once.
+   */
+  const parentOf = (n: string) => n.replace(/_\d+$/, "");
+  const parents = orders.map((o) => parentOf(o.order_number));
+
+  /** How many distinct orders these lines come from, not counting this one's. */
+  const otherOrders = (idxs: number[], i: number) => {
+    const seen = new Set(idxs.map((j) => parents[j]!));
+    seen.delete(parents[i]!);
+    return seen.size;
+  };
+
   const results: ScoreResult[] = orders.map((o, i) => {
     let s = 0;
     const r: string[] = [];
     const sa = sameAddr[i]!;
-    if (sa.length > 0) {
-      const pts = rules.sameAddress + Math.max(0, sa.length - 1) * rules.sameAddressExtra;
-      s += pts; r.push(`${sa.length + 1} orders to the same/similar address (+${pts})`);
-      const sameSku = sa.filter((j) => o.sku && orders[j]!.sku === o.sku).length;
+    const otherAtAddress = otherOrders(sa, i);
+    if (otherAtAddress > 0) {
+      const pts = rules.sameAddress + Math.max(0, otherAtAddress - 1) * rules.sameAddressExtra;
+      s += pts; r.push(`${otherAtAddress + 1} orders to the same/similar address (+${pts})`);
+      const sameSku = otherOrders(sa.filter((j) => o.sku && orders[j]!.sku === o.sku), i);
       if (sameSku > 0) { s += rules.sameSkuAddress; r.push(`Same product ordered ${sameSku + 1} times to this address (+${rules.sameSkuAddress})`); }
       if (o.payment === "COD") {
-        const cod = sa.filter((j) => orders[j]!.payment === "COD").length;
+        const cod = otherOrders(sa.filter((j) => orders[j]!.payment === "COD"), i);
         if (cod > 0) { s += rules.codMultiple; r.push(`${cod + 1} COD orders to this address (+${rules.codMultiple})`); }
       }
     }
     const np = o.name_norm && o.pincode ? byNamePin.get(`${o.name_norm}|${o.pincode}`) ?? [] : [];
-    const npOther = np.filter((j) => j !== i && !sa.includes(j));
-    if (npOther.length) { s += rules.sameNamePin; r.push(`Same name at ${npOther.length} other address(es) in pincode ${o.pincode} (+${rules.sameNamePin})`); }
+    const npOther = otherOrders(np.filter((j) => j !== i && !sa.includes(j)), i);
+    if (npOther) { s += rules.sameNamePin; r.push(`Same name at ${npOther} other address(es) in pincode ${o.pincode} (+${rules.sameNamePin})`); }
     const nm = o.name_norm ? byName.get(o.name_norm) ?? [] : [];
-    const nmOther = nm.filter((j) => j !== i && orders[j]!.pincode !== o.pincode);
-    if (nmOther.length) { s += rules.sameNameElsewhere; r.push(`Same full name in ${nmOther.length} order(s) at other pincodes (+${rules.sameNameElsewhere})`); }
+    const nmOther = otherOrders(nm.filter((j) => j !== i && orders[j]!.pincode !== o.pincode), i);
+    if (nmOther) { s += rules.sameNameElsewhere; r.push(`Same full name in ${nmOther} order(s) at other pincodes (+${rules.sameNameElsewhere})`); }
     if (o.payment === "COD") { s += rules.codPoints; r.push(`Cash on delivery (+${rules.codPoints})`); }
     if (o.quantity >= rules.highQtyThreshold) { s += rules.highQty; r.push(`Quantity ${o.quantity} (+${rules.highQty})`); }
     if (o.seen_count > 1) { s += rules.duplicateOrder; r.push(`Order number appeared in ${o.seen_count} different PDFs (+${rules.duplicateOrder})`); }
