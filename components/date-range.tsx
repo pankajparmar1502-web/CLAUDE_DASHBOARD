@@ -42,6 +42,21 @@ export function DateRangePicker({ range, from, to, showDates = true }: {
       ))}
       {showDates && (
         <div className="flex w-full items-center gap-1.5 sm:ml-1 sm:w-auto">
+          {/*
+            One day on its own.
+            Picking a single date through the span below meant setting both
+            boxes to the same value, and a mismatch between them quietly
+            returned the wrong week.
+          */}
+          <label className="flex shrink-0 items-center gap-1.5 rounded-md border border-ink-200 bg-white px-2 py-1 text-[13px] text-ink-600">
+            <span className="text-xs text-ink-400">One day</span>
+            <input
+              type="date" value={from === to ? from : ""}
+              onChange={(e) => push({ range: "custom", from: e.target.value, to: e.target.value })}
+              className="h-7 rounded border-0 bg-transparent p-0 text-[13px] text-ink-800 focus:outline-none"
+            />
+          </label>
+          <span className="hidden text-xs text-ink-300 sm:inline">|</span>
           <input
             type="date" value={from} max={to}
             onChange={(e) => push({ range: "custom", from: e.target.value, to })}
