@@ -5,6 +5,44 @@ import { db } from "@/lib/db-facade";
 
 export type TicketResult = { ok: boolean; message: string };
 
+/**
+ * The ticket vocabulary the table will accept.
+ *
+ * These lists are enforced by check constraints carried over from the first
+ * build: a suspicious ticket must name one of eight issues, and the kind is
+ * either GENERAL or SUSPICIOUS. Our own longer wording goes in the note, where
+ * nothing constrains it.
+ */
+const SUSPICIOUS_ISSUES = [
+  "Fake / Incomplete Address",
+  "Suspected Buyer Abuse",
+  "Multiple Accounts / Repeat Abuse",
+  "Invalid / Wrong Contact Number",
+  "High COD Risk",
+  "Frequent / Serial Returns",
+  "Duplicate Order",
+  "Other Suspicious Activity",
+] as const;
+
+/** Which of the eight a flagged order's reasons come closest to. */
+function suspiciousIssue(text: string): string {
+  const k = text.toLowerCase();
+  if (k.includes("duplicate")) return "Duplicate Order";
+  if (k.includes("address") && (k.includes("same") || k.includes("similar"))) {
+    return "Multiple Accounts / Repeat Abuse";
+  }
+  if (k.includes("incomplete") || k.includes("missing") || k.includes("fake")) {
+    return "Fake / Incomplete Address";
+  }
+  if (k.includes("return")) return "Frequent / Serial Returns";
+  if (k.includes("phone") || k.includes("contact") || k.includes("number is")) {
+    return "Invalid / Wrong Contact Number";
+  }
+  if (k.includes("cod")) return "High COD Risk";
+  if (k.includes("same name") || k.includes("repeat")) return "Suspected Buyer Abuse";
+  return "Other Suspicious Activity";
+}
+
 export type TicketInput = {
   platform: string;
   seller: string;
@@ -27,17 +65,29 @@ export type TicketInput = {
 export async function raiseTicket(input: TicketInput): Promise<TicketResult> {
   const staff = await requireStaff();
 
-  const issue = input.issue.trim();
-  if (!issue) return { ok: false, message: "Say what the ticket is about." };
+  const headline = input.issue.trim();
+  if (!headline) return { ok: false, message: "Say what the ticket is about." };
+
+  const suspicious = input.kind !== "fee_overcharge";
+  const ticketKind = suspicious ? "SUSPICIOUS" : "GENERAL";
+  const issue = suspicious
+    ? suspiciousIssue(`${headline} ${input.note}`)
+    : headline;
 
   const order = input.orderNumber.trim();
   const d = db();
 
   if (order) {
-    const { data: already } = await d.from("support_tickets")
-      .select("id,status").eq("order_number", order).eq("issue", issue).limit(1);
+    // One ticket per order for a flagged order - the eight issue names are
+    // broad, and a second ticket on the same parcel helps nobody. A fee is
+    // different: shipping, the fixed fee and the commission on one order are
+    // three separate claims.
+    const query = d.from("support_tickets").select("id").eq("order_number", order);
+    const { data: already } = suspicious
+      ? await query.eq("ticket_kind", "SUSPICIOUS").limit(1)
+      : await query.eq("issue", issue).limit(1);
     if (already?.length) {
-      return { ok: false, message: "A ticket for this order and issue is already recorded." };
+      return { ok: false, message: "Already raised for this order." };
     }
   }
 
@@ -47,9 +97,10 @@ export async function raiseTicket(input: TicketInput): Promise<TicketResult> {
     seller: input.seller.trim() || null,
     issue,
     order_number: order || null,
-    note: input.note.trim() || null,
+    // Our own wording, which the issue list is too narrow to hold.
+    note: [headline, "", input.note.trim()].join("\n").trim() || null,
     courier_partner: input.courier?.trim() || null,
-    ticket_kind: input.kind,
+    ticket_kind: ticketKind,
     status: "OPEN",
     created_by: staff.id,
     created_by_email: staff.email || null,
@@ -61,14 +112,14 @@ export async function raiseTicket(input: TicketInput): Promise<TicketResult> {
   return { ok: true, message: "Ticket recorded. Raise it on the marketplace with the copied wording." };
 }
 
-/** Mark one closed once the marketplace has answered. */
+/** Mark one resolved once the marketplace has answered. RESOLVED is the word the table accepts. */
 export async function closeTicket(id: string, note: string): Promise<TicketResult> {
   await requireStaff();
   const { error } = await db().from("support_tickets")
-    .update({ status: "CLOSED", note: note.trim() || null, updated_at: new Date().toISOString() })
+    .update({ status: "RESOLVED", note: note.trim() || null, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (error) return { ok: false, message: error.message };
   revalidatePath("/team-breakdown");
   revalidatePath("/dashboard");
-  return { ok: true, message: "Closed." };
+  return { ok: true, message: "Resolved." };
 }

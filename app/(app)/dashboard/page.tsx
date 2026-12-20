@@ -83,9 +83,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   // Tickets already recorded, so a group that has been reported shows as done
   // instead of inviting a second report of the same thing.
-  const { data: raisedRows } = await supabase.from("support_tickets").select("order_number,issue");
-  const raisedIssues = new Set(((raisedRows ?? []) as { order_number: string | null; issue: string | null }[])
-    .map((t) => `${t.order_number ?? ""}|${t.issue ?? ""}`));
+  const { data: raisedRows } = await supabase.from("support_tickets").select("order_number,ticket_kind");
+  const raisedIssues = new Set(((raisedRows ?? []) as { order_number: string | null; ticket_kind: string | null }[])
+    .filter((t) => t.ticket_kind === "SUSPICIOUS")
+    .map((t) => t.order_number ?? ""));
 
   const [, processedRes, failedRes, duplicateRes] = sourceCounts;
   const processed = processedRes.count ?? 0;
@@ -185,7 +186,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             risk_level: o.risk_level, risk_score: o.risk_score, payment: o.payment,
             marketplace: o.marketplace, firm: o.firm,
             reasons: Array.isArray(o.risk_reasons) ? (o.risk_reasons as string[]) : [],
-            raised: raisedIssues.has(`${o.order_number}|${riskIssue(o.risk_level, o.risk_reasons)}`),
+            raised: raisedIssues.has(o.order_number),
           }))}
           openTickets={openTickets.count ?? 0}
         />
@@ -269,7 +270,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                         <RaiseTicketButton
                           platform={head.marketplace ?? ""} seller={head.firm ?? ""}
                           orderNumber={head.order_number} issue={issue} note={note}
-                          kind="risk_group" done={raisedIssues.has(`${head.order_number}|${issue}`)}
+                          kind="risk_group" done={raisedIssues.has(head.order_number)}
                         />
                       </div>
                     </div>

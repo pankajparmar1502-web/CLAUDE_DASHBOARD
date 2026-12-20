@@ -43,14 +43,19 @@ export default async function TeamBreakdownPage() {
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<{ raw_sku: string; master_code: string }>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
-    readAll<{ order_number: string | null; issue: string | null }>((a, b) =>
-      supabase.from("support_tickets").select("order_number,issue")
+    readAll<{ order_number: string | null; issue: string | null; ticket_kind: string | null }>((a, b) =>
+      supabase.from("support_tickets").select("order_number,issue,ticket_kind")
         .order("id").range(a, b)),
   ]);
 
   // What has already been raised, so the card shows it as done rather than
   // offering it again.
   const raised = new Set(raisedRows.map((t) => `${t.order_number ?? ""}|${t.issue ?? ""}`));
+  // A flagged order gets one ticket whatever the reason, so it is recognised
+  // by the order alone.
+  const raisedOrders = new Set(raisedRows
+    .filter((t) => t.ticket_kind === "SUSPICIOUS")
+    .map((t) => t.order_number ?? ""));
 
   /**
    * Overcharged returns, one ticket each.
@@ -233,7 +238,9 @@ export default async function TeamBreakdownPage() {
     });
   }
 
-  for (const t of tickets) t.raised = raised.has(`${t.ref}|${t.title}`);
+  for (const t of tickets) {
+    t.raised = t.kind === "risk" ? raisedOrders.has(t.ref) : raised.has(`${t.ref}|${t.title}`);
+  }
   // Overcharges first, by what they cost; flagged orders after, by score.
   tickets.sort((a, b) => (b.excess - a.excess) || (b.score - a.score));
 
