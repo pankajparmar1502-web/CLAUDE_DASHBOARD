@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { SyncDriveButton } from "@/components/sync-drive-button";
 import { PendingPanel } from "./pending-panel";
 import { RaiseTicketButton } from "@/components/raise-ticket-button";
+import { riskIssue } from "./risk-issue";
 import type { AppSettingsRow } from "@/lib/rows";
 import { DriveErrorBanner } from "@/components/drive-error-banner";
 
@@ -182,6 +183,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             id: o.id, order_number: o.order_number, customer_name: o.customer_name,
             city: o.city, state: o.state, sku: o.sku, amount: Number(o.amount ?? 0),
             risk_level: o.risk_level, risk_score: o.risk_score, payment: o.payment,
+            marketplace: o.marketplace, firm: o.firm,
+            reasons: Array.isArray(o.risk_reasons) ? (o.risk_reasons as string[]) : [],
+            raised: raisedIssues.has(`${o.order_number}|${riskIssue(o.risk_level, o.risk_reasons)}`),
           }))}
           openTickets={openTickets.count ?? 0}
         />
