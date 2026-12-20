@@ -287,6 +287,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   const fresh = batch.rows.filter((r) => !r.ticket && (r.kind === "fee" || r.sameDay));
   const waiting = batch.rows.filter((r) => r.ticket && !r.ticket.ticket_id);
@@ -294,7 +295,11 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const stale = batch.rows.filter((r) => !r.ticket && r.kind === "risk" && !r.sameDay);
 
   const take = fresh.slice(0, BATCH_MAX);
-  const title = batchTitle(group, batch, take.length);
+
+  // The text has to stay reachable after the orders are recorded: that is the
+  // moment it is needed, because the ticket is filed on the marketplace next.
+  const covered = take.length ? take : waiting.length ? waiting : filed;
+  const title = batchTitle(group, batch, covered.length);
   const numbers = [...new Set(filed.map((r) => r.ticket!.ticket_id!))];
 
   // How long the oldest claim in this batch has gone unanswered, which is the
@@ -307,11 +312,13 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
     : null;
 
   async function run(fn: () => Promise<{ ok: boolean; message: string }>) {
-    setBusy(true); setProblem(null);
+    setBusy(true); setProblem(null); setNote(null);
     const res = await fn();
     setBusy(false);
     if (!res.ok) { setProblem(res.message); return; }
     setValue("");
+    setNote(res.message);
+    setTimeout(() => setNote(null), 4000);
     router.refresh();
   }
 
@@ -334,8 +341,11 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
 
         {waiting.length ? (
           <>
+            <span className="text-[12px] text-ink-500">
+              Filed on the marketplace? Put its number here:
+            </span>
             <Input value={value} onChange={(e) => setValue(e.target.value)}
-              placeholder="Ticket number from the marketplace"
+              placeholder="e.g. 1234567890"
               className="h-8 w-60 text-[13px]" />
             <button type="button" disabled={busy || !value.trim()}
               onClick={() => void run(() => setTicketIdForOrders(
@@ -360,24 +370,24 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
           </>
         ) : null}
 
-        {take.length ? (
+        {covered.length ? (
           <button type="button" onClick={() => setShowing(!showing)}
             className="rounded-input border border-ink-200 px-2.5 py-1 text-[12px] text-ink-600 hover:border-ink-300">
             {showing ? "Hide ticket" : "See ticket"}
           </button>
         ) : null}
 
-        {take.length ? (
+        {covered.length ? (
           <button type="button"
             onClick={() => {
-              void navigator.clipboard?.writeText(`${title}\n\n${batchBody(group, batch, take)}`)
+              void navigator.clipboard?.writeText(`${title}\n\n${batchBody(group, batch, covered)}`)
                 .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); })
                 .catch(() => { setShowing(true); });
             }}
             className="inline-flex items-center gap-1 rounded-input border border-ink-200 px-2.5 py-1 text-[12px] text-ink-600 hover:border-ink-300">
             {copied
               ? <><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2} />Copied</>
-              : <><Copy className="h-3.5 w-3.5" strokeWidth={1.75} />Copy all {take.length}</>}
+              : <><Copy className="h-3.5 w-3.5" strokeWidth={1.75} />Copy all {covered.length}</>}
           </button>
         ) : null}
 
@@ -386,7 +396,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
             onClick={() => void run(() => raiseTicketBatch({
               platform: batch.platform, seller: batch.firm,
               kind: group.key === "High risk" ? "risk" : "fee_overcharge",
-              issue: title, note: batchBody(group, batch, take),
+              issue: batchTitle(group, batch, take.length), note: batchBody(group, batch, take),
               orders: take.map((r) => r.ref),
               claimKey: batch.rows[0]!.claimKey,
             }))}
@@ -408,11 +418,11 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
         <div className="w-full rounded-card border border-ink-200 bg-paper px-3 py-2">
           <div className="mb-1 flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-ink-500">
             <Ticket className="h-3.5 w-3.5" strokeWidth={1.75} />
-            One ticket, {take.length} order{take.length === 1 ? "" : "s"}
+            One ticket, {covered.length} order{covered.length === 1 ? "" : "s"}
           </div>
           <p className="text-[13px] font-medium text-ink-900">{title}</p>
           <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-ink-600">
-            {batchBody(group, batch, take)}
+            {batchBody(group, batch, covered)}
           </pre>
         </div>
       ) : null}
@@ -422,6 +432,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
           {BATCH_MAX} go on this ticket. Raise again for the remaining {fresh.length - BATCH_MAX}.
         </p>
       ) : null}
+      {note ? <p className="w-full text-[12px] text-ok">{note}</p> : null}
       {problem ? <p className="w-full text-[12px] text-danger">{problem}</p> : null}
     </div>
   );
