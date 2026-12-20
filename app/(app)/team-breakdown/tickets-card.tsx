@@ -86,9 +86,11 @@ const COPY_FIELDS: {
   { id: "subject", label: () => "Subject", of: (_g, _b, _r, title) => title },
   { id: "body", label: () => "Description", of: (g, b, rows) => batchBody(g, b, rows) },
   {
+    // One per line, not comma-separated: the form takes a spreadsheet of ids,
+    // and a column pastes straight into one.
     id: "ids",
     label: (n) => `${n} order ID${n === 1 ? "" : "s"}`,
-    of: (_g, _b, rows) => rows.map((r) => r.ref).join(", "),
+    of: (_g, _b, rows) => rows.map((r) => r.ref).join("\n"),
   },
 ];
 
@@ -602,10 +604,10 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
           </pre>
           <div className="mt-2 border-t border-ink-100 pt-2">
             <div className="mb-1 text-[11px] uppercase tracking-wider text-ink-500">
-              Order IDs, for the form&rsquo;s own box
+              Order IDs, one per line
             </div>
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap font-sans text-[12px] text-ink-600">
-              {covered.map((r) => r.ref).join(", ")}
+            <pre className="max-h-32 overflow-auto whitespace-pre font-sans text-[12px] text-ink-600">
+              {covered.map((r) => r.ref).join("\n")}
             </pre>
           </div>
         </div>
