@@ -83,7 +83,7 @@ const toInsert = (r: Row & { dedupe_key: string }) => ({
   payment_date: r.payment_date, ref: r.ref, sku: r.sku, status: r.status,
   return_type: r.return_type, quantity: r.quantity,
   dead_weight: r.dead_weight, volumetric_weight: r.volumetric_weight,
-  shipping_zone: r.shipping_zone, sub_category: r.sub_category,
+  shipping_zone: r.shipping_zone, sub_category: r.sub_category, order_id: r.order_id,
   sale: r.sale, sale_return: r.sale_return,
   commission: r.commission, fixed_fee: r.fixed_fee, collection_fee: r.collection_fee,
   shipping: r.shipping, return_charges: r.return_charges, ads: r.ads, tax: r.tax,

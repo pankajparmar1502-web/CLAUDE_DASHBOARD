@@ -17,7 +17,7 @@ type ChargedLine = {
   ref: string | null; sku: string | null; payment_date: string | null;
   return_charges: number | null; sale: number | null;
   commission: number | null; fixed_fee: number | null; return_type: string | null;
-  sub_category: string | null;
+  sub_category: string | null; order_id: string | null;
   dead_weight: number | null; volumetric_weight: number | null; shipping_zone: string | null;
 };
 
@@ -32,7 +32,7 @@ export default async function TeamBreakdownPage() {
         .order("member").order("sort_order").order("title").range(a, b)),
     readAll<ChargedLine>((a, b) =>
       supabase.from("settlement_lines")
-        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,dead_weight,volumetric_weight,shipping_zone")
+        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone")
         .eq("kind", "order").gt("sale", 0)
         .order("id").range(a, b)),
     readAll<RateSlab>((a, b) =>
@@ -101,7 +101,11 @@ export default async function TeamBreakdownPage() {
     const day = l.payment_date?.slice(0, 10) ?? "";
     const account = `${l.firm ?? "Unassigned"} · ${l.platform ?? "Unknown"}`;
     const returned = !!l.return_type && l.return_type.trim().toLowerCase() !== "na";
+    // Flipkart's support form takes the OD-prefixed order id; the item id it
+    // bills against is rejected there. Both go in, the usable one first.
+    const formId = l.order_id ?? l.ref ?? "";
     const head = [
+      `Order ID: ${formId}`,
       `Order item ID: ${l.ref}`,
       `SKU: ${l.sku ?? "—"}  |  Sub-category: ${l.sub_category}`,
       `Settled on: ${day ? prettyDay(day) : "—"}  |  Seller account: ${account}`,
@@ -110,7 +114,8 @@ export default async function TeamBreakdownPage() {
     ];
     const common = {
       platform: l.platform ?? "", firm: l.firm ?? "", account,
-      ref: l.ref ?? "", sku: l.sku ?? "", day, category: l.sub_category ?? category, value,
+      ref: formId, itemRef: l.ref ?? "", sku: l.sku ?? "", day,
+      category: l.sub_category ?? category, value,
       kind: "fee" as const, score: 0, reasons: [], sameDay: true,
     };
 
@@ -127,7 +132,7 @@ export default async function TeamBreakdownPage() {
           weight, zone: l.shipping_zone,
           charged: verdict.charged, expected: verdict.expected, excess: verdict.excess,
           slab: describeSlab(verdict.slab),
-          title: `Reverse shipping overcharged on order ${l.ref} — ${rupees(verdict.excess)} above the ${l.sub_category} rate card`,
+          title: `Reverse shipping overcharged on order ${formId} — ${rupees(verdict.excess)} above the ${l.sub_category} rate card`,
           body: [
             ...head,
             `Shipment weight: ${weight} kg (dead ${l.dead_weight ?? 0} kg, volumetric ${l.volumetric_weight ?? 0} kg)`,
@@ -160,7 +165,7 @@ export default async function TeamBreakdownPage() {
         weight: 0, zone: "",
         charged: fixed, expected: fixedCard.expected, excess,
         slab: describeBand(fixedCard.slab),
-        title: `Fixed fee overcharged on order ${l.ref} — ${rupees(excess)} above the ${l.sub_category} rate card`,
+        title: `Fixed fee overcharged on order ${formId} — ${rupees(excess)} above the ${l.sub_category} rate card`,
         body: [
           ...head,
           `Published fixed fee for ${describeBand(fixedCard.slab)}: ${rupees(fixedCard.expected)}`,
@@ -183,7 +188,7 @@ export default async function TeamBreakdownPage() {
         weight: 0, zone: "",
         charged: comm, expected: commCard.expected, excess,
         slab: describeBand(commCard.slab),
-        title: `Commission overcharged on order ${l.ref} — ${rupees(excess)} above the ${l.sub_category} rate card`,
+        title: `Commission overcharged on order ${formId} — ${rupees(excess)} above the ${l.sub_category} rate card`,
         body: [
           ...head,
           `Published commission for ${describeBand(commCard.slab)}: ${rupees(commCard.expected)}`,
@@ -234,7 +239,7 @@ export default async function TeamBreakdownPage() {
     tickets.push({
       key: `risk|${o.id}`, kind: "risk",
       platform: o.marketplace ?? "", firm: o.firm ?? "", account,
-      ref: o.order_number, sku: o.sku ?? "", day: o.order_date?.slice(0, 10) ?? "",
+      ref: o.order_number, itemRef: "", sku: o.sku ?? "", day: o.order_date?.slice(0, 10) ?? "",
       fee: "High risk", weight: 0, zone: "", value: Number(o.amount ?? 0),
       charged: 0, expected: 0, excess: 0, slab: "",
       category: o.payment ?? "", score: o.risk_score ?? 0, reasons,

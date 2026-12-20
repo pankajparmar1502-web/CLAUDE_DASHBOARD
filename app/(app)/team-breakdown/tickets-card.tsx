@@ -21,7 +21,11 @@ export type TicketRow = {
   /** A fee the marketplace overcharged, or an order flagged before dispatch. */
   kind: "fee" | "risk";
   platform: string; firm: string; account: string;
-  ref: string; sku: string; day: string;
+  /** The id the marketplace's ticket form takes. */
+  ref: string;
+  /** The item id it bills against, shown beside it where they differ. */
+  itemRef: string;
+  sku: string; day: string;
   /** Which charge, or which level of risk, this ticket is about. */
   fee: string;
   weight: number; zone: string; value: number;
@@ -69,7 +73,7 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
   const group = groups.find((g) => g.key === open) ?? null;
   const q = query.trim().toLowerCase();
   const shown = (group?.rows ?? []).filter((r) => !q
-    || [r.ref, r.sku, r.account, r.zone, r.category].some((v) => v.toLowerCase().includes(q))
+    || [r.ref, r.itemRef, r.sku, r.account, r.zone, r.category].some((v) => v.toLowerCase().includes(q))
     || r.reasons.some((why) => why.toLowerCase().includes(q)));
 
   async function copy(r: TicketRow) {
@@ -151,6 +155,11 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                 <li key={r.key} className="rounded-card border border-ink-200 bg-paper">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <span className="sku text-[13px] font-medium text-ink-900">{r.ref}</span>
+                    {r.itemRef && r.itemRef !== r.ref ? (
+                      <span className="sku text-[11px] text-ink-400" title="Order item ID, the one the fee is billed against">
+                        {r.itemRef}
+                      </span>
+                    ) : null}
                     <span className="sku text-[12px] text-ink-600">{r.sku}</span>
                     <span className="text-[12px] text-ink-500">{r.account}</span>
                     {r.kind === "fee" ? (
