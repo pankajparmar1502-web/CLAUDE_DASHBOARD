@@ -5,12 +5,12 @@ import { dispatchDateFromPath } from "@/lib/ist";
 /**
  * Rows per request.
  *
- * Every page is a round trip from the server to the database, and at a
- * thousand rows a table of thirty-five thousand took thirty-five of them. The
- * project sets no max-rows cap, so a larger page is simply fewer waits for the
- * same bytes.
+ * The REST layer caps a response at a thousand rows whatever limit is asked
+ * for. Asking for five thousand therefore returned a thousand, which the loops
+ * below read as "the table ended here" - every screen silently lost all but
+ * its first thousand rows. The page size must match the cap, not exceed it.
  */
-const PAGE = 5000;
+const PAGE = 1000;
 
 /**
  * Read a whole table through the REST API, which hands back at most `PAGE`
@@ -72,7 +72,9 @@ export async function readAllByKey<T extends { id: string }>(
     if (res.error) throw new Error(res.error.message);
     const rows = res.data ?? [];
     out.push(...rows);
-    if (rows.length < PAGE) break;
+    // Stop only when the table is exhausted. A short page means the server
+    // returned fewer rows than asked for, not that there are no more.
+    if (!rows.length) break;
     after = rows[rows.length - 1]!.id;
   }
   return out;
