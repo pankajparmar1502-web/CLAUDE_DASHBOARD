@@ -485,6 +485,28 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
     ? Math.floor((Date.now() - new Date(since).getTime()) / 86_400_000)
     : null;
 
+  /**
+   * The orders this number will be written against. Someone who files the
+   * ticket on the marketplace first and comes back with the number should not
+   * have to press Raise beforehand, so an un-recorded batch is recorded here
+   * and numbered in the same step.
+   */
+  const numbering = waiting.length ? waiting : take;
+
+  async function saveNumber(): Promise<{ ok: boolean; message: string }> {
+    const claimKey = batch.rows[0]!.claimKey;
+    if (!waiting.length) {
+      const first = await raiseTicketBatch({
+        platform: batch.platform, seller: batch.firm,
+        kind: group.key === "High risk" ? "risk" : "fee_overcharge",
+        issue: batchTitle(group, batch, take), note: batchBody(group, batch, take),
+        orders: take.map((r) => r.ref), claimKey,
+      });
+      if (!first.ok) return first;
+    }
+    return setTicketIdForOrders(numbering.map((r) => r.ref), claimKey, value);
+  }
+
   async function run(fn: () => Promise<{ ok: boolean; message: string }>) {
     setBusy(true); setProblem(null); setNote(null);
     const res = await fn();
@@ -513,7 +535,7 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
           </span>
         ) : null}
 
-        {waiting.length ? (
+        {numbering.length ? (
           <>
             <span className="text-[12px] text-ink-500">
               Filed on the marketplace? Put its number here:
@@ -522,11 +544,9 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
               placeholder="e.g. 1234567890"
               className="h-8 w-60 text-[13px]" />
             <button type="button" disabled={busy || !value.trim()}
-              onClick={() => void run(() => setTicketIdForOrders(
-                waiting.map((r) => r.ref), batch.rows[0]!.claimKey, value,
-              ))}
+              onClick={() => void run(saveNumber)}
               className="rounded-input bg-ink-900 px-2.5 py-1 text-[12px] font-medium text-white disabled:opacity-40">
-              {busy ? "Saving\u2026" : `Save for ${waiting.length}`}
+              {busy ? "Saving\u2026" : `Save for ${numbering.length}`}
             </button>
           </>
         ) : null}
