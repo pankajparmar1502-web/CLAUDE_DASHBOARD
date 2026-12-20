@@ -309,7 +309,10 @@ export default async function TeamBreakdownPage() {
   // nothing can be done about them now, and a list would only be a list of
   // regrets.
   const missed = tickets.filter((t) => t.kind === "risk" && !t.sameDay && !t.ticket).length;
-  const live = tickets.filter((t) => t.kind !== "risk" || t.sameDay || t.ticket);
+  // A flagged order can only be reported on its own day, so the group holds
+  // today's and nothing else. One raised yesterday is finished business and
+  // kept out even though its ticket is still open.
+  const live = tickets.filter((t) => t.kind !== "risk" || t.sameDay);
 
   // Overcharges first, by what they cost; flagged orders after, by score.
   live.sort((a, b) => (b.excess - a.excess) || (b.score - a.score));
