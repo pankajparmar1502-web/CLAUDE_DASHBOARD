@@ -316,7 +316,11 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
       <CardBody>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {groups.map((g) => {
-            const waiting = g.rows.filter((r) => !r.ticket?.ticket_id).length;
+            // The headline is how many orders the group holds; what can be
+            // acted on today is a smaller number, and saying only that made a
+            // group of 62 read as empty.
+            const done = g.rows.filter((r) => r.ticket).length;
+            const pending = g.rows.filter((r) => !r.ticket && (g.chase || r.sameDay)).length;
             return (
               <button key={g.key} type="button"
                 onClick={() => { setOpen(open === g.key ? null : g.key); setQuery(""); }}
@@ -326,11 +330,12 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                 ].join(" ")}>
                 <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">{g.label}</div>
                 <div className="tabular mt-1 text-[22px] font-semibold leading-none text-ink-900">
-                  {waiting.toLocaleString("en-IN")}
+                  {g.rows.length.toLocaleString("en-IN")}
                 </div>
                 <div className="mt-1 text-[11px] text-ink-500">
-                  {g.chase ? <>to raise &middot; {rupees(g.money)} claimed</> : <>to raise today</>}
-                  {g.rows.length !== waiting ? <> &middot; {g.rows.length - waiting} done</> : null}
+                  {pending.toLocaleString("en-IN")} {g.chase ? "to raise" : "to raise today"}
+                  {done ? <> &middot; {done.toLocaleString("en-IN")} done</> : null}
+                  {g.chase ? <> &middot; {rupees(g.money)} claimed</> : null}
                 </div>
               </button>
             );
