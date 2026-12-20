@@ -97,11 +97,33 @@ function batchTitle(group: Group, b: Batch, rows: TicketRow[]): string {
   const n = rows.length;
   const total = rows.reduce((t, r) => t + r.excess, 0);
   if (group.key === "High risk") {
-    return `Confirmation Request \u2013 ${n} High-Risk Order${n === 1 ? "" : "s"} Flagged Before Dispatch | ${b.firm}`;
+    return `Urgent Request for Verification of ${n} Suspicious Order${n === 1 ? "" : "s"} `
+      + `and Duplicate Shipment References | Seller Account: ${b.firm}`;
   }
   return `Formal Dispute \u2013 Excess ${group.label} Charges on ${n} Order${n === 1 ? "" : "s"} `
     + `| Total Refund Claim ${rupees(total)} | ${b.firm}`;
 }
+
+/**
+ * The marketplace must not be shown how we score an order: the weights are
+ * ours, they invite an argument about our method rather than about the order,
+ * and a number beside a reason reads as an accusation. Only the observation
+ * itself goes out.
+ */
+function withoutScore(reason: string): string {
+  return reason.replace(/\s*\(\+\d+\)\s*/g, "").trim();
+}
+
+/** The patterns, named the way an investigator would, worst first. */
+const OBSERVATIONS: { test: RegExp; says: string }[] = [
+  { test: /different PDFs?/i, says: "Certain Order IDs appearing in multiple downloaded shipping label PDFs." },
+  { test: /tracking numbers?/i, says: "Certain Order IDs appearing against multiple tracking numbers." },
+  { test: /same\/similar address/i, says: "Multiple orders placed for the same or identical products at the same or similar delivery addresses." },
+  { test: /COD orders to this address/i, says: "Multiple COD orders associated with the same or similar delivery addresses." },
+  { test: /Same product ordered/i, says: "Repeated booking patterns involving identical products across different order dates." },
+  { test: /full name/i, says: "Repeated orders placed under identical or similar customer details." },
+  { test: /Quantity/i, says: "Unusually high quantities in certain orders compared to their individual order values." },
+];
 
 /** 13 November 2026, the way a support agent expects to read a date. */
 function longDay(iso: string): string {
@@ -125,12 +147,38 @@ function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
   out.push(`Dear ${b.platform} Seller Support Team,`, "");
 
   if (group.key === "High risk") {
+    const seen = OBSERVATIONS.filter((o) => rows.some((r) => r.reasons.some((w) => o.test.test(w))));
+
     out.push(
-      `We are reporting ${many} on our seller account ${b.firm} that our pre-dispatch checks have flagged as high risk.`,
+      `We would like to bring to your attention ${many} received on our seller account ${b.firm} that require further verification before dispatch.`,
       "",
-      "These orders match patterns we have previously seen on fraudulent or duplicate bookings. We are reporting them before dispatch so that they can be confirmed with the buyer.",
-      "", "Flagged orders.", "",
+      "During our internal order processing and verification procedures, we observed certain unusual booking and shipment-related patterns across these orders.",
+      "",
+      "The observations include:",
+      "",
+      ...seen.map((o, i) => `${i + 1}. ${o.says}`),
+      "",
+      "These observations have raised concerns regarding possible duplicate bookings, shipment duplication and the authenticity of certain orders. We are reporting these cases proactively before dispatch to request " + b.platform + "'s intervention.",
+      "",
+      "Our Requests", "",
+      "1. Order Verification",
+      `Please investigate all ${n} Order IDs listed below and verify their authenticity through the available buyer verification mechanisms.`,
+      "",
+      "2. Duplicate Shipment Investigation",
+      "Please investigate cases where the same Order ID appears in multiple shipping label PDFs or is associated with multiple tracking numbers. We request confirmation of whether these instances are genuine system-generated records, technical duplication or any other shipment-related discrepancy.",
+      "",
+      "3. Buyer and Address Verification",
+      "Please review repeated orders associated with identical or similar delivery addresses and customer details, particularly where multiple COD bookings are involved.",
+      "",
+      "4. Order-wise Written Confirmation",
+      "Please provide an order-wise investigation report indicating the verification status and any duplicate shipment discrepancies identified.",
+      "",
+      "5. Seller Protection",
+      "Since these concerns are being formally reported before dispatch, we request that this ticket reference be considered in any future investigation involving confirmed fraudulent bookings, duplicate shipments or related financial losses, subject to applicable seller protection policies.",
+      "",
+      "Order Details", "",
     );
+
     rows.forEach((r, i) => {
       out.push(
         `${i + 1}. Order ID: ${r.ref}`,
@@ -138,17 +186,21 @@ function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
         `   SKU: ${r.sku}`,
         `   Order Value: ${rupees(r.value)}`,
         `   Order Date: ${longDay(r.day)}`,
-        `   Reason Flagged: ${r.reasons.join("; ") || "flagged before dispatch"}`,
+        `   Observations: ${r.reasons.map(withoutScore).filter(Boolean).join("; ") || "requires verification"}`,
         "",
       );
     });
+
     out.push(
-      "Our Request", "",
-      "1. Verify each of these orders directly with the buyer before they are dispatched.",
-      "2. Confirm in writing which orders are genuine.",
-      "3. Where an order is later found to be fraudulent despite your confirmation, we will quote this ticket number and claim a reversal of the resulting loss.",
+      "Please review each order individually rather than treating this as a general complaint.",
       "",
-      `Regards,`, `${b.firm} Seller Account`,
+      "We are committed to fulfilling genuine customer orders and following your seller policies. Our intention is to prevent potential duplicate shipments, fraudulent bookings, unnecessary logistics costs and avoidable seller losses.",
+      "",
+      "We request urgent escalation of this matter to the concerned Seller Risk Management, Logistics and Order Verification teams. Kindly provide a proper written response addressing the concerns raised above.",
+      "",
+      "Regards,",
+      `${b.firm} Seller Account`,
+      `Total Orders Reported: ${n}`,
     );
     return out.join("\n");
   }
