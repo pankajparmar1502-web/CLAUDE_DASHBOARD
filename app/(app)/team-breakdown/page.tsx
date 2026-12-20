@@ -4,7 +4,7 @@ import { readAll, readAllByKey } from "@/lib/orders";
 import { masterResolver } from "@/lib/sku";
 import { checkCharge, billableWeight, describeSlab, describeBand, valueBandFee, type RateSlab } from "@/lib/reverse-shipping";
 import { rupees } from "@/lib/utils";
-import { prettyDay } from "@/lib/ist";
+import { prettyDay, dispatchDateFromPath } from "@/lib/ist";
 import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
 import { TicketsCard, type TicketRow, type RaisedTicket } from "./tickets-card";
@@ -258,7 +258,7 @@ export default async function TeamBreakdownPage() {
   const todayIST = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
   const { data: flaggedRows } = await supabase
     .from("orders")
-    .select("id,order_number,marketplace,firm,sku,customer_name,city,state,pincode,amount,payment,risk_level,risk_score,risk_reasons,order_date,review_status")
+    .select("id,order_number,marketplace,firm,sku,customer_name,city,state,pincode,amount,payment,risk_level,risk_score,risk_reasons,order_date,drive_path,review_status")
     .eq("risk_level", "RED")
     .gte("created_at", scoredSince)
     .order("risk_score", { ascending: false })
@@ -269,8 +269,11 @@ export default async function TeamBreakdownPage() {
     sku: string | null; customer_name: string | null; city: string | null; state: string | null;
     pincode: string | null; amount: number | null; payment: string | null;
     risk_level: string; risk_score: number | null; risk_reasons: unknown;
-    order_date: string | null; review_status: string | null;
+    order_date: string | null; drive_path: string | null; review_status: string | null;
   };
+
+  const dispatchDay = (o: { drive_path: string | null; order_date: string | null }) =>
+    dispatchDateFromPath(o.drive_path) ?? o.order_date?.slice(0, 10) ?? null;
 
   for (const o of (flaggedRows ?? []) as Flagged[]) {
     const reasons = Array.isArray(o.risk_reasons) ? (o.risk_reasons as string[]) : [];
@@ -279,11 +282,15 @@ export default async function TeamBreakdownPage() {
     tickets.push({
       key: `risk|${o.id}`, kind: "risk",
       platform: o.marketplace ?? "", firm: o.firm ?? "", account,
-      ref: o.order_number, itemRef: "", sku: o.sku ?? "", day: o.order_date?.slice(0, 10) ?? "",
+      // The day that matters is the day the parcel goes out, which is the
+      // Drive folder it arrived in - not the day the buyer placed the order.
+      // Today's folder holds orders placed over the previous fortnight, so
+      // reading the order date here hid every one of them.
+      ref: o.order_number, itemRef: "", sku: o.sku ?? "", day: dispatchDay(o) ?? "",
       fee: "High risk", claimKey: "high_risk", weight: 0, zone: "", value: Number(o.amount ?? 0),
       charged: 0, expected: 0, excess: 0, slab: "",
       category: o.payment ?? "", score: o.risk_score ?? 0, reasons,
-      sameDay: (o.order_date?.slice(0, 10) ?? "") === todayIST,
+      sameDay: dispatchDay(o) === todayIST,
       title: issue,
       body: [
         `Order ${o.order_number} was flagged before dispatch`
