@@ -96,7 +96,10 @@ export default async function TeamBreakdownPage() {
     const category = master ? categoryOf.get(master) ?? "" : "";
     if (!category) continue;
     const platform = (l.platform ?? "").toLowerCase();
-    const shelf = norm(l.sub_category);
+    // Meesho writes no sub-category because its reverse card does not have
+    // one: a single price covers every category and every courier.
+    const isMeesho = (l.platform ?? "").toLowerCase() === "meesho";
+    const shelf = norm(l.sub_category) || (isMeesho ? "all" : "");
     if (!shelf) continue;
     const slabsOf = (fee: string) => byCategory.get(`${platform}|${shelf}|${fee}`) ?? [];
     const value = Math.abs(Number(l.sale ?? 0));
@@ -120,6 +123,38 @@ export default async function TeamBreakdownPage() {
       category: l.sub_category ?? category, value,
       kind: "fee" as const, score: 0, reasons: [], sameDay: true,
     };
+
+    /**
+     * Meesho prices reverse shipping by weight alone, one price for every
+     * category and courier, and its settlement file reports no weight at all.
+     * So the slab cannot be worked out per order - but a charge above the
+     * highest published bucket is wrong whatever the parcel weighed, and that
+     * is a claim we can make without guessing.
+     */
+    const revMeesho = Math.abs(Number(l.return_charges ?? 0));
+    const topBucket = isMeesho
+      ? slabsOf("reverse_shipping")
+        .filter((c) => c.base_rate !== null)
+        .sort((a, b) => (b.weight_to ?? 0) - (a.weight_to ?? 0))[0]
+      : undefined;
+    if (topBucket?.base_rate && revMeesho > topBucket.base_rate + 1) {
+      const expected = Number(topBucket.base_rate);
+      const excess = revMeesho - expected;
+      tickets.push({
+        ...common, key: `${l.id}|rev`, fee: "Reverse shipping",
+        claimKey: "reverse_shipping", ticket: null,
+        weight: 0, zone: "",
+        charged: revMeesho, expected, excess,
+        slab: `above the top bucket (${topBucket.weight_from}\u2013${topBucket.weight_to} kg, ${rupees(expected)})`,
+        title: `Reverse shipping overcharged on order ${formId} \u2014 ${rupees(excess)} above the published card`,
+        body: [
+          ...head,
+          `Highest published bucket: ${topBucket.weight_from}\u2013${topBucket.weight_to} kg at ${rupees(expected)}`,
+          `Reverse shipping fee charged: ${rupees(revMeesho)}`,
+          `Difference: ${rupees(excess)}`,
+        ].join("\n"),
+      });
+    }
 
     // Reverse shipping, where the file reported the weight and the zone.
     const weight = billableWeight(l.dead_weight, l.volumetric_weight);
