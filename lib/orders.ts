@@ -2,7 +2,15 @@ import { createClient } from "@/lib/supabase/server";
 import { dispatchScope } from "@/lib/dispatch-scope";
 import { dispatchDateFromPath } from "@/lib/ist";
 
-const PAGE = 1000;
+/**
+ * Rows per request.
+ *
+ * Every page is a round trip from the server to the database, and at a
+ * thousand rows a table of thirty-five thousand took thirty-five of them. The
+ * project sets no max-rows cap, so a larger page is simply fewer waits for the
+ * same bytes.
+ */
+const PAGE = 5000;
 
 /**
  * Read a whole table through the REST API, which hands back at most `PAGE`

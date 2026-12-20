@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readAll } from "@/lib/orders";
+import { readAll, readAllByKey } from "@/lib/orders";
 import { masterResolver } from "@/lib/sku";
 import { checkCharge, billableWeight, describeSlab, describeBand, valueBandFee, type RateSlab } from "@/lib/reverse-shipping";
 import { rupees } from "@/lib/utils";
@@ -30,11 +30,14 @@ export default async function TeamBreakdownPage() {
       supabase.from("team_responsibilities")
         .select("id,member,title,description,minutes,frequency")
         .order("member").order("sort_order").order("title").range(a, b)),
-    readAll<ChargedLine>((a, b) =>
+    // Walking the primary key, not counting past rows: an offset read of the
+    // thirty-fifth page of this table is a scan of everything before it, and
+    // that alone was most of the wait on this screen.
+    readAllByKey<ChargedLine & { id: string }>((after, limit) =>
       supabase.from("settlement_lines")
         .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone")
         .eq("kind", "order").gt("sale", 0)
-        .order("id").range(a, b)),
+        .gt("id", after).order("id").limit(limit)),
     readAll<RateSlab>((a, b) =>
       supabase.from("shipping_rate_cards")
         .select("platform,sub_category,category,fee_type,percent,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step")
@@ -43,10 +46,10 @@ export default async function TeamBreakdownPage() {
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<{ raw_sku: string; master_code: string }>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
-    readAll<RaisedTicket & { order_number: string | null; issue: string | null; claim_key: string | null; ticket_kind: string | null }>((a, b) =>
+    readAllByKey<RaisedTicket & { order_number: string | null; issue: string | null; claim_key: string | null; ticket_kind: string | null }>((after, limit) =>
       supabase.from("support_tickets")
         .select("id,order_number,issue,claim_key,ticket_kind,ticket_id,status,ticket_date,followed_up_at,followup_count")
-        .order("id").range(a, b)),
+        .gt("id", after).order("id").limit(limit)),
   ]);
 
   // What has already been raised, so the card shows it as done rather than
