@@ -9,13 +9,17 @@ import { RaiseTicketButton } from "@/components/raise-ticket-button";
 
 export type TicketRow = {
   key: string;
+  /** A fee the marketplace overcharged, or an order flagged before dispatch. */
+  kind: "fee" | "risk";
   platform: string; firm: string; account: string;
   ref: string; sku: string; day: string;
-  /** Which charge this ticket is about. */
+  /** Which charge, or which level of risk, this ticket is about. */
   fee: string;
   weight: number; zone: string; value: number;
   charged: number; expected: number; excess: number;
   slab: string; category: string;
+  /** Risk rows carry why they were flagged instead of a rate to compare. */
+  score: number; reasons: string[];
   title: string; body: string;
   /** True once this one has been recorded, so it is not chased twice. */
   raised: boolean;
@@ -38,9 +42,13 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
   const q = query.trim().toLowerCase();
   const shown = q
     ? rows.filter((r) => [r.ref, r.sku, r.account, r.zone, r.category]
-        .some((v) => v.toLowerCase().includes(q)) || r.fee.toLowerCase().includes(q))
+        .some((v) => v.toLowerCase().includes(q))
+        || r.fee.toLowerCase().includes(q)
+        || r.reasons.some((why) => why.toLowerCase().includes(q)))
     : rows;
   const total = rows.reduce((a, r) => a + r.excess, 0);
+  const fees = rows.filter((r) => r.kind === "fee").length;
+  const risks = rows.length - fees;
 
   async function copy(r: TicketRow) {
     try {
@@ -56,21 +64,24 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
         <div>
           <CardTitle>Tickets to raise</CardTitle>
           <p className="mt-0.5 text-[13px] text-ink-500">
-            Returns charged above the marketplace&rsquo;s own rate card for that category
+            Fees charged above the marketplace&rsquo;s own rate card, and orders flagged before dispatch
           </p>
         </div>
         {rows.length ? (
-          <Badge tone="warn">{rows.length} to raise · {rupees(total)} overcharged</Badge>
+          <div className="flex flex-wrap gap-1.5">
+            {fees ? <Badge tone="warn">{fees} overcharged · {rupees(total)}</Badge> : null}
+            {risks ? <Badge tone="danger">{risks} flagged orders</Badge> : null}
+          </div>
         ) : (
-          <Badge tone="ok">Nothing overcharged</Badge>
+          <Badge tone="ok">Nothing to raise</Badge>
         )}
       </CardHeader>
 
       <CardBody>
         {!rows.length ? (
           <p className="text-[13px] text-ink-500">
-            Every reverse-shipping charge matches the rate card for its category, weight, order
-            value and zone. A category with no rate card saved is not checked at all.
+            Every charge matches the rate card for its sub-category, weight, order value and
+            zone, and no order is flagged. A sub-category with no rate card saved is not checked.
           </p>
         ) : (
           <>
@@ -85,13 +96,27 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
                     <span className="sku text-[13px] font-medium text-ink-900">{r.ref}</span>
                     <span className="sku text-[12px] text-ink-600">{r.sku}</span>
                     <span className="text-[12px] text-ink-500">{r.account}</span>
-                    <Badge tone={r.fee === "Reverse shipping" ? "warn" : "neutral"}>{r.fee}</Badge>
+                    <Badge tone={r.kind === "risk" ? "danger" : r.fee === "Reverse shipping" ? "warn" : "neutral"}>
+                      {r.fee}
+                    </Badge>
                     {r.zone ? <span className="text-[12px] text-ink-500">{r.zone} · {r.weight} kg</span> : null}
-                    <span className="ml-auto text-[12px] text-ink-500">
-                      card <span className="tabular text-ink-700">{rupees(r.expected)}</span>
-                      {" · "}charged <span className="tabular text-danger">{rupees(r.charged)}</span>
-                    </span>
-                    <span className="tabular text-[13px] font-semibold text-danger">+{rupees(r.excess)}</span>
+                    {r.kind === "fee" ? (
+                      <>
+                        <span className="ml-auto text-[12px] text-ink-500">
+                          card <span className="tabular text-ink-700">{rupees(r.expected)}</span>
+                          {" · "}charged <span className="tabular text-danger">{rupees(r.charged)}</span>
+                        </span>
+                        <span className="tabular text-[13px] font-semibold text-danger">+{rupees(r.excess)}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="ml-auto line-clamp-1 max-w-80 text-[12px] text-ink-500">
+                          {r.reasons[0] ?? "flagged before dispatch"}
+                          {r.reasons.length > 1 ? ` +${r.reasons.length - 1}` : ""}
+                        </span>
+                        <span className="tabular text-[13px] font-semibold text-danger">score {r.score}</span>
+                      </>
+                    )}
                     <button type="button" onClick={() => setOpen(open === r.key ? null : r.key)}
                       className="rounded-input border border-ink-200 px-2 py-0.5 text-[12px] text-ink-600 hover:border-ink-300">
                       {open === r.key ? "Hide" : "Ticket"}
@@ -113,6 +138,15 @@ export function TicketsCard({ rows }: { rows: TicketRow[] }) {
                         <Ticket className="h-3.5 w-3.5" strokeWidth={1.75} />Suggested ticket
                       </div>
                       <p className="text-[13px] font-medium text-ink-900">{r.title}</p>
+                      {r.kind === "risk" && r.reasons.length > 1 ? (
+                        <ul className="mt-1 space-y-0.5">
+                          {r.reasons.map((why, i) => (
+                            <li key={i} className="flex gap-1.5 text-[12px] text-ink-600">
+                              <span className="text-ink-300">&bull;</span>{why}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                       <pre className="mt-1 whitespace-pre-wrap font-sans text-[12px] leading-relaxed text-ink-600">
                         {r.body}
                       </pre>

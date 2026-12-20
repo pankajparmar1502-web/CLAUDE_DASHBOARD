@@ -8,6 +8,7 @@ import { prettyDay } from "@/lib/ist";
 import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
 import { TicketsCard, type TicketRow } from "./tickets-card";
+import { riskIssue } from "../dashboard/risk-issue";
 
 export const dynamic = "force-dynamic";
 
@@ -95,6 +96,7 @@ export default async function TeamBreakdownPage() {
     const common = {
       platform: l.platform ?? "", firm: l.firm ?? "", account,
       ref: l.ref ?? "", sku: l.sku ?? "", day, category: l.sub_category ?? category, value,
+      kind: "fee" as const, score: 0, reasons: [],
     };
 
     // Reverse shipping, where the file reported the weight and the zone.
@@ -180,8 +182,60 @@ export default async function TeamBreakdownPage() {
       });
     }
   }
+  /**
+   * Orders flagged before dispatch, in the same list as the overcharges.
+   *
+   * They are a different kind of problem but the same piece of work: someone
+   * has to look at it, decide, and tell the marketplace. Splitting them across
+   * two screens only meant one of the two was never opened.
+   */
+  const { data: flaggedRows } = await supabase
+    .from("orders")
+    .select("id,order_number,marketplace,firm,sku,customer_name,city,state,pincode,amount,payment,risk_level,risk_score,risk_reasons,order_date,review_status")
+    .eq("risk_level", "RED")
+    .order("risk_score", { ascending: false })
+    .limit(300);
+
+  type Flagged = {
+    id: string; order_number: string; marketplace: string | null; firm: string | null;
+    sku: string | null; customer_name: string | null; city: string | null; state: string | null;
+    pincode: string | null; amount: number | null; payment: string | null;
+    risk_level: string; risk_score: number | null; risk_reasons: unknown;
+    order_date: string | null; review_status: string | null;
+  };
+
+  for (const o of (flaggedRows ?? []) as Flagged[]) {
+    const reasons = Array.isArray(o.risk_reasons) ? (o.risk_reasons as string[]) : [];
+    const issue = riskIssue(o.risk_level, reasons);
+    const account = `${o.firm ?? "Unassigned"} · ${o.marketplace ?? "Unknown"}`;
+    tickets.push({
+      key: `risk|${o.id}`, kind: "risk",
+      platform: o.marketplace ?? "", firm: o.firm ?? "", account,
+      ref: o.order_number, sku: o.sku ?? "", day: o.order_date?.slice(0, 10) ?? "",
+      fee: "High risk", weight: 0, zone: "", value: Number(o.amount ?? 0),
+      charged: 0, expected: 0, excess: 0, slab: "",
+      category: o.payment ?? "", score: o.risk_score ?? 0, reasons,
+      title: issue,
+      body: [
+        `Order ${o.order_number} was flagged before dispatch`
+          + `${o.risk_score ? `, risk score ${o.risk_score}` : ""}.`,
+        "",
+        "Why it was flagged:",
+        ...(reasons.length ? reasons.map((r) => `• ${r}`) : ["• flagged before dispatch"]),
+        "",
+        `Customer: ${o.customer_name ?? "—"}`,
+        `City / State: ${[o.city, o.state].filter(Boolean).join(", ") || "—"}  |  Pincode: ${o.pincode ?? "—"}`,
+        `SKU: ${o.sku ?? "—"}  |  Amount: ${rupees(Number(o.amount ?? 0))}  |  Payment: ${o.payment ?? "—"}`,
+        `Seller account: ${account}`,
+        `Review status: ${o.review_status ?? "—"}`,
+      ].join("\n"),
+      raised: false,
+    });
+  }
+
   for (const t of tickets) t.raised = raised.has(`${t.ref}|${t.title}`);
-  tickets.sort((a, b) => b.excess - a.excess);
+  // Overcharges first, by what they cost; flagged orders after, by score.
+  tickets.sort((a, b) => (b.excess - a.excess) || (b.score - a.score));
 
   return (
     <>
