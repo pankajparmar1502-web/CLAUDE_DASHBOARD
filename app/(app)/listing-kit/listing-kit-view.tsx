@@ -119,6 +119,34 @@ function PlatformCard({ name, facts, priced, hsn, gstPercent }: {
   );
 }
 
+const TITLE_MAX = 300;
+
+/**
+ * The title, with its remaining room in view.
+ *
+ * Titles were running to nearly four hundred characters and the marketplace
+ * refused them on upload, long after the writing was done.
+ */
+function TitleField({ value }: { value: string }) {
+  const [title, setTitle] = useState(value);
+  const left = TITLE_MAX - title.length;
+
+  return (
+    <label className="block">
+      <span className="mb-1 flex items-center justify-between text-xs font-medium text-ink-600">
+        <span>Product title</span>
+        <span className={left < 0 ? "tabular text-danger" : "tabular text-ink-400"}>
+          {title.length} / {TITLE_MAX}
+          {left < 0 ? ` \u2014 cut ${-left}` : null}
+        </span>
+      </span>
+      <Input name="product_title" value={title} onChange={(e) => setTitle(e.target.value)}
+        placeholder="What a buyer sees first"
+        className={left < 0 ? "border-danger" : undefined} />
+    </label>
+  );
+}
+
 export function ListingKitView({
   masters, sku, listing, hsn, gstPercent, priced, meesho, flipkart,
 }: {
@@ -231,10 +259,7 @@ export function ListingKitView({
             >
               <input type="hidden" name="sku" value={sku} />
 
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-ink-600">Product title</span>
-                <Input name="product_title" defaultValue={listing?.product_title ?? ""} placeholder="What a buyer sees first" />
-              </label>
+              <TitleField value={listing?.product_title ?? ""} />
 
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-ink-600">Description</span>

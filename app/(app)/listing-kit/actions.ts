@@ -25,9 +25,22 @@ export async function saveListing(form: FormData): Promise<Result> {
   const sku = String(form.get("sku") ?? "").trim();
   if (!sku) return { ok: false, message: "Which SKU?" };
 
+  // The marketplaces refuse a title past 300 characters, so it is stopped
+  // here rather than at the upload, where the whole batch fails.
+  const title = String(form.get("product_title") ?? "").trim();
+  // Every export of a server-action module must be an async function, so the
+  // limit is stated here as well as in the form.
+  const TITLE_MAX = 300;
+  if (title.length > TITLE_MAX) {
+    return {
+      ok: false,
+      message: `The title is ${title.length} characters. Marketplaces take ${TITLE_MAX}; cut ${title.length - TITLE_MAX}.`,
+    };
+  }
+
   const row = {
     sku,
-    product_title: String(form.get("product_title") ?? "").trim(),
+    product_title: title,
     description: String(form.get("description") ?? "").trim(),
     keywords: String(form.get("keywords") ?? "").trim(),
     weight_g: numOrNull(form.get("weight_g")),
