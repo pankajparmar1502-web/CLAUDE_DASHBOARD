@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { count } from "@/lib/utils";
 import type { RangeKey } from "@/lib/ist";
 import type { Gap } from "@/lib/listing-kit";
-import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, mapRawSku } from "./actions";
+import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, setProductGroup, mapRawSku } from "./actions";
 import { useSaveNote } from "@/components/ui/save-note";
 
 export type MasterRow = {
@@ -52,13 +52,15 @@ function FlipkartTag({ value, firms }: { value: "mapping" | "own" | ""; firms?: 
 }
 
 /** One Master SKU — one size — whether it stands alone or sits under a product. */
-function MasterTr({ r, after, indent = false }: {
-  r: MasterRow; after: (res: { ok: boolean; message: string }) => void; indent?: boolean;
+function MasterTr({ r, after, indent = false, groups = [] }: {
+  r: MasterRow; after: (res: { ok: boolean; message: string }) => void;
+  indent?: boolean; groups?: string[];
 }) {
   return (
     <Tr className={indent ? "bg-ink-50/50" : ""}>
       <Td className={indent ? "pl-9" : undefined}><span className="sku font-medium">{r.code}</span></Td>
       <Td className="text-ink-600">{r.category}</Td>
+      <Td><GroupCell code={r.code} value={r.product} groups={groups} after={after} /></Td>
       <Td>
         <Switch checked={r.shopOnly} label={`Shop only: ${r.code}`}
           onChange={async (v) => after(await setShopOnly(r.code, v))} />
@@ -92,6 +94,36 @@ function MasterTr({ r, after, indent = false }: {
         ><Trash2 className="h-4 w-4" strokeWidth={1.75} /></button>
       </Td>
     </Tr>
+  );
+}
+
+/**
+ * The product a size belongs to, editable in place. Typing an existing name
+ * joins that group; clearing the box leaves it.
+ */
+function GroupCell({ code, value, groups, after }: {
+  code: string; value: string | null; groups: string[];
+  after: (res: { ok: boolean; message: string }) => void;
+}) {
+  const [draft, setDraft] = useState(value ?? "");
+  const [busy, setBusy] = useState(false);
+  const dirty = draft.trim() !== (value ?? "").trim();
+
+  return (
+    <span className="flex items-center gap-1">
+      <Input list="master-product-groups" value={draft} onChange={(e) => setDraft(e.target.value)}
+        placeholder="Not grouped" className="h-7 w-40 text-[12px]"
+        onBlur={async () => {
+          if (!dirty || busy) return;
+          setBusy(true);
+          after(await setProductGroup(code, draft));
+          setBusy(false);
+        }} />
+      <datalist id="master-product-groups">
+        {groups.map((g) => <option key={g} value={g} />)}
+      </datalist>
+      {dirty ? <span className="text-[11px] text-ink-400">unsaved</span> : null}
+    </span>
   );
 }
 
@@ -164,6 +196,10 @@ export function SkusView(props: {
     }
     return m;
   }, [props.masters]);
+
+  // Every product name already in use, offered as suggestions so a size is
+  // joined to an existing group rather than spelling a new one by accident.
+  const productGroups = [...new Set(props.masters.map((m) => m.product).filter((v): v is string => !!v))].sort();
 
   const ecomCount = props.masters.filter((m) => !m.shopOnly).length;
   const shopCount = props.masters.length - ecomCount;
@@ -391,14 +427,14 @@ export function SkusView(props: {
           <TableWrap>
             <Table>
               <thead><tr>
-                <Th>Master SKU</Th><Th>Category</Th><Th>Shop / B2B only</Th>
+                <Th>Master SKU</Th><Th>Category</Th><Th>Product group</Th><Th>Shop / B2B only</Th>
                 <Th className="text-right">Orders</Th><Th className="text-right">Units</Th>
                 <Th className="text-right">Merged</Th><Th className="text-right">Photos</Th>
                 <Th>Flipkart</Th><Th>Listing data</Th><Th />
               </tr></thead>
               <tbody>
                 {masterGroups.map((g) => {
-                  if (!g.product) return <MasterTr key={g.key} r={g.rows[0]!} after={after} />;
+                  if (!g.product) return <MasterTr key={g.key} r={g.rows[0]!} after={after} groups={productGroups} />;
                   const open = isOpen(g.product);
                   const orders = g.rows.reduce((a, r) => a + r.orders, 0);
                   const units = g.rows.reduce((a, r) => a + r.units, 0);
@@ -413,6 +449,7 @@ export function SkusView(props: {
                           <ProductName product={g.product} sizes={g.rows.length} open={open} onToggle={() => toggle(g.product!)} />
                         </Td>
                         <Td className="text-ink-600">{cats.join(", ")}</Td>
+                        <Td className="sku text-[12px] text-ink-500">{g.product}</Td>
                         <Td><PerSize /></Td>
                         <Td className="tabular text-right font-medium">{count(orders)}</Td>
                         <Td className="tabular text-right text-ink-600">{count(units)}</Td>
@@ -426,7 +463,7 @@ export function SkusView(props: {
                         </Td>
                         <Td />
                       </Tr>
-                      {open ? g.rows.map((r) => <MasterTr key={r.code} r={r} after={after} indent />) : null}
+                      {open ? g.rows.map((r) => <MasterTr key={r.code} r={r} after={after} indent groups={productGroups} />) : null}
                     </Fragment>
                   );
                 })}

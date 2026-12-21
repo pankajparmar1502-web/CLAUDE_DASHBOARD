@@ -16,6 +16,25 @@ export async function setShopOnly(code: string, value: boolean): Promise<{ ok: b
   return { ok: true, message: value ? "Hidden from e-commerce pending lists." : "Back in e-commerce lists." };
 }
 
+/**
+ * Which product a SKU is a size of.
+ *
+ * Sizes of one product were grouped by this field alone, and nothing on any
+ * screen could set it: a SKU left out of its group could only be joined to it
+ * by editing the database by hand.
+ */
+export async function setProductGroup(code: string, value: string): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const group = value.trim();
+  const supabase = await createClient();
+  const { error } = await supabase.from("master_skus")
+    .update(payload({ product_group: group || null })).eq("code", code);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/skus");
+  revalidatePath("/finance");
+  return { ok: true, message: group ? `${code} grouped under ${group}.` : `${code} is on its own again.` };
+}
+
 export async function setFlipkartMapping(rawSku: string, value: boolean): Promise<{ ok: boolean; message: string }> {
   await requireStaff();
   const supabase = await createClient();
