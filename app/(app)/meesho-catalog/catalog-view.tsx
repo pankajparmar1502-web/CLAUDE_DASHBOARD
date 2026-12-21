@@ -11,7 +11,6 @@ import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { count, rupees } from "@/lib/utils";
-import { SkuPicker } from "@/components/ui/sku-picker";
 import { mapRawSku } from "../skus/actions";
 import { useRouter } from "next/navigation";
 
@@ -29,8 +28,8 @@ export type CatalogItem = {
 function MatchCell({ sku, masterCodes }: { sku: string; masterCodes: string[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   if (!open) {
@@ -45,28 +44,43 @@ function MatchCell({ sku, masterCodes }: { sku: string; masterCodes: string[] })
     );
   }
 
+  const known = masterCodes.some((c) => c.toLowerCase() === pick.trim().toLowerCase());
+
+  async function save() {
+    setBusy(true); setProblem(null);
+    const res = await mapRawSku(sku, pick.trim());
+    setBusy(false);
+    if (!res.ok) { setProblem(res.message); return; }
+    setOpen(false);
+    router.refresh();
+  }
+
   return (
     <span className="block w-64">
-      <SkuPicker
-        inline
-        options={masterCodes.map((code) => ({ code }))}
-        value={pick}
-        near={sku}
-        placeholder="Pick the Master SKU"
-        onPick={async (code) => {
-          setPick(code);
-          setBusy(true); setProblem(null);
-          const res = await mapRawSku(sku, code);
-          setBusy(false);
-          if (!res.ok) { setProblem(res.message); return; }
-          setOpen(false);
-          router.refresh();
-        }}
-      />
-      {busy ? <span className="text-[11px] text-ink-400">Saving&hellip;</span> : null}
+      <span className="flex items-center gap-1">
+        {/*
+          A plain list of suggestions drawn by the browser itself. The floating
+          one this replaced was clipped by the table's own sideways scroll, so
+          the box took text and showed nothing to choose from.
+        */}
+        <Input list="catalog-master-skus" value={pick} autoFocus
+          onChange={(e) => setPick(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && known && !busy) void save(); }}
+          placeholder="Type the Master SKU" className="h-7 w-44 text-[12px]" />
+        <button type="button" disabled={!known || busy} onClick={() => void save()}
+          className="rounded-input bg-ink-900 px-2 py-1 text-[12px] font-medium text-white disabled:opacity-40">
+          {busy ? "Saving\u2026" : "Merge"}
+        </button>
+      </span>
+      <datalist id="catalog-master-skus">
+        {masterCodes.map((c) => <option key={c} value={c} />)}
+      </datalist>
+      {pick.trim() && !known
+        ? <span className="block text-[11px] text-ink-400">Pick a Master SKU from the list.</span>
+        : null}
       {problem ? <span className="block text-[11px] text-danger">{problem}</span> : null}
       <button type="button" onClick={() => setOpen(false)}
-        className="mt-1 text-[11px] text-ink-500 hover:underline">Cancel</button>
+        className="mt-0.5 text-[11px] text-ink-500 hover:underline">Cancel</button>
     </span>
   );
 }
