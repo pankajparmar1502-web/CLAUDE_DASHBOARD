@@ -48,6 +48,7 @@ function MatchCell({ sku, masterCodes }: { sku: string; masterCodes: string[] })
   return (
     <span className="block w-64">
       <SkuPicker
+        inline
         options={masterCodes.map((code) => ({ code }))}
         value={pick}
         near={sku}

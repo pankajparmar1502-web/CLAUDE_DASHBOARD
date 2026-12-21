@@ -21,7 +21,7 @@ function sharedStart(a: string, b: string): number {
  * codes that start like `near` come first, which is almost always the one
  * being looked for when matching a dispatched SKU to its master.
  */
-export function SkuPicker({ options, value, onPick, placeholder = "Search Master SKU", near, className, limit = 40 }: {
+export function SkuPicker({ options, value, onPick, placeholder = "Search Master SKU", near, className, limit = 40, inline = false }: {
   options: PickerOption[];
   value: string;
   onPick: (code: string) => void;
@@ -29,6 +29,14 @@ export function SkuPicker({ options, value, onPick, placeholder = "Search Master
   near?: string;
   className?: string;
   limit?: number;
+  /**
+   * Render the list in the normal flow instead of floating it.
+   *
+   * A floating list is clipped by any scrolling ancestor, and inside a wide
+   * table that scrolls sideways it simply never appeared: the box took text
+   * and offered nothing to choose.
+   */
+  inline?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -65,7 +73,10 @@ export function SkuPicker({ options, value, onPick, placeholder = "Search Master
         }}
       />
       {open ? (
-        <ul className="scrollbar-thin absolute z-30 mt-1 max-h-72 w-full sm:min-w-64 overflow-y-auto rounded-card border border-ink-200 bg-white py-1 shadow-pop">
+        <ul className={cn(
+          "scrollbar-thin mt-1 max-h-72 w-full overflow-y-auto rounded-card border border-ink-200 bg-white py-1",
+          inline ? "relative" : "absolute z-30 sm:min-w-64 shadow-pop",
+        )}>
           {matches.map((o) => (
             <li key={o.code}>
               <button
