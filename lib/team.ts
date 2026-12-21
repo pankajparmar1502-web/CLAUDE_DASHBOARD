@@ -8,11 +8,24 @@
 export const TEAM = [
   { key: "Badal", label: "Badal" },
   { key: "Komal", label: "Komal ben" },
-  { key: "Krutika", label: "Krutika" },
+  { key: "Manasvi", label: "Manasvi" },
   { key: "Meghana", label: "Meghana" },
   { key: "Naitry", label: "Naitry" },
   { key: "Shakil", label: "Shakil bhai" },
 ] as const;
+
+/**
+ * Who raises which kind of ticket.
+ *
+ * A ticket with no owner is everybody's and nobody's: 267 open ones sat in a
+ * single list with no way to tell whose they were.
+ */
+export const TICKET_OWNERS: Record<string, string> = {
+  "High risk": "Badal",
+  "Reverse shipping": "Manasvi",
+  "Commission": "Manasvi",
+  "Fixed fee": "Manasvi",
+};
 
 export const FREQUENCIES = ["Daily", "Weekly", "Monthly", "Per order", "As needed"] as const;
 export type Frequency = (typeof FREQUENCIES)[number];

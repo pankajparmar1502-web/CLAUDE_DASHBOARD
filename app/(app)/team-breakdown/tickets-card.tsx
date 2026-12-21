@@ -6,6 +6,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { rupees } from "@/lib/utils";
+import { TICKET_OWNERS } from "@/lib/team";
 import {
   raiseTicketBatch, setTicketIdForOrders, logFollowUpMany,
 } from "@/lib/ticket-actions";
@@ -46,7 +47,11 @@ export type TicketRow = {
   sameDay: boolean;
 };
 
-type Group = { key: string; label: string; rows: TicketRow[]; money: number; chase: boolean };
+type Group = {
+  key: string; label: string; rows: TicketRow[]; money: number; chase: boolean;
+  /** Who raises this kind of ticket. */
+  owner: string | null;
+};
 
 /** How many orders go on one ticket before it gets unwieldy to file. */
 const BATCH_MAX = 50;
@@ -278,6 +283,7 @@ function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
 
 export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: number }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [who, setWho] = useState("");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [showing, setShowing] = useState<string | null>(null);
@@ -292,13 +298,18 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
     const key = r.kind === "risk" ? "High risk" : r.fee;
     let g = groups.find((x) => x.key === key);
     if (!g) {
-      g = { key, label: key, rows: [], money: 0, chase: r.kind === "fee" };
+      g = { key, label: key, rows: [], money: 0, chase: r.kind === "fee", owner: TICKET_OWNERS[key] ?? null };
       groups.push(g);
     }
     g.rows.push(r);
     g.money += r.excess;
   }
   groups.sort((a, b) => Math.abs(b.money) - Math.abs(a.money) || b.rows.length - a.rows.length);
+
+  // Whose work this is. With a name picked, the groups that belong to anyone
+  // else are out of the way entirely rather than greyed out.
+  const owners = [...new Set(Object.values(TICKET_OWNERS))].sort();
+  const mine = who ? groups.filter((g) => g.owner === who) : groups;
 
   const group = groups.find((g) => g.key === open) ?? null;
   const q = query.trim().toLowerCase();
@@ -326,8 +337,28 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
       </CardHeader>
 
       <CardBody>
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] uppercase tracking-wider text-ink-500">Whose work</span>
+          <button type="button" onClick={() => { setWho(""); setOpen(null); }}
+            className={[
+              "rounded-input border px-2.5 py-1 text-[12px] font-medium transition-colors",
+              who ? "border-ink-200 bg-white text-ink-600 hover:border-ink-300" : "border-transparent bg-ink-900 text-white",
+            ].join(" ")}>
+            Everyone
+          </button>
+          {owners.map((o) => (
+            <button key={o} type="button" onClick={() => { setWho(who === o ? "" : o); setOpen(null); }}
+              className={[
+                "rounded-input border px-2.5 py-1 text-[12px] font-medium transition-colors",
+                who === o ? "border-transparent bg-ink-900 text-white" : "border-ink-200 bg-white text-ink-600 hover:border-ink-300",
+              ].join(" ")}>
+              {o}
+            </button>
+          ))}
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {groups.map((g) => {
+          {mine.map((g) => {
             // The headline is how many orders the group holds; what can be
             // acted on today is a smaller number, and saying only that made a
             // group of 62 read as empty.
@@ -340,7 +371,10 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                   "rounded-card border p-3 text-left transition-colors",
                   open === g.key ? "border-brand-400 bg-brand-50" : "border-ink-200 bg-white hover:border-ink-300",
                 ].join(" ")}>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">{g.label}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">{g.label}</span>
+                  {g.owner ? <span className="text-[11px] font-medium text-brand-700">{g.owner}</span> : null}
+                </div>
                 <div className="tabular mt-1 text-[22px] font-semibold leading-none text-ink-900">
                   {g.rows.length.toLocaleString("en-IN")}
                 </div>
@@ -364,7 +398,7 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
           </div>
         </div>
 
-        {!groups.length ? (
+        {!mine.length ? (
           <p className="mt-3 text-[13px] text-ink-500">
             Every charge matches the rate card for its sub-category, weight, order value and
             zone, and nothing is flagged for today.

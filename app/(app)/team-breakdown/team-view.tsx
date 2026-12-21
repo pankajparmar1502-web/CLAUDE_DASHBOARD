@@ -59,8 +59,15 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
                   <CardTitle>{label}</CardTitle>
                   <p className="mt-1 flex items-center gap-1.5 text-[12px] text-ink-500">
                     <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {/* The weekly total only means something once the minutes
+                        are filled in, and they are filled in for almost none
+                        of these. An empty "a week" said nothing. */}
                     {list.length
-                      ? <>{readMinutes(weekly)} a week &middot; {list.length} {list.length === 1 ? "responsibility" : "responsibilities"}</>
+                      ? <>
+                          {weekly != null ? <>{readMinutes(weekly)} a week &middot; </> : null}
+                          {list.length} {list.length === 1 ? "responsibility" : "responsibilities"}
+                          {weekly != null && unscheduled ? <> &middot; {unscheduled} untimed</> : null}
+                        </>
                       : "Nothing assigned yet"}
                   </p>
                 </div>
