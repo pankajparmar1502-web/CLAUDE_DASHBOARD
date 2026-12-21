@@ -129,6 +129,25 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
       (!q || r.sku.toLowerCase().includes(q) || (r.catalogId ?? "").toLowerCase().includes(q) || (r.product ?? "").toLowerCase().includes(q)));
   }, [source, account, status, category, query]);
 
+  /**
+   * How many rows each tab holds for what is selected.
+   *
+   * The counts used to be of everything, so picking one seller account left
+   * three numbers on screen that belonged to all four.
+   */
+  const tabCounts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const inScope = (r: CatalogItem) =>
+      (!account || r.account === account) &&
+      (!category || r.category === category) &&
+      (!q || r.sku.toLowerCase().includes(q) || (r.catalogId ?? "").toLowerCase().includes(q) || (r.product ?? "").toLowerCase().includes(q));
+    return {
+      listed: rows.filter(inScope).length,
+      pending: pending.filter(inScope).length,
+      mismatch: mismatch.filter(inScope).length,
+    };
+  }, [rows, pending, mismatch, account, category, query]);
+
   const statuses = useMemo(() => [...new Set(rows.map((r) => r.status))].sort(), [rows]);
   const live = rows.filter((r) => LIVE.includes(r.status)).length;
   const blocked = rows.filter((r) => r.status === "Blocked").length;
@@ -268,11 +287,6 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
 
       <Card className="mb-4">
         <CardBody className="space-y-3">
-          <TabStrip value={tab} onChange={setTab} tabs={[
-            { value: "listed", label: "Listed", count: rows.length },
-            { value: "pending", label: "Pending — not listed", count: pending.length },
-            { value: "mismatch", label: "SKU mismatch", count: mismatch.length },
-          ]} />
           <div className="flex flex-wrap items-center gap-2">
             <Select value={account} onChange={(e) => setAccount(e.target.value)} className="h-8 w-48 text-[13px]">
               <option value="">All seller accounts</option>
@@ -293,6 +307,11 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
               <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="SKU, catalog ID or product" className="h-8 pl-8 text-[13px]" />
             </div>
           </div>
+          <TabStrip value={tab} onChange={setTab} tabs={[
+            { value: "listed", label: "Listed", count: tabCounts.listed },
+            { value: "pending", label: "Pending — not listed", count: tabCounts.pending },
+            { value: "mismatch", label: "SKU mismatch", count: tabCounts.mismatch },
+          ]} />
           {tab === "mismatch" ? (
             <p className="text-xs text-ink-500">
               Case and spacing differences are not a mismatch. These SKUs have no Master SKU or allowed suffix that matches, so check the spelling or merge them on the SKUs page.
