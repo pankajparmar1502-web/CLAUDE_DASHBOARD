@@ -119,8 +119,12 @@ function Fact({ label, value, copy, note }: {
   );
 }
 
-function PlatformCard({ name, facts, priced, hsn, gstPercent, brief = false }: {
-  name: string; facts: PlatformFacts; priced: boolean; hsn: string; gstPercent: number | null;
+function PlatformCard({ name, title, facts, priced, hsn, gstPercent, brief = false }: {
+  /** The marketplace, as the row labels name it. */
+  name: string;
+  /** The card's heading, which can read longer than the marketplace's name. */
+  title?: string;
+  facts: PlatformFacts; priced: boolean; hsn: string; gstPercent: number | null;
   /**
    * Leave out what the Listing content card already carries.
    *
@@ -133,7 +137,7 @@ function PlatformCard({ name, facts, priced, hsn, gstPercent, brief = false }: {
   const { price, parcel, weight } = facts;
   return (
     <Card>
-      <CardHeader><CardTitle>{name}</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{title ?? name}</CardTitle></CardHeader>
       <CardBody className="py-0">
         {brief ? null : <Fact
           label={`${name} selling price`}
@@ -296,11 +300,11 @@ export function ListingKitView({
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
+      <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Listing content</CardTitle>
+              <CardTitle>Meesho listing content</CardTitle>
               <p className="mt-0.5 text-[12px] text-ink-500">
                 In the order Meesho&rsquo;s listing form asks for it
               </p>
@@ -405,67 +409,64 @@ export function ListingKitView({
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Product photos</CardTitle>
-            <Button size="sm" onClick={() => void sync()} disabled={syncing}>
-              <RefreshCw className={syncing ? "h-4 w-4 animate-spin" : "h-4 w-4"} strokeWidth={1.75} />
-              {syncing ? "Checking…" : "Sync photos"}
-            </Button>
-          </CardHeader>
-          <CardBody className="space-y-4">
-            {photoNote ? <p className="text-[13px] text-ink-700">{photoNote}</p> : null}
+        <PlatformCard name="Flipkart" title="Flipkart listing content" facts={flipkart} priced={priced} hsn={hsn} gstPercent={gstPercent} />
+      </div>
 
-            {gallery?.sets.map((set) => (
-              <div key={`${set.firm}-${set.name}`}>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-medium text-ink-900">
-                    {set.firm} <span className="text-ink-400">·</span> {set.name}
-                    <span className="ml-2 text-xs font-normal text-ink-500">{set.images.length} own + {gallery.common.length} shared</span>
-                  </h3>
-                  {set.images.length || gallery.common.length ? (
-                    <a href={`/api/listing-images/zip?sku=${encodeURIComponent(sku)}&firm=${encodeURIComponent(set.firm)}&catalog=${encodeURIComponent(set.name)}`}
-                      className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-700 hover:underline">
-                      <Download className="h-3.5 w-3.5" strokeWidth={1.75} /> ZIP
-                    </a>
-                  ) : null}
-                </div>
-                <Thumbs images={set.images} />
-              </div>
-            ))}
+      <Card>
+        <CardHeader>
+          <CardTitle>Product photos</CardTitle>
+          <Button size="sm" onClick={() => void sync()} disabled={syncing}>
+            <RefreshCw className={syncing ? "h-4 w-4 animate-spin" : "h-4 w-4"} strokeWidth={1.75} />
+            {syncing ? "Checking…" : "Sync photos"}
+          </Button>
+        </CardHeader>
+        <CardBody className="space-y-4">
+          {photoNote ? <p className="text-[13px] text-ink-700">{photoNote}</p> : null}
 
-            {gallery?.common.length ? (
-              <div>
-                <h3 className="mb-2 text-[13px] font-medium text-ink-900">
-                  Shared photos <span className="ml-1 text-xs font-normal text-ink-500">used by every firm</span>
+          {gallery?.sets.map((set) => (
+            <div key={`${set.firm}-${set.name}`}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-[13px] font-medium text-ink-900">
+                  {set.firm} <span className="text-ink-400">·</span> {set.name}
+                  <span className="ml-2 text-xs font-normal text-ink-500">{set.images.length} own + {gallery.common.length} shared</span>
                 </h3>
-                <Thumbs images={gallery.common} />
+                {set.images.length || gallery.common.length ? (
+                  <a href={`/api/listing-images/zip?sku=${encodeURIComponent(sku)}&firm=${encodeURIComponent(set.firm)}&catalog=${encodeURIComponent(set.name)}`}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-700 hover:underline">
+                    <Download className="h-3.5 w-3.5" strokeWidth={1.75} /> ZIP
+                  </a>
+                ) : null}
               </div>
-            ) : null}
+              <Thumbs images={set.images} />
+            </div>
+          ))}
 
-            {gallery?.withoutFolder.length ? (
-              <div className="flex items-start gap-2 rounded-card bg-warn-bg px-3 py-2 text-[13px] text-warn">
-                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
-                <span>
-                  No folder named <span className="sku">{sku}</span> inside {gallery.withoutFolder.join(", ")}.
-                  Create it in Drive and press Sync photos.
-                </span>
-              </div>
-            ) : null}
+          {gallery?.common.length ? (
+            <div>
+              <h3 className="mb-2 text-[13px] font-medium text-ink-900">
+                Shared photos <span className="ml-1 text-xs font-normal text-ink-500">used by every firm</span>
+              </h3>
+              <Thumbs images={gallery.common} />
+            </div>
+          ) : null}
 
-            {gallery && !photos ? (
-              <p className="flex items-center gap-2 text-[13px] text-ink-500">
-                <Images className="h-4 w-4" strokeWidth={1.75} /> No photos in Drive for this SKU yet.
-              </p>
-            ) : null}
-          </CardBody>
-        </Card>
-      </div>
-      {/* Meesho's own card is gone: its values live in the Listing content
-          card above, in the order its form asks for them. */}
-      <div className="mt-4 mb-4">
-        <PlatformCard name="Flipkart" facts={flipkart} priced={priced} hsn={hsn} gstPercent={gstPercent} />
-      </div>
+          {gallery?.withoutFolder.length ? (
+            <div className="flex items-start gap-2 rounded-card bg-warn-bg px-3 py-2 text-[13px] text-warn">
+              <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <span>
+                No folder named <span className="sku">{sku}</span> inside {gallery.withoutFolder.join(", ")}.
+                Create it in Drive and press Sync photos.
+              </span>
+            </div>
+          ) : null}
+
+          {gallery && !photos ? (
+            <p className="flex items-center gap-2 text-[13px] text-ink-500">
+              <Images className="h-4 w-4" strokeWidth={1.75} /> No photos in Drive for this SKU yet.
+            </p>
+          ) : null}
+        </CardBody>
+      </Card>
 
       <p className="mb-4 text-xs leading-relaxed text-ink-500">
         Price, HSN and GST come from the Finance pricing breakdown. The shipping material and its size come
