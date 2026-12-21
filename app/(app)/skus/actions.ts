@@ -44,6 +44,35 @@ export async function setFlipkartMapping(rawSku: string, value: boolean): Promis
   return { ok: true, message: value ? "Benchmarked at the mapping margin." : "Back to the own-listing margin." };
 }
 
+/**
+ * The group a new SKU belongs to, worked out from its own name.
+ *
+ * Sizes of one product are named for it: `(I) LATERAL 25` is a size of
+ * `(I) LATERAL`. So a new code is joined to an existing group when what
+ * follows the group's name is only a size - digits, perhaps a decimal and a
+ * unit. `(I) LATERAL CUTTER` is a different product, not a size, and is left
+ * alone. The longest matching group wins, so a size never lands in a shorter
+ * group that happens to share a prefix.
+ */
+const SIZE = /^\d+(\.\d+)?\s?(k|kg|g|gm|mm|cm|m|ft|in|inch|l|ltr|qt|pcs|pack)?$/i;
+
+async function groupFor(code: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("master_skus")
+    .select("product_group").not("product_group", "is", null).order("product_group");
+  const groups = [...new Set(((data ?? []) as { product_group: string | null }[])
+    .map((r) => r.product_group).filter((v): v is string => !!v))]
+    .sort((a, b) => b.length - a.length);
+
+  const upper = code.toUpperCase();
+  for (const g of groups) {
+    const prefix = `${g.toUpperCase()} `;
+    if (!upper.startsWith(prefix)) continue;
+    if (SIZE.test(code.slice(g.length).trim())) return g;
+  }
+  return null;
+}
+
 export async function addMasterSku(form: FormData): Promise<{ ok: boolean; message: string }> {
   await requireStaff();
   const code = String(form.get("code") ?? "").replace(/\s+/g, " ").trim();
@@ -51,13 +80,18 @@ export async function addMasterSku(form: FormData): Promise<{ ok: boolean; messa
   if (!code || code.length > 300) return { ok: false, message: "Enter a Master SKU between 1 and 300 characters." };
   if (!CATEGORIES.includes(category as (typeof CATEGORIES)[number])) return { ok: false, message: "Choose a category." };
 
+  const group = await groupFor(code);
   const supabase = await createClient();
-  const { error } = await supabase.from("master_skus").insert(payload({ code, category }));
+  const { error } = await supabase.from("master_skus")
+    .insert(payload({ code, category, product_group: group }));
   if (error) {
     return { ok: false, message: error.code === "23505" ? "That Master SKU already exists." : error.message };
   }
   revalidatePath("/skus");
-  return { ok: true, message: `${code} added.` };
+  return {
+    ok: true,
+    message: group ? `${code} added and grouped under ${group}.` : `${code} added.`,
+  };
 }
 
 /** Renames go through the database RPC so links, recipes and pricing move atomically. */
