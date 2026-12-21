@@ -48,6 +48,27 @@ export async function saveListing(form: FormData): Promise<Result> {
   };
 
   const supabase = await createClient();
+
+  /**
+   * Refuse a save that would empty a listing that has text in it.
+   *
+   * A blank form is what a stale screen looks like, and one such save wiped a
+   * SKU's description and keywords outright. Clearing all three at once is
+   * never the intent; clearing one still works.
+   */
+  if (!row.product_title && !row.description && !row.keywords) {
+    const { data: had } = await supabase.from("sku_listings")
+      .select("product_title,description,keywords").eq("sku", sku).maybeSingle();
+    const h = had as { product_title: string | null; description: string | null; keywords: string | null } | null;
+    const hadText = !!(h?.product_title?.trim() || h?.description?.trim() || h?.keywords?.trim());
+    if (hadText) {
+      return {
+        ok: false,
+        message: "That would clear this SKU's title, description and keywords at once. Reload the page and try again.",
+      };
+    }
+  }
+
   const { error } = await supabase.from("sku_listings").upsert(payload(row), { onConflict: "sku" });
   if (error) return { ok: false, message: error.message };
 
