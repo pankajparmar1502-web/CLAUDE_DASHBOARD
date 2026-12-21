@@ -51,6 +51,38 @@ function CopyButton({ value, label }: { value: string | null; label: string }) {
   );
 }
 
+/**
+ * A copy link for a field, sized to sit beside its label.
+ *
+ * Each of these is pasted into a marketplace form one at a time, so copying
+ * them needs to be a click rather than a drag across a scrolling box.
+ */
+function CopyLink({ value, label }: { value: string; label: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 1400);
+    return () => clearTimeout(t);
+  }, [done]);
+
+  if (!value.trim()) return null;
+  return (
+    <button
+      type="button"
+      title={`Copy ${label}`}
+      onClick={async () => {
+        try { await navigator.clipboard.writeText(value); setDone(true); }
+        catch { window.prompt(`Copy ${label}`, value); }
+      }}
+      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-500 hover:text-ink-900"
+    >
+      {done
+        ? <><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2} />Copied</>
+        : <><Copy className="h-3.5 w-3.5" strokeWidth={1.75} />Copy</>}
+    </button>
+  );
+}
+
 function Fact({ label, value, copy, note }: {
   label: string; value: React.ReactNode; copy: string | null; note?: string;
 }) {
@@ -133,11 +165,14 @@ function TitleField({ value }: { value: string }) {
 
   return (
     <label className="block">
-      <span className="mb-1 flex items-center justify-between text-xs font-medium text-ink-600">
+      <span className="mb-1 flex items-center justify-between gap-3 text-xs font-medium text-ink-600">
         <span>Product title</span>
-        <span className={left < 0 ? "tabular text-danger" : "tabular text-ink-400"}>
-          {title.length} / {TITLE_MAX}
-          {left < 0 ? ` \u2014 cut ${-left}` : null}
+        <span className="flex items-center gap-3">
+          <span className={left < 0 ? "tabular text-danger" : "tabular text-ink-400"}>
+            {title.length} / {TITLE_MAX}
+            {left < 0 ? ` \u2014 cut ${-left}` : null}
+          </span>
+          <CopyLink value={title} label="the title" />
         </span>
       </span>
       <Input name="product_title" value={title} onChange={(e) => setTitle(e.target.value)}
@@ -266,17 +301,33 @@ export function ListingKitView({
             >
               <input type="hidden" name="sku" value={sku} />
 
+              {/* The SKU is typed into the marketplace form too, so it is
+                  copied from here rather than retyped from the heading. */}
+              <div className="flex items-center justify-between gap-3 rounded-card border border-ink-200 bg-paper px-3 py-2">
+                <span className="min-w-0">
+                  <span className="block text-[11px] uppercase tracking-wider text-ink-500">Master SKU</span>
+                  <span className="sku block truncate text-[13px] font-medium text-ink-900">{sku}</span>
+                </span>
+                <CopyLink value={sku} label="the SKU" />
+              </div>
+
               <TitleField value={listing?.product_title ?? ""} />
 
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-ink-600">Description</span>
+                <span className="mb-1 flex items-center justify-between text-xs font-medium text-ink-600">
+                  <span>Description</span>
+                  <CopyLink value={listing?.description ?? ""} label="the description" />
+                </span>
                 <textarea name="description" defaultValue={listing?.description ?? ""} rows={7}
                   placeholder="What it is, what it does, how to use it, what arrives in the box."
                   className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-ink-600">Keywords</span>
+                <span className="mb-1 flex items-center justify-between text-xs font-medium text-ink-600">
+                  <span>Keywords</span>
+                  <CopyLink value={listing?.keywords ?? ""} label="the keywords" />
+                </span>
                 <textarea name="keywords" defaultValue={listing?.keywords ?? ""} rows={3}
                   placeholder="The words a buyer would actually search for, separated by commas."
                   className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
