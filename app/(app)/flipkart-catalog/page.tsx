@@ -54,7 +54,9 @@ export default async function FlipkartCatalogPage() {
           </CardBody>
         </Card>
       )}
-      <CatalogView platform="Flipkart" rows={rows} pending={[]} accounts={accountsRaw.map((a) => a.firm_name).sort()} />
+      <CatalogView platform="Flipkart" rows={rows} pending={[]}
+        accounts={accountsRaw.map((a) => a.firm_name).sort()}
+        masterCodes={masters.map((m) => m.code)} />
     </>
   );
 }

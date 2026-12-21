@@ -11,17 +11,71 @@ import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { count, rupees } from "@/lib/utils";
+import { SkuPicker } from "@/components/ui/sku-picker";
+import { mapRawSku } from "../skus/actions";
+import { useRouter } from "next/navigation";
 
 export type CatalogItem = {
   id: string; account: string; sku: string; catalogId: string | null; product: string | null;
   price: number | null; status: string; category: string; master: string | null; mismatch: boolean;
 };
 
+/**
+ * A listing with no Master SKU behind it, matched where it stands.
+ *
+ * The mismatch list used to be a dead end: it named the problem and sent the
+ * reader to another screen to fix it, one SKU at a time.
+ */
+function MatchCell({ sku, masterCodes }: { sku: string; masterCodes: string[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+
+  if (!open) {
+    return (
+      <span className="flex items-center gap-2">
+        <Badge tone="danger">No match</Badge>
+        <button type="button" onClick={() => setOpen(true)}
+          className="rounded-input border border-ink-200 px-2 py-0.5 text-[12px] font-medium text-ink-600 hover:border-ink-300">
+          Match
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <span className="block w-64">
+      <SkuPicker
+        options={masterCodes.map((code) => ({ code }))}
+        value={pick}
+        near={sku}
+        placeholder="Pick the Master SKU"
+        onPick={async (code) => {
+          setPick(code);
+          setBusy(true); setProblem(null);
+          const res = await mapRawSku(sku, code);
+          setBusy(false);
+          if (!res.ok) { setProblem(res.message); return; }
+          setOpen(false);
+          router.refresh();
+        }}
+      />
+      {busy ? <span className="text-[11px] text-ink-400">Saving&hellip;</span> : null}
+      {problem ? <span className="block text-[11px] text-danger">{problem}</span> : null}
+      <button type="button" onClick={() => setOpen(false)}
+        className="mt-1 text-[11px] text-ink-500 hover:underline">Cancel</button>
+    </span>
+  );
+}
+
 const LIVE = ["Live", "Active"];
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
 
-export function CatalogView({ platform, rows, pending, accounts }: {
+export function CatalogView({ platform, rows, pending, accounts, masterCodes }: {
   platform: string; rows: CatalogItem[]; pending: CatalogItem[]; accounts: string[];
+  masterCodes: string[];
 }) {
   const [tab, setTab] = useState<"listed" | "pending" | "mismatch">("listed");
   const [account, setAccount] = useState("");
@@ -215,7 +269,11 @@ export function CatalogView({ platform, rows, pending, accounts }: {
               <Tr key={r.id}>
                 <Td>{r.account}</Td>
                 <Td><span className="sku">{r.sku}</span></Td>
-                <Td>{r.master ? <span className="sku text-ink-600">{r.master}</span> : <Badge tone="danger">No match</Badge>}</Td>
+                <Td>
+                  {r.master
+                    ? <span className="sku text-ink-600">{r.master}</span>
+                    : <MatchCell sku={r.sku} masterCodes={masterCodes} />}
+                </Td>
                 <Td className="text-ink-600">{r.category || "—"}</Td>
                 <Td>
                   {LIVE.includes(r.status) ? <Badge tone="ok">{r.status}</Badge>

@@ -134,6 +134,10 @@ export async function mapRawSku(rawSku: string, masterCode: string): Promise<{ o
   );
   if (error) return { ok: false, message: error.message };
   revalidatePath("/skus");
+  // The catalog screens show the same match, and a SKU is now matched from
+  // there as well as from the SKUs page.
+  revalidatePath("/meesho-catalog");
+  revalidatePath("/flipkart-catalog");
   return {
     ok: true,
     message: onMapping

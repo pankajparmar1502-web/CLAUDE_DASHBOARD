@@ -61,5 +61,8 @@ export default async function MeeshoCatalogPage() {
     }
   }
 
-  return <CatalogView platform="Meesho" rows={rows} pending={pending} accounts={accounts} />;
+  return (
+    <CatalogView platform="Meesho" rows={rows} pending={pending} accounts={accounts}
+      masterCodes={masters.map((m) => m.code)} />
+  );
 }
