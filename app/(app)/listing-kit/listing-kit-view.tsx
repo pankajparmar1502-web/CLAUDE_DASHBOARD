@@ -247,7 +247,14 @@ export function ListingKitView({
         <Card>
           <CardHeader><CardTitle>Listing content</CardTitle></CardHeader>
           <CardBody>
+            {/*
+              Keyed on the SKU so every field is built afresh when the SKU
+              changes. These inputs are uncontrolled, and React keeps the DOM
+              node it already has: without this, switching SKU left the last
+              SKU's description and keywords sitting under the new title.
+            */}
             <form
+              key={sku}
               action={async (form) => {
                 setSaving(true);
                 const r = await saveListing(form);
