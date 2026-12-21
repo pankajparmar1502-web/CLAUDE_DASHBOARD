@@ -72,6 +72,25 @@ function MatchCell({ sku, masterCodes }: { sku: string; masterCodes: string[] })
 }
 
 const LIVE = ["Live", "Active"];
+
+/**
+ * Which bar a listing belongs in.
+ *
+ * "Blocked / other" used to swallow anything that was not live or out of
+ * stock, so a listing whose status was simply not known yet was drawn in the
+ * blocked colour - a red bar for an account with nothing blocked in it.
+ * Unknown now stands on its own.
+ */
+const BUCKETS = ["Live", "Out of stock", "Blocked", "Status unknown", "Not listed"] as const;
+const BUCKET_COLOURS: Record<string, string> = {
+  Live: "#3c5a24", "Out of stock": "#b8923f", Blocked: "#b4401a",
+  "Status unknown": "#c7b9a4", "Not listed": "#9d978a",
+};
+const bucketOf = (status: string) =>
+  LIVE.includes(status) ? "Live"
+    : /out of stock/i.test(status) ? "Out of stock"
+      : /unknown/i.test(status) ? "Status unknown"
+        : "Blocked";
 const CATEGORIES = ["Seeds", "Plants", "Chemicals", "Tools", "Media", "Irrigation", "Misc"];
 
 export function CatalogView({ platform, rows, pending, accounts, masterCodes }: {
@@ -113,24 +132,29 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
   });
 
   /** Live, blocked, out of stock and never listed, as one whole. */
-  const healthSlices = useMemo(() => [
-    { name: "Live", value: live, colour: "#3c5a24" },
-    { name: "Out of stock", value: outOfStock, colour: "#b8923f" },
-    { name: "Blocked / other", value: rows.length - live - outOfStock, colour: "#b4401a" },
-    { name: "Not listed", value: pending.length, colour: "#9d978a" },
-  ], [live, outOfStock, rows.length, pending.length]);
+  const healthSlices = useMemo(() => {
+    const tally = new Map<string, number>();
+    for (const r of rows) {
+      const k = bucketOf(r.status);
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
+    tally.set("Not listed", pending.length);
+    return BUCKETS
+      .map((name) => ({ name, value: tally.get(name) ?? 0, colour: BUCKET_COLOURS[name]! }))
+      .filter((sl) => sl.value > 0);
+  }, [rows, pending.length]);
 
   /** Per seller account, how its listings are doing and how much is missing. */
   const byAccount = useMemo(() => {
     const m = new Map<string, Record<string, number>>();
     const bucket = (name: string) => {
-      const e = m.get(name) ?? { Live: 0, "Out of stock": 0, "Blocked / other": 0, "Not listed": 0 };
+      const e = m.get(name) ?? Object.fromEntries(BUCKETS.map((b) => [b, 0]));
       m.set(name, e);
       return e;
     };
     for (const r of rows) {
       const e = bucket(r.account);
-      const key = LIVE.includes(r.status) ? "Live" : /out of stock/i.test(r.status) ? "Out of stock" : "Blocked / other";
+      const key = bucketOf(r.status);
       e[key] = (e[key] ?? 0) + 1;
     }
     for (const r of pending) {
@@ -209,8 +233,8 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
           <CardBody>
             <StackedRows
               rows={byAccount}
-              keys={["Live", "Out of stock", "Blocked / other", "Not listed"]}
-              colours={{ Live: "#3c5a24", "Out of stock": "#b8923f", "Blocked / other": "#b4401a", "Not listed": "#9d978a" }}
+              keys={[...BUCKETS]}
+              colours={BUCKET_COLOURS}
               empty="No listings synced yet."
             />
           </CardBody>
