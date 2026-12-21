@@ -83,6 +83,27 @@ function CopyLink({ value, label }: { value: string; label: string }) {
   );
 }
 
+/**
+ * One value in the order a marketplace form asks for it.
+ *
+ * Meesho's listing form is filled top to bottom, and hunting for each value
+ * across three cards is where the mistakes came from.
+ */
+function CopyRow({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-ink-100 py-2 last:border-0">
+      <span className="min-w-0">
+        <span className="block text-[11px] uppercase tracking-wider text-ink-500">{label}</span>
+        <span className="sku block truncate text-[13px] font-medium text-ink-900">
+          {value || <span className="font-sans text-ink-400">&mdash;</span>}
+        </span>
+        {hint ? <span className="block text-[11px] text-ink-400">{hint}</span> : null}
+      </span>
+      <CopyLink value={value} label={label.toLowerCase()} />
+    </div>
+  );
+}
+
 function Fact({ label, value, copy, note }: {
   label: string; value: React.ReactNode; copy: string | null; note?: string;
 }) {
@@ -280,7 +301,14 @@ export function ListingKitView({
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
         <Card>
-          <CardHeader><CardTitle>Listing content</CardTitle></CardHeader>
+          <CardHeader>
+            <div>
+              <CardTitle>Listing content</CardTitle>
+              <p className="mt-0.5 text-[12px] text-ink-500">
+                In the order Meesho&rsquo;s listing form asks for it
+              </p>
+            </div>
+          </CardHeader>
           <CardBody>
             {/*
               Keyed on the SKU so every field is built afresh when the SKU
@@ -301,17 +329,30 @@ export function ListingKitView({
             >
               <input type="hidden" name="sku" value={sku} />
 
-              {/* The SKU is typed into the marketplace form too, so it is
-                  copied from here rather than retyped from the heading. */}
-              <div className="flex items-center justify-between gap-3 rounded-card border border-ink-200 bg-paper px-3 py-2">
-                <span className="min-w-0">
-                  <span className="block text-[11px] uppercase tracking-wider text-ink-500">Master SKU</span>
-                  <span className="sku block truncate text-[13px] font-medium text-ink-900">{sku}</span>
-                </span>
-                <CopyLink value={sku} label="the SKU" />
+              {/* GST, HSN and weight come before the SKU because that is the
+                  order Meesho's own form asks for them. */}
+              <div className="rounded-card border border-ink-200 bg-paper px-3 py-1">
+                <CopyRow label="GST %" value={gstPercent == null ? "" : String(gstPercent)} />
+                <CopyRow label="HSN code" value={hsn} />
+                <CopyRow
+                  label="Weight"
+                  value={meesho.weight ? String(meesho.weight.listingG) : ""}
+                  hint={meesho.weight
+                    ? `grams \u00b7 ${meesho.weight.basis === "actual" ? "actual" : "volumetric"} is the greater`
+                    : "Set the packaging recipe or enter the actual weight below"}
+                />
+                <CopyRow label="SKU" value={sku} />
               </div>
 
               <TitleField value={listing?.product_title ?? ""} />
+
+              <div className="rounded-card border border-ink-200 bg-paper px-3 py-1">
+                <CopyRow
+                  label="Meesho selling price"
+                  value={meesho.price == null ? "" : meesho.price.toFixed(2)}
+                  hint={priced ? undefined : "No purchase cost saved in Finance yet"}
+                />
+              </div>
 
               <label className="block">
                 <span className="mb-1 flex items-center justify-between text-xs font-medium text-ink-600">
