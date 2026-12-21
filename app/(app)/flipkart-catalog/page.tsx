@@ -27,7 +27,10 @@ export default async function FlipkartCatalogPage() {
   const accountName = new Map(accountsRaw.map((a) => [a.id, a.firm_name]));
 
   const rows: CatalogItem[] = items.map((it) => {
-    const master = toMaster(stripListingSuffix(it.sku));
+    // The listing's own SKU first, its suffix-stripped form second. A mapping
+    // saved from this screen is keyed on the SKU as the marketplace writes it,
+    // and stripping first also ate the real V in a code like (P) AGLO SILV.
+    const master = toMaster(it.sku) ?? toMaster(stripListingSuffix(it.sku));
     return {
       id: it.id, account: accountName.get(it.account_id) ?? "Unknown", sku: it.sku,
       catalogId: it.fsn ?? it.listing_id, product: it.product_name,
