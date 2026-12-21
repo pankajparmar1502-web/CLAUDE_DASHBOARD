@@ -296,19 +296,6 @@ export function ListingKitView({
         <div className={note.ok ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}
 
-      <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        <PlatformCard name="Meesho" facts={meesho} priced={priced} hsn={hsn} gstPercent={gstPercent} brief />
-        <PlatformCard name="Flipkart" facts={flipkart} priced={priced} hsn={hsn} gstPercent={gstPercent} />
-      </div>
-
-      <p className="mb-4 text-xs leading-relaxed text-ink-500">
-        Price, HSN and GST come from the Finance pricing breakdown. The shipping material and its size come
-        from the packaging recipe — the box if one is packed, otherwise that marketplace&rsquo;s courier bag,
-        converted from the inches it is bought in. Listing weight is the greater of the actual weight and the
-        volumetric weight (L × W × H ÷ 5000 × 1000), which is what both marketplaces charge on. The price here
-        leaves out the return burden, which the Finance screen works out against real dispatches.
-      </p>
-
       <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
         <Card>
           <CardHeader>
@@ -474,6 +461,21 @@ export function ListingKitView({
           </CardBody>
         </Card>
       </div>
+      {/* Meesho's own card is gone: its values live in the Listing content
+          card above, in the order its form asks for them. */}
+      <div className="mt-4 mb-4">
+        <PlatformCard name="Flipkart" facts={flipkart} priced={priced} hsn={hsn} gstPercent={gstPercent} />
+      </div>
+
+      <p className="mb-4 text-xs leading-relaxed text-ink-500">
+        Price, HSN and GST come from the Finance pricing breakdown. The shipping material and its size come
+        from the packaging recipe — the box if one is packed, otherwise that marketplace&rsquo;s courier bag,
+        converted from the inches it is bought in. Listing weight is the greater of the actual weight and the
+        volumetric weight (L × W × H ÷ 5000 × 1000), which is what both marketplaces charge on. The price here
+        leaves out the return burden, which the Finance screen works out against real dispatches.
+      </p>
+
+
     </>
   );
 }
@@ -502,3 +504,4 @@ function Thumbs({ images }: { images: { id: string; name: string; thumbnail: str
     </ul>
   );
 }
+
