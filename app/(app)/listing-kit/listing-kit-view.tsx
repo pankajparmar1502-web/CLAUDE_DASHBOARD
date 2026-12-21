@@ -392,6 +392,24 @@ export function ListingKitView({
                 </p>
               </div>
 
+              {/* What the parcel is packed in, kept with the rest of the
+                  Meesho values rather than in a card of its own. */}
+              <div className="rounded-card border border-ink-200 bg-paper px-3 py-1">
+                <CopyRow
+                  label="Shipping material"
+                  value={meesho.parcel?.material ?? ""}
+                  hint={meesho.parcel?.materialSize
+                    ?? (meesho.parcel ? meesho.parcel.from : "Set the packaging recipe on the Packaging screen")}
+                />
+                <CopyRow
+                  label="Meesho parcel size (L \u00d7 W \u00d7 H)"
+                  value={meesho.parcel
+                    ? `${meesho.parcel.lengthCm} x ${meesho.parcel.widthCm} x ${meesho.parcel.heightCm}`
+                    : ""}
+                  hint={meesho.parcel ? `cm \u00b7 ${meesho.parcel.from}` : undefined}
+                />
+              </div>
+
               <Button type="submit" variant="primary" disabled={saving}>
                 <Save className="h-4 w-4" strokeWidth={1.75} />
                 {saving ? "Saving…" : "Save listing content"}
