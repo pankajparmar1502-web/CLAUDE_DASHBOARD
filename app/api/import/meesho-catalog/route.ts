@@ -73,11 +73,11 @@ export async function POST(request: Request) {
       variation: keep(r.variation, was?.variation),
       product_name: keep(r.product_name, was?.product_name),
       selling_price: keep(r.selling_price, was?.selling_price),
-      // A file that says nothing about the status leaves the status alone. The
-      // inventory update file has no status column at all, and importing it
-      // must not blank out what the catalog export last said.
-      // The column refuses null, so a brand new SKU from a file with no status
-      // column is recorded as Unknown rather than failing the whole import.
+      // A status set by hand in this app wins. Otherwise the file decides -
+      // either from its own status column, or, in the inventory update file,
+      // from the stock count that stands for it. Only when neither says
+      // anything does the last known value stand, and a SKU seen for the first
+      // time is recorded as Unknown, because the column refuses null.
       catalog_status: (keepStatus
         ? was?.catalog_status ?? r.catalog_status
         : r.catalog_status ?? was?.catalog_status) ?? "Unknown",

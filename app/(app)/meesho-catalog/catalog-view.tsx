@@ -173,8 +173,9 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
         <CardHeader><CardTitle>Import a catalog export</CardTitle></CardHeader>
         <CardBody>
           <p className="mb-3 text-[12px] text-ink-500">
-            Supplier panel &rarr; Catalogs &rarr; Download, then pick the file here. Live, blocked and
-            out-of-stock counts come straight from it. A status you set by hand in this app is kept.
+            The catalog export or the inventory update file, either one. The export states the
+            status; the inventory file is read from its stock count &mdash; 51 is blocked, 0 is
+            paused, anything higher is live. A status you set by hand in this app is kept.
           </p>
           <CatalogImport firms={accounts} />
         </CardBody>

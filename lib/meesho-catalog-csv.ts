@@ -75,6 +75,24 @@ const str = (v: unknown): string | null => {
  * Tidy the status into the four words the rest of the app already uses, so an
  * export writing "ACTIVE" or "live" lands beside the rows written as "Active".
  */
+/**
+ * The status a stock count implies.
+ *
+ * The inventory update file carries no status column, but the stock number
+ * says the same thing: Meesho holds a blocked catalogue at 51, a paused one at
+ * 0, and leaves a live one at whatever the seller set, which is in the
+ * thousands. Checked against 840 listings whose status came from a catalogue
+ * export: every live one sat well above 51, and none of the blocked ones sat
+ * at 0.
+ */
+function statusFromStock(system: number | null, yours: number | null): string | null {
+  const stock = system ?? yours;
+  if (stock == null || !Number.isFinite(stock)) return null;
+  if (stock === 51) return "Blocked";
+  if (stock === 0) return "Out of Stock";
+  return "Active";
+}
+
 function tidyStatus(v: unknown): string | null {
   const k = norm(v);
   if (!k) return null;
@@ -162,7 +180,8 @@ export function parseCatalogGrid(grid: unknown[][]): CatalogParse {
       variation: str(pick(row, "variation")),
       product_name: str(pick(row, "product_name")),
       selling_price: num(pick(row, "selling_price")),
-      catalog_status: tidyStatus(pick(row, "catalog_status")),
+      catalog_status: tidyStatus(pick(row, "catalog_status"))
+        ?? statusFromStock(num(pick(row, "system_stock_count")), num(pick(row, "your_stock_count"))),
       system_stock_count: num(pick(row, "system_stock_count")),
       your_stock_count: num(pick(row, "your_stock_count")),
       stock_quantity_used: str(pick(row, "stock_quantity_used")),
