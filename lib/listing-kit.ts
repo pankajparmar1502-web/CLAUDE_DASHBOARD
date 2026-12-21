@@ -14,7 +14,10 @@ export type ListingContent = {
   weight_g: number | null;
 };
 
-export type Gap = "Title" | "Description" | "Keywords" | "Shipping size" | "Product photos";
+export type Gap =
+  | "Title" | "Description" | "Keywords" | "Shipping size" | "Product photos"
+  /** `Photos: VANYORA, VRIKSHAA` - some accounts have them, these do not. */
+  | `Photos: ${string}`;
 
 /**
  * `hasPackagingSize` is true when the SKU has a packaging recipe that gives a
@@ -26,6 +29,15 @@ export function listingGaps(
   content: ListingContent | undefined,
   photoCount: number,
   hasPackagingSize = false,
+  /**
+   * Seller accounts that still have no photo for this SKU.
+   *
+   * A photo in one account's folder does not list the product in another: each
+   * account uploads its own catalogue. So a SKU is only ready once every
+   * account has one, and counting photos across all of them called a SKU
+   * complete when two accounts out of four had nothing.
+   */
+  accountsWithoutPhotos: string[] = [],
 ): Gap[] {
   const gaps: Gap[] = [];
   const has = (v: string | null | undefined) => !!v && v.trim().length > 0;
@@ -34,6 +46,9 @@ export function listingGaps(
   if (!has(content?.keywords)) gaps.push("Keywords");
   if (!hasPackagingSize) gaps.push("Shipping size");
   if (photoCount <= 0) gaps.push("Product photos");
+  else if (accountsWithoutPhotos.length) {
+    gaps.push(`Photos: ${accountsWithoutPhotos.join(", ")}`);
+  }
   return gaps;
 }
 
