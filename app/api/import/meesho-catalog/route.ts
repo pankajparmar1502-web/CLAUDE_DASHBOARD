@@ -76,9 +76,11 @@ export async function POST(request: Request) {
       // A file that says nothing about the status leaves the status alone. The
       // inventory update file has no status column at all, and importing it
       // must not blank out what the catalog export last said.
-      catalog_status: keepStatus
+      // The column refuses null, so a brand new SKU from a file with no status
+      // column is recorded as Unknown rather than failing the whole import.
+      catalog_status: (keepStatus
         ? was?.catalog_status ?? r.catalog_status
-        : r.catalog_status ?? was?.catalog_status ?? null,
+        : r.catalog_status ?? was?.catalog_status) ?? "Unknown",
       category: keepCategory
         ? was?.category ?? r.category
         : r.category ?? was?.category ?? null,
