@@ -284,6 +284,26 @@ export function SkusView(props: {
         </div>
       ) : null}
 
+      {tab === "masters" && (
+        <Card className="mb-3">
+          <CardBody>
+            <form
+              action={async (fd) => after(await addMasterSku(fd))}
+              className="flex flex-wrap items-end gap-2"
+            >
+              <div className="min-w-56 flex-1">
+                <Input name="code" value={newCode} onChange={(e) => setNewCode(e.target.value)}
+                  placeholder='New Master SKU, for example (T) SICKLE' className="h-9" />
+              </div>
+              <Select name="category" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="w-40">
+                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </Select>
+              <Button type="submit" variant="primary"><Plus className="h-4 w-4" strokeWidth={2} /> Add</Button>
+            </form>
+          </CardBody>
+        </Card>
+      )}
+
       <Card className="mb-4">
         <CardBody className="space-y-3">
           <TabStrip value={tab} onChange={setTab} tabs={[
@@ -367,24 +387,6 @@ export function SkusView(props: {
               </CardBody>
             </Card>
           </div>
-
-          <Card className="mb-3">
-            <CardBody>
-              <form
-                action={async (fd) => after(await addMasterSku(fd))}
-                className="flex flex-wrap items-end gap-2"
-              >
-                <div className="min-w-56 flex-1">
-                  <Input name="code" value={newCode} onChange={(e) => setNewCode(e.target.value)}
-                    placeholder='New Master SKU, for example (T) SICKLE' className="h-9" />
-                </div>
-                <Select name="category" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="w-40">
-                  {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </Select>
-                <Button type="submit" variant="primary"><Plus className="h-4 w-4" strokeWidth={2} /> Add</Button>
-              </form>
-            </CardBody>
-          </Card>
 
           <TableWrap>
             <Table>
