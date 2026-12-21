@@ -119,20 +119,28 @@ function Fact({ label, value, copy, note }: {
   );
 }
 
-function PlatformCard({ name, facts, priced, hsn, gstPercent }: {
+function PlatformCard({ name, facts, priced, hsn, gstPercent, brief = false }: {
   name: string; facts: PlatformFacts; priced: boolean; hsn: string; gstPercent: number | null;
+  /**
+   * Leave out what the Listing content card already carries.
+   *
+   * That card now lists this platform's price, weight, HSN and GST in the
+   * order its form asks for them, and the same values twice on one screen is
+   * two places to read and one to get wrong.
+   */
+  brief?: boolean;
 }) {
   const { price, parcel, weight } = facts;
   return (
     <Card>
       <CardHeader><CardTitle>{name}</CardTitle></CardHeader>
       <CardBody className="py-0">
-        <Fact
+        {brief ? null : <Fact
           label={`${name} selling price`}
           value={price == null ? <span className="text-ink-400">—</span> : rupees(price)}
           copy={price == null ? null : price.toFixed(2)}
           note={priced ? undefined : "No purchase cost saved in Finance yet"}
-        />
+        />}
         <Fact
           label="Shipping material"
           value={parcel?.material ?? <span className="text-ink-400">Not set</span>}
@@ -145,28 +153,30 @@ function PlatformCard({ name, facts, priced, hsn, gstPercent }: {
           copy={parcel ? `${parcel.lengthCm} x ${parcel.widthCm} x ${parcel.heightCm}` : null}
           note={parcel ? parcel.from : "Comes from the packaging recipe, or enter it below"}
         />
-        <Fact
-          label="Product weight (actual)"
-          value={weight?.actualG != null
-            ? `${weight.actualG} g`
-            : <span className="text-ink-400">Not entered</span>}
-          copy={weight?.actualG != null ? String(weight.actualG) : null}
-          note={weight?.actualG == null ? "Enter it below; until then the volumetric weight stands alone" : undefined}
-        />
-        <Fact
-          label={`${name} listing weight`}
-          value={weight ? `${weight.listingG} g` : <span className="text-ink-400">—</span>}
-          copy={weight ? String(weight.listingG) : null}
-          note={weight
-            ? `${weight.basis === "actual" ? "Actual" : "Volumetric"} is the greater · Volumetric ${weight.volumetricG} g`
-            : undefined}
-        />
-        <Fact label="HSN code" value={hsn || <span className="text-ink-400">—</span>} copy={hsn || null} />
-        <Fact
-          label="GST %"
-          value={gstPercent == null ? <span className="text-ink-400">—</span> : `${gstPercent}%`}
-          copy={gstPercent == null ? null : String(gstPercent)}
-        />
+        {brief ? null : <>
+          <Fact
+            label="Product weight (actual)"
+            value={weight?.actualG != null
+              ? `${weight.actualG} g`
+              : <span className="text-ink-400">Not entered</span>}
+            copy={weight?.actualG != null ? String(weight.actualG) : null}
+            note={weight?.actualG == null ? "Enter it below; until then the volumetric weight stands alone" : undefined}
+          />
+          <Fact
+            label={`${name} listing weight`}
+            value={weight ? `${weight.listingG} g` : <span className="text-ink-400">&mdash;</span>}
+            copy={weight ? String(weight.listingG) : null}
+            note={weight
+              ? `${weight.basis === "actual" ? "Actual" : "Volumetric"} is the greater \u00b7 Volumetric ${weight.volumetricG} g`
+              : undefined}
+          />
+          <Fact label="HSN code" value={hsn || <span className="text-ink-400">&mdash;</span>} copy={hsn || null} />
+          <Fact
+            label="GST %"
+            value={gstPercent == null ? <span className="text-ink-400">&mdash;</span> : `${gstPercent}%`}
+            copy={gstPercent == null ? null : String(gstPercent)}
+          />
+        </>}
       </CardBody>
     </Card>
   );
@@ -287,7 +297,7 @@ export function ListingKitView({
       ) : null}
 
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        <PlatformCard name="Meesho" facts={meesho} priced={priced} hsn={hsn} gstPercent={gstPercent} />
+        <PlatformCard name="Meesho" facts={meesho} priced={priced} hsn={hsn} gstPercent={gstPercent} brief />
         <PlatformCard name="Flipkart" facts={flipkart} priced={priced} hsn={hsn} gstPercent={gstPercent} />
       </div>
 
