@@ -97,6 +97,39 @@ const STATE_CODES: Record<string, string> = {
 
 export const expandState = (code: string) => STATE_CODES[code.toUpperCase()] ?? code.toUpperCase();
 
+const STATE_NAMES = [...new Set(Object.values(STATE_CODES))].sort((a, b) => b.length - a.length);
+
+/**
+ * The state and PIN read back out of the address line.
+ *
+ * Label layouts vary: some print "City, State - PIN" on its own line, which
+ * the parsers below pick up, and some bury the state in the address text or
+ * print only the courier's ISO code (IN-WB). Those labels were landing with
+ * no state at all, and the Top state chart counted them as "Not on label".
+ * Nothing is inferred from the PIN - a guessed state is worse than a blank.
+ */
+export function completeAddress<T extends {
+  address_raw: string | null; state: string | null; pincode: string | null;
+}>(row: T): T {
+  const addr = row.address_raw;
+  if (!addr) return row;
+
+  if (!row.state?.trim()) {
+    const iso = addr.match(/\bIN-([A-Za-z]{2})\b/);
+    const byIso = iso ? STATE_CODES[iso[1]!.toUpperCase()] : undefined;
+    const byName = STATE_NAMES.find((n) => addr.toLowerCase().includes(n.toLowerCase()));
+    const found = byIso ?? byName;
+    if (found) row = { ...row, state: found };
+  }
+
+  if (!row.pincode?.trim()) {
+    const pin = addr.match(/(?:^|[^0-9])([1-8][0-9]{5})(?:[^0-9]|$)/);
+    if (pin) row = { ...row, pincode: pin[1]! };
+  }
+
+  return row;
+}
+
 export function sellerGstin(text: string): string | null {
   return text.match(/GSTIN\s*[-:]?\s*([0-9]{2}[A-Z0-9]{13})/i)?.[1] ?? null;
 }
@@ -175,7 +208,7 @@ export function parseFlipkartSection(text: string, pageNumber: number): ParsedOr
   const pickup = [hbd && `Handover by ${hbd}`, cpd && `Customer promise ${cpd}`].filter(Boolean).join(" · ") || null;
   const codes = [svc && `${svc[1]} ${svc[2]}`, sortCode && `Sort ${sortCode}`].filter(Boolean).join(" · ") || null;
 
-  return {
+  return completeAddress<ParsedOrder>({
     order_number: orderM[1]!.toUpperCase(),
     marketplace: "Flipkart",
     invoice_number: invM?.[1] ?? null,
@@ -202,7 +235,7 @@ export function parseFlipkartSection(text: string, pageNumber: number): ParsedOr
     shipping_codes: codes,
     raw_pdf_text: text, page_number: pageNumber,
     extraction_method: "TEXT", extraction_confidence: 1, extraction_status: "OK", missing_fields: [],
-  };
+  });
 }
 
 /** One section per distinct Flipkart label header on a page. */
@@ -288,7 +321,7 @@ export function parseMeeshoPage(text: string, pageNumber: number): ParsedOrder |
   const grand = text.match(/^Total\s+Rs\.[\d.,]+\s+(Rs\.[\d.,]+)/m)?.[1];
   const dest = after(/^Destination Code$/i);
 
-  return {
+  return completeAddress<ParsedOrder>({
     order_number: rm[5]!, marketplace: "Meesho",
     invoice_number: after(/^Invoice No\.?$/i) ?? null,
     order_date: dotDate(after(/^Order Date$/i)),
@@ -307,7 +340,7 @@ export function parseMeeshoPage(text: string, pageNumber: number): ParsedOrder |
     shipping_codes: payLine === "Exchange" ? "Exchange" : null,
     raw_pdf_text: text, page_number: pageNumber,
     extraction_method: "TEXT", extraction_confidence: 1, extraction_status: "OK", missing_fields: [],
-  };
+  });
 }
 
 /* -------------------------------------------------------------------- Amazon */
@@ -403,7 +436,7 @@ export function parseAmazonSection(text: string, pageNumber: number): ParsedOrde
     return isNaN(d.getTime()) ? null : d.toISOString();
   };
 
-  return {
+  return completeAddress<ParsedOrder>({
     order_number: orderM[1]!,
     marketplace: "Amazon",
     invoice_number: invM?.[1]?.trim() ?? null,
@@ -429,7 +462,7 @@ export function parseAmazonSection(text: string, pageNumber: number): ParsedOrde
     shipping_codes: asinM ? `ASIN ${asinM[1]}` : null,
     raw_pdf_text: text, page_number: pageNumber,
     extraction_method: "TEXT", extraction_confidence: 1, extraction_status: "OK", missing_fields: [],
-  };
+  });
 }
 
 /* --------------------------------------------------------------------- pages */
