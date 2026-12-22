@@ -80,28 +80,36 @@ export async function readAllByKey<T extends { id: string }>(
   return out;
 }
 
+/**
+ * The columns a screen actually reads.
+ *
+ * Six more were being fetched for every one of thirty thousand orders on every
+ * page load - invoice_date, gross_amount, discount, review_note, source_pdf
+ * and ticket_issue - and nothing on any screen looked at them. They are still
+ * in the table; they are simply not carried across the wire.
+ */
 export const ORDER_COLUMNS =
-  "id,order_number,marketplace,firm,order_date,invoice_date,awb,courier,payment," +
+  "id,order_number,marketplace,firm,order_date,awb,courier,payment," +
   "customer_name,address_raw,address_norm,city,state,pincode,sku,product,size,color,hsn," +
-  "quantity,amount,gross_amount,discount,taxable_value,tax_amount,seller_gstin," +
-  "risk_score,risk_level,risk_reasons,cluster_id,review_status,review_note," +
+  "quantity,amount,taxable_value,tax_amount,seller_gstin," +
+  "risk_score,risk_level,risk_reasons,cluster_id,review_status," +
   "extraction_status,drive_year,drive_month,drive_platform,drive_path,page_number," +
-  "source_pdf,ticket_id,ticket_status,ticket_issue,seen_count,created_at";
+  "ticket_id,ticket_status,seen_count,created_at";
 
 export type OrderRow = {
   id: string; order_number: string; marketplace: string; firm: string | null;
-  order_date: string | null; invoice_date: string | null; awb: string | null;
+  order_date: string | null; awb: string | null;
   courier: string | null; payment: string; customer_name: string | null;
   address_raw: string | null; address_norm: string | null; city: string | null;
   state: string | null; pincode: string | null; sku: string | null; product: string | null;
   size: string | null; color: string | null; hsn: string | null; quantity: number;
-  amount: number | null; gross_amount: number | null; discount: number | null;
+  amount: number | null;
   taxable_value: number | null; tax_amount: number | null; seller_gstin: string | null;
   risk_score: number; risk_level: string; risk_reasons: unknown; cluster_id: string | null;
-  review_status: string; review_note: string | null; extraction_status: string;
+  review_status: string; extraction_status: string;
   drive_year: string | null; drive_month: string | null; drive_platform: string | null;
-  drive_path: string | null; page_number: number | null; source_pdf: string | null;
-  ticket_id: string | null; ticket_status: string | null; ticket_issue: string | null;
+  drive_path: string | null; page_number: number | null;
+  ticket_id: string | null; ticket_status: string | null;
   seen_count: number; created_at: string;
 };
 
