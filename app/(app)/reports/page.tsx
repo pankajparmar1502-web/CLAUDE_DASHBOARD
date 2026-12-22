@@ -18,9 +18,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
   const supabase = await createClient();
-  const [orders, active, labels, settings, mappings, masters, shopSalesRaw] = await Promise.all([
-    readOrdersInRange(from, to),
-    readActiveState(),
+  // The orders come first so that the exclusions and returns can be fetched
+  // for those orders alone rather than for the whole history.
+  const orders = await readOrdersInRange(from, to);
+
+  const [active, labels, settings, mappings, masters, shopSalesRaw] = await Promise.all([
+    readActiveState(orders.map((o) => o.id)),
     readParcelLabelsInRange(from, to),
     supabase.from("app_settings").select("*").eq("id", 1).maybeSingle(),
     readAll<Mapping>((a, b) => supabase.from("sku_mappings").select("raw_sku,master_code,flipkart_mapping").order("raw_sku").range(a, b)),

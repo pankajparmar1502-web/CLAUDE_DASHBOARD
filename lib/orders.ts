@@ -193,9 +193,33 @@ export type ActiveState = {
   returns: { order_id: string; awb: string | null; restored_at: string | null; return_type: string; returned_at: string; condition: string | null }[];
 };
 
-/** Cancelled and returned parcels are never deleted - they are filtered out of totals. */
-export async function readActiveState(): Promise<ActiveState> {
+/**
+ * Cancelled and returned parcels are never deleted - they are filtered out of
+ * totals.
+ *
+ * Given the orders on screen, only their exclusions and returns are read. A
+ * screen showing one day was pulling every exclusion and every return ever
+ * recorded, which is several round trips for a few rows that matter.
+ */
+export async function readActiveState(orderIds?: string[]): Promise<ActiveState> {
   const supabase = await createClient();
+
+  if (orderIds && orderIds.length <= 2000) {
+    if (!orderIds.length) return { excluded: new Set(), returnedOrderIds: new Set(), returns: [] };
+    const [ex, rt] = await Promise.all([
+      supabase.from("order_exclusions").select("order_id").is("restored_at", null).in("order_id", orderIds),
+      supabase.from("order_returns").select("order_id,awb,restored_at,return_type,returned_at,condition")
+        .is("restored_at", null).in("order_id", orderIds),
+    ]);
+    const exRows = (ex.data ?? []) as { order_id: string | null }[];
+    const rtRows = (rt.data ?? []) as ActiveState["returns"];
+    return {
+      excluded: new Set(exRows.map((r) => r.order_id).filter((v): v is string => !!v)),
+      returnedOrderIds: new Set(rtRows.map((r) => r.order_id)),
+      returns: rtRows,
+    };
+  }
+
   const [ex, rt] = await Promise.all([
     readAll<{ order_id: string | null }>((a, b) =>
       supabase.from("order_exclusions").select("order_id").is("restored_at", null).order("id").range(a, b)),
