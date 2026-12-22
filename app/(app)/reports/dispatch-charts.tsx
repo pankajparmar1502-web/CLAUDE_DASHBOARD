@@ -149,12 +149,24 @@ export function DailyTrend({ days, platforms, metric, selected, onSelect }: {
             })}
           </div>
         </div>
+        {/*
+          Across a long range there is no room for a label under every bar:
+          sixty of them came out as "25 A…", "26 A…" and read as noise. Only
+          about a dozen are drawn, spread evenly, and the rest keep their space
+          so the labels stay under their own bars. The day under the pointer is
+          always named in the panel above.
+        */}
         <div className="mt-2 flex gap-1.5">
-          {days.map((d) => (
-            <span key={d.day} className={`min-w-0 flex-1 truncate text-center text-[11px] ${selected === d.day ? "font-semibold text-ink-900" : "text-ink-500"}`}>
-              {d.label}
-            </span>
-          ))}
+          {days.map((d, i) => {
+            const every = Math.max(1, Math.ceil(days.length / 14));
+            const show = selected === d.day || i % every === 0 || i === days.length - 1;
+            return (
+              <span key={d.day}
+                className={`min-w-0 flex-1 truncate text-center text-[11px] ${selected === d.day ? "font-semibold text-ink-900" : "text-ink-500"}`}>
+                {show ? d.label : "\u00a0"}
+              </span>
+            );
+          })}
         </div>
       </div>
     </div>

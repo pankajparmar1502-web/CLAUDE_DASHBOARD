@@ -639,9 +639,14 @@ export function ReportsView(props: {
                 </Card>
               </div>
 
-            <TableWrap>
+            {/*
+              A month of dispatch dates is thirty rows, and the page grew by
+              that much every time a longer range was picked. The table keeps
+              its own height and scrolls inside it instead.
+            */}
+            <TableWrap className="max-h-[22rem] overflow-y-auto">
               <Table>
-                <thead><tr><Th>Dispatch date</Th><Th className="text-right">Orders</Th><Th className="text-right">Units</Th><Th className="text-right">Revenue</Th></tr></thead>
+                <thead className="sticky top-0 z-10 bg-white"><tr><Th>Dispatch date</Th><Th className="text-right">Orders</Th><Th className="text-right">Units</Th><Th className="text-right">Revenue</Th></tr></thead>
                 <tbody>
                   {dateWise.map(([day, v]) => (
                     <Tr key={day}>
