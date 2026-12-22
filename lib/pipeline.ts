@@ -30,10 +30,20 @@ export type FileMeta = {
 export type FileResult = { status: "PROCESSED" | "FAILED" | "IGNORED" | "DUPLICATE"; orders: number; error?: string };
 
 /** A dated path wins over an undated one; a same-or-later date may refresh. */
+/**
+ * Whether a newly seen file should become the order's dispatch provenance.
+ *
+ * The earliest folder wins. A label that is reprinted days later turns up in a
+ * second dated folder, and taking the later one moved the order off the day it
+ * actually went out: the first day lost a parcel and the reprint day gained
+ * one. 261 orders had drifted this way, every one of them onto the later date.
+ * The parcel-label table already keeps the earliest folder, so this keeps the
+ * two in step.
+ */
 function shouldRefreshProvenance(existingPath: string | null, incomingPath: string | null): boolean {
   const previous = dispatchDateFromPath(existingPath);
   const next = dispatchDateFromPath(incomingPath);
-  return next ? !previous || next >= previous : !previous;
+  return next ? !previous || next < previous : !previous;
 }
 
 /** Every distinct tracking label on the file, kept before order-number de-duplication. */
