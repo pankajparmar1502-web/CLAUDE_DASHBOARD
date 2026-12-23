@@ -31,7 +31,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<ShopSaleRow>((a, b) =>
       supabase.from("shop_sales").select("id,sale_date,sku,category,qty,amount,customer_name,note")
-        .gte("sale_date", from).lte("sale_date", to).order("id").range(a, b)),
+        .gte("sale_date", from).lte("sale_date", to)
+        .order("sale_date", { ascending: false }).order("id", { ascending: false }).range(a, b)),
   ]);
 
   const config = settings.data as AppSettingsRow | null;
@@ -83,7 +84,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const rows = parcels.map((p) => row(p, p.parcel_awb));
 
   // Cancellations keep their order row; they are filtered out of totals, never deleted.
-  const cancelled = orders.filter((o) => excluded.has(o.id)).map((o) => row(o, o.awb));
+  // Newest first here too: a cancellation just marked belongs at the top.
+  const cancelled = orders.filter((o) => excluded.has(o.id)).map((o) => row(o, o.awb))
+    .sort((a, b) => (b.dispatch_date ?? "").localeCompare(a.dispatch_date ?? "")
+      || b.order_number.localeCompare(a.order_number));
 
   const byId = new Map(orders.map((o) => [o.id, o]));
 
@@ -115,7 +119,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         customer: o?.customer_name ?? "",
         amount: Number(o?.amount ?? 0),
       };
-    });
+    })
+    // Newest first: what was just marked is what the person wants to see,
+    // and it was going to the bottom of a list hundreds of rows long.
+    .sort((a, b) => b.received.localeCompare(a.received)
+      || b.order_number.localeCompare(a.order_number));
 
   return (
     <ReportsView
