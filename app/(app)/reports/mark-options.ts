@@ -15,4 +15,17 @@ export const RETURN_TYPES = [
 
 export const RETURN_REASONS = ["None", "Customer refused delivery", "Defective / Wrong item", "Missing", "Customer return"] as const;
 
-export const RETURN_CONDITIONS = ["Intact / Resellable", "Damaged", "Missing parts", "None"] as const;
+export const RETURN_CONDITIONS = [
+  "Intact / Resellable", "Damaged", "Missing parts", "Wrong product returned", "None",
+] as const;
+
+/**
+ * The conditions worth claiming for.
+ *
+ * A parcel that comes back damaged, short of parts, or holding something else
+ * entirely is a loss the marketplace is answerable for. Marking it here is
+ * what puts the order in front of the person who files the claim.
+ */
+export const CLAIMABLE_CONDITIONS: readonly string[] = [
+  "Damaged", "Missing parts", "Wrong product returned",
+];

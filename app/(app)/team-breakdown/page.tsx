@@ -5,6 +5,7 @@ import { masterResolver } from "@/lib/sku";
 import { checkCharge, billableWeight, describeSlab, describeBand, valueBandFee, type RateSlab } from "@/lib/reverse-shipping";
 import { rupees } from "@/lib/utils";
 import { prettyDay, dispatchDateFromPath } from "@/lib/ist";
+import { CLAIMABLE_CONDITIONS } from "../reports/mark-options";
 import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
 import { TicketsCard, type TicketRow, type RaisedTicket } from "./tickets-card";
@@ -255,6 +256,38 @@ export default async function TeamBreakdownPage() {
   const scoredSince = new Date(Date.now() - 30 * 86400000).toISOString();
   // A flagged order can only be held on the day it goes out, so "today" is
   // read in IST - the day the warehouse is working, not UTC's.
+  /**
+   * Parcels that came back damaged, short, or holding the wrong thing.
+   *
+   * Somebody in the warehouse marks the condition when the parcel is opened,
+   * and until now that mark went no further: nobody downstream knew there was
+   * money to claim back. Each one now turns into a claim waiting to be filed.
+   */
+  const { data: claimRows } = await supabase
+    .from("order_returns")
+    .select("id,order_id,awb,condition,return_type,returned_at")
+    .is("restored_at", null)
+    .in("condition", [...CLAIMABLE_CONDITIONS])
+    .order("returned_at", { ascending: false })
+    .limit(300);
+
+  type ClaimRow = {
+    id: string; order_id: string; awb: string | null;
+    condition: string | null; return_type: string | null; returned_at: string | null;
+  };
+  const claims = (claimRows ?? []) as ClaimRow[];
+
+  const claimOrders = claims.length
+    ? ((await supabase.from("orders")
+        .select("id,order_number,marketplace,firm,sku,product,quantity,amount,drive_path,order_date")
+        .in("id", claims.map((c) => c.order_id))).data ?? []) as {
+          id: string; order_number: string; marketplace: string | null; firm: string | null;
+          sku: string | null; product: string | null; quantity: number | null;
+          amount: number | null; drive_path: string | null; order_date: string | null;
+        }[]
+    : [];
+  const claimOrderById = new Map(claimOrders.map((o) => [o.id, o]));
+
   const todayIST = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
   const { data: flaggedRows } = await supabase
     .from("orders")
@@ -322,6 +355,43 @@ export default async function TeamBreakdownPage() {
   // A flagged order can only be reported on its own day, so the group holds
   // today's and nothing else. One raised yesterday is finished business and
   // kept out even though its ticket is still open.
+  for (const c of claims) {
+    const o = claimOrderById.get(c.order_id);
+    if (!o) continue;
+    const account = `${o.firm ?? "Unassigned"} \u00b7 ${o.marketplace ?? "Unknown"}`;
+    const day = c.returned_at?.slice(0, 10) ?? dispatchDateFromPath(o.drive_path) ?? "";
+    const value = Number(o.amount ?? 0);
+    const kindWord = c.return_type === "RTO" ? "RTO" : "customer return";
+
+    tickets.push({
+      key: `claim|${c.id}`, kind: "claim",
+      platform: o.marketplace ?? "", firm: o.firm ?? "", account,
+      ref: o.order_number, itemRef: c.awb ?? "", sku: o.sku ?? "", day,
+      fee: "Return claim", claimKey: "return_claim",
+      weight: 0, zone: "", value,
+      // The whole order value is what is being claimed back: the goods came
+      // back unsellable, so the sale is a loss rather than a shortfall on it.
+      charged: value, expected: 0, excess: value,
+      slab: c.condition ?? "", category: c.condition ?? "",
+      score: 0, reasons: [c.condition ?? "", kindWord].filter(Boolean),
+      sameDay: true,
+      title: `${c.condition} on return of order ${o.order_number}`,
+      body: [
+        `Order ${o.order_number} came back ${(c.condition ?? "").toLowerCase()} on a ${kindWord}.`,
+        "",
+        `SKU: ${o.sku ?? "\u2014"}`,
+        o.product ? `Product: ${o.product}` : "",
+        `Quantity: ${o.quantity ?? 1}`,
+        `Order value: ${rupees(value)}`,
+        c.awb ? `Return AWB: ${c.awb}` : "",
+        c.returned_at ? `Marked on: ${prettyDay(c.returned_at)}` : "",
+        "",
+        "The goods cannot be sold again in this condition, so the loss sits with us unless it is claimed.",
+      ].filter(Boolean).join("\n"),
+      ticket: null,
+    });
+  }
+
   const live = tickets.filter((t) => t.kind !== "risk" || t.sameDay);
 
   // Overcharges first, by what they cost; flagged orders after, by score.

@@ -25,6 +25,7 @@ export const TICKET_OWNERS: Record<string, string> = {
   "Reverse shipping": "Manasvi",
   "Commission": "Manasvi",
   "Fixed fee": "Manasvi",
+  "Return claim": "Manasvi",
 };
 
 export const FREQUENCIES = ["Daily", "Weekly", "Monthly", "Per order", "As needed"] as const;

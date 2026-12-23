@@ -20,7 +20,9 @@ export type RaisedTicket = {
 export type TicketRow = {
   key: string;
   /** A fee the marketplace overcharged, or an order flagged before dispatch. */
-  kind: "fee" | "risk";
+  /** fee: overcharged by the marketplace. risk: flagged before dispatch.
+   *  claim: came back damaged, short, or the wrong thing. */
+  kind: "fee" | "risk" | "claim";
   platform: string; firm: string; account: string;
   /** The id the marketplace's ticket form takes. */
   ref: string;
@@ -109,6 +111,10 @@ function batchTitle(group: Group, b: Batch, rows: TicketRow[]): string {
   if (group.key === "High risk") {
     return `Urgent Request for Verification of ${n} Suspicious Order${n === 1 ? "" : "s"} `
       + `and Duplicate Shipment References | Seller Account: ${b.firm}`;
+  }
+  if (group.key === "Return claim") {
+    return `Claim for ${n} Returned Order${n === 1 ? "" : "s"} Received Damaged, Short or Incorrect `
+      + `| Total Claim ${rupees(total)} | Seller Account: ${b.firm}`;
   }
   return `Formal Dispute \u2013 Excess ${group.label} Charges on ${n} Order${n === 1 ? "" : "s"} `
     + `| Total Refund Claim ${rupees(total)} | ${b.firm}`;
@@ -222,6 +228,41 @@ function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
     return out.join("\n");
   }
 
+  if (group.key === "Return claim") {
+    const total = rows.reduce((t, r) => t + r.excess, 0);
+    out.push(
+      `We are raising a claim for ${many} returned to our seller account ${b.firm} in a condition in which they cannot be sold again.`,
+      "",
+      "Each parcel below was opened and checked on receipt, and its condition recorded at that time.",
+      "",
+      "Returned orders.", "",
+    );
+    rows.forEach((r, i) => {
+      out.push(
+        `${i + 1}. Order ID: ${r.ref}`,
+        ...(r.itemRef ? [`   Return AWB: ${r.itemRef}`] : []),
+        `   SKU: ${r.sku}`,
+        `   Condition on receipt: ${r.category || "not sellable"}`,
+        `   Order Value: ${rupees(r.value)}`,
+        `   Returned on: ${longDay(r.day)}`,
+        "",
+      );
+    });
+    out.push(
+      "Our Request", "",
+      `1. Investigate each of these ${n} returns and the condition in which the goods reached us.`,
+      "2. Confirm in writing the outcome for each order.",
+      `3. Reimburse the value of the goods that cannot be resold, ${rupees(total)} in total, to our upcoming settlement.`,
+      "",
+      "We are reporting these on receipt, with the condition recorded at the time of opening, so that each case can be verified.",
+      "",
+      "Regards,",
+      `${b.firm} Seller Account`,
+      `Total Claimed: ${rupees(total)}`,
+    );
+    return out.join("\n");
+  }
+
   const cardTotal = rows.reduce((t, r) => t + r.expected, 0);
   const paidTotal = rows.reduce((t, r) => t + r.charged, 0);
   const excessTotal = rows.reduce((t, r) => t + r.excess, 0);
@@ -298,7 +339,7 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
     const key = r.kind === "risk" ? "High risk" : r.fee;
     let g = groups.find((x) => x.key === key);
     if (!g) {
-      g = { key, label: key, rows: [], money: 0, chase: r.kind === "fee", owner: TICKET_OWNERS[key] ?? null };
+      g = { key, label: key, rows: [], money: 0, chase: r.kind !== "risk", owner: TICKET_OWNERS[key] ?? null };
       groups.push(g);
     }
     g.rows.push(r);
