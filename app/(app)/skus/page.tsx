@@ -133,7 +133,6 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     product: m.product_group,
     orders: orderCount.get(m.code) ?? 0,
     units: unitCount.get(m.code) ?? 0,
-    weightG: listingBySku.get(m.code)?.weight_g ?? null,
     merged: (mergedByMaster.get(m.code) ?? []).length,
     photos: photoCount.get(m.code) ?? 0,
     priced: pricedSkus.has(m.code),

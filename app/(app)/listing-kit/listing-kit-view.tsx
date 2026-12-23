@@ -355,7 +355,7 @@ export function ListingKitView({
                   value={meesho.weight?.actualG != null ? String(meesho.weight.actualG) : ""}
                   hint={meesho.weight?.actualG != null
                     ? "grams \u00b7 actual weight of the parcel"
-                    : "Not weighed yet \u2014 enter it below, or on the SKUs screen"}
+                    : "Not weighed yet \u2014 enter it below"}
                 />
                 <CopyRow label="SKU" value={sku} />
               </div>

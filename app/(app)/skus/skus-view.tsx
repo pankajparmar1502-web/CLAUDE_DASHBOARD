@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { count } from "@/lib/utils";
 import type { RangeKey } from "@/lib/ist";
 import type { Gap } from "@/lib/listing-kit";
-import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, setProductGroup, setSkuWeight, mapRawSku } from "./actions";
+import { addMasterSku, deleteMasterSku, setFlipkartMapping, setShopOnly, setProductGroup, mapRawSku } from "./actions";
 import { useSaveNote } from "@/components/ui/save-note";
 
 export type MasterRow = {
@@ -27,8 +27,6 @@ export type MasterRow = {
   /** The product this size belongs to, or null when the SKU stands alone. */
   product: string | null;
   orders: number; units: number;
-  /** What the parcel weighs, in grams, once somebody has weighed it. */
-  weightG: number | null;
   merged: number; photos: number; priced: boolean; gaps: Gap[];
   flipkart: "mapping" | "own" | "";
 };
@@ -63,7 +61,6 @@ function MasterTr({ r, after, indent = false, groups = [] }: {
       <Td className={indent ? "pl-9" : undefined}><span className="sku font-medium">{r.code}</span></Td>
       <Td className="text-ink-600">{r.category}</Td>
       <Td><GroupCell code={r.code} value={r.product} groups={groups} after={after} /></Td>
-      <Td><WeightCell code={r.code} value={r.weightG} after={after} /></Td>
       <Td>
         <Switch checked={r.shopOnly} label={`Shop only: ${r.code}`}
           onChange={async (v) => after(await setShopOnly(r.code, v))} />
@@ -128,36 +125,6 @@ function GroupCell({ code, value, groups, after }: {
       <datalist id="master-product-groups">
         {groups.map((g) => <option key={g} value={g} />)}
       </datalist>
-      {dirty ? <span className="text-[11px] text-ink-400">unsaved</span> : null}
-    </span>
-  );
-}
-
-/**
- * The weight of one parcel, typed where the SKUs are listed.
- *
- * Both marketplaces ask for the dead weight on their listing form, and not
- * one SKU had it. Weighing is a warehouse job done in a batch, so the field
- * belongs in this list rather than one SKU at a time.
- */
-function WeightCell({ code, value, after }: {
-  code: string; value: number | null;
-  after: (res: { ok: boolean; message: string }) => void;
-}) {
-  const [draft, setDraft] = useState(value === null ? "" : String(value));
-  const [busy, setBusy] = useState(false);
-  const dirty = draft.trim() !== (value === null ? "" : String(value));
-
-  return (
-    <span className="flex items-center gap-1">
-      <Input value={draft} inputMode="numeric" onChange={(e) => setDraft(e.target.value)}
-        placeholder="\u2014" className="h-7 w-20 text-[12px] tabular"
-        onBlur={async () => {
-          if (!dirty || busy) return;
-          setBusy(true);
-          after(await setSkuWeight(code, draft));
-          setBusy(false);
-        }} />
       {dirty ? <span className="text-[11px] text-ink-400">unsaved</span> : null}
     </span>
   );
@@ -463,7 +430,7 @@ export function SkusView(props: {
           <TableWrap>
             <Table>
               <thead><tr>
-                <Th>Master SKU</Th><Th>Category</Th><Th>Product group</Th><Th>Weight (g)</Th><Th>Shop / B2B only</Th>
+                <Th>Master SKU</Th><Th>Category</Th><Th>Product group</Th><Th>Shop / B2B only</Th>
                 <Th className="text-right">Orders</Th><Th className="text-right">Units</Th>
                 <Th className="text-right">Merged</Th><Th className="text-right">Photos</Th>
                 <Th>Flipkart</Th><Th>Listing data</Th><Th />
@@ -486,7 +453,6 @@ export function SkusView(props: {
                         </Td>
                         <Td className="text-ink-600">{cats.join(", ")}</Td>
                         <Td className="sku text-[12px] text-ink-500">{g.product}</Td>
-                        <Td><PerSize /></Td>
                         <Td><PerSize /></Td>
                         <Td className="tabular text-right font-medium">{count(orders)}</Td>
                         <Td className="tabular text-right text-ink-600">{count(units)}</Td>
