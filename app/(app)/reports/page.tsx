@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrdersInRange, readActiveState, readParcelLabelsInRange, readAll, readOrdersByIds } from "@/lib/orders";
+import { readOrdersForReport, readActiveState, readParcelLabelsInRange, readAll, readOrdersByIds } from "@/lib/orders";
 import { parcelAwbMap, expandParcels, normAwb } from "@/lib/parcels";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { resolveRange, type RangeKey, dispatchDateFromPath, istDate, prettyDateTime } from "@/lib/ist";
@@ -20,7 +20,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const supabase = await createClient();
   // The orders come first so that the exclusions and returns can be fetched
   // for those orders alone rather than for the whole history.
-  const orders = await readOrdersInRange(from, to);
+  const orders = await readOrdersForReport(from, to);
 
   const [active, labels, settings, mappings, masters, shopSalesRaw] = await Promise.all([
     readActiveState(orders.map((o) => o.id)),

@@ -163,6 +163,46 @@ export async function readOrderFactsInRange(from: string, to: string): Promise<O
   });
 }
 
+/**
+ * The columns the dispatch report prints, and no others.
+ *
+ * The report was reading the full order row for every parcel in the range,
+ * which carries address_norm, the risk reasons and a dozen fields it never
+ * shows. On a month that is several megabytes of text pulled across for
+ * nothing, and it is the slowest screen in the dashboard.
+ */
+export const REPORT_COLUMNS =
+  "id,order_number,marketplace,firm,order_date,awb,courier,payment," +
+  "customer_name,address_raw,city,state,pincode,sku,size,color,hsn," +
+  "quantity,amount,taxable_value,tax_amount,seller_gstin," +
+  "risk_level,drive_path,page_number";
+
+export type ReportOrder = {
+  id: string; order_number: string; marketplace: string | null; firm: string | null;
+  order_date: string | null; awb: string | null; courier: string | null; payment: string | null;
+  customer_name: string | null; address_raw: string | null; city: string | null;
+  state: string | null; pincode: string | null; sku: string | null; size: string | null;
+  color: string | null; hsn: string | null; quantity: number | null; amount: number | null;
+  taxable_value: number | null; tax_amount: number | null; seller_gstin: string | null;
+  risk_level: string | null; drive_path: string | null; page_number: number | null;
+};
+
+export async function readOrdersForReport(from: string, to: string): Promise<ReportOrder[]> {
+  const supabase = await createClient();
+  const scope = dispatchScope(from, to);
+
+  const rows = await readAllByKey<ReportOrder & { id: string }>((after, limit) => {
+    const q = supabase.from("orders").select(REPORT_COLUMNS);
+    const narrowed = scope?.monthKeys.length ? q.in("dispatch_month", scope.monthKeys) : q;
+    return narrowed.gt("id", after).order("id").limit(limit);
+  });
+
+  return rows.filter((o) => {
+    const day = dispatchDateFromPath(o.drive_path);
+    return !!day && day >= from && day <= to;
+  });
+}
+
 export async function readOrdersInRange(from: string, to: string): Promise<OrderRow[]> {
   const supabase = await createClient();
   const scope = dispatchScope(from, to);
