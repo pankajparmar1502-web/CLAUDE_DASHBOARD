@@ -1,4 +1,4 @@
-import { ADVERTISEMENT_PERCENT, MAPPING_MARGIN_PERCENT, MARGIN_PERCENT, FIXED_COST, MRP_MULTIPLE } from "@/lib/pricing";
+import { ADVERTISEMENT_PERCENT, MAPPING_MARGIN_PERCENT, MARGIN_PERCENT, FIXED_COST, MARKETPLACE_FEE, FORWARD_SHIPPING } from "@/lib/pricing";
 
 /**
  * The rules a selling price is worked out by. Written here rather than only in
@@ -21,7 +21,7 @@ const RULES: { title: string; body: string }[] = [
   },
   {
     title: "MRP is the selling price marked up",
-    body: `A marketplace refuses a listing whose MRP is below its selling price, and shows the MRP struck through beside what the buyer pays. So it is set at ${MRP_MULTIPLE}\u00d7 the selling price and rounded up to the next figure ending in 9 \u2014 never rounded down, which on a small item could drop it under the price itself.`,
+    body: `MRP is what the buyer sees struck through, so it is built the way the buyer reaches the product: our selling price, plus \u20b9${MARKETPLACE_FEE} of marketplace fee, plus forward shipping for that weight (\u20b9${FORWARD_SHIPPING[0]!.charge} up to ${FORWARD_SHIPPING[0]!.uptoG} g, rising to \u20b9${FORWARD_SHIPPING[FORWARD_SHIPPING.length - 1]!.charge} above ${FORWARD_SHIPPING[FORWARD_SHIPPING.length - 2]!.uptoG} g). Rounded up to the next figure ending in 9, never down \u2014 a marketplace refuses a listing whose MRP sits below its price. Our own settlement shows only what the marketplace deducts from us, so these buyer-side figures are set by hand.`,
   },
   {
     title: "Changing a rule moves every price",

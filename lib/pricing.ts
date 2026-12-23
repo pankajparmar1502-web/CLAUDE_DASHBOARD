@@ -10,24 +10,42 @@ export const MARGIN_PERCENT = 30;
 export const MAPPING_MARGIN_PERCENT = 10;   // a competitor listing is market-led, so the floor is tighter
 
 /**
- * How far above the selling price the MRP is set.
+ * What the buyer pays on top of our selling price.
  *
- * A marketplace will not accept a listing whose MRP is below its selling
- * price, and it shows the MRP struck through beside what the buyer pays. It is
- * a presentation figure, not a cost, so it is a multiple of the price we
- * already work out rather than another sum of charges.
+ * Our own settlement shows only what the marketplace deducts from us - about
+ * thirty rupees of shipping - never what it charges the buyer. These are the
+ * figures the business works to, so they are stated here rather than derived.
  */
-export const MRP_MULTIPLE = 1.5;
+export const MARKETPLACE_FEE = 99;
+
+/** Forward shipping the buyer pays, by the weight the parcel is billed at. */
+export const FORWARD_SHIPPING: { uptoG: number; charge: number }[] = [
+  { uptoG: 500, charge: 150 },
+  { uptoG: 1000, charge: 180 },
+  { uptoG: 1500, charge: 210 },
+  { uptoG: 2000, charge: 250 },
+  { uptoG: 2500, charge: 300 },
+];
+
+/** The heaviest slab stands for anything above it. */
+export const SHIPPING_ABOVE_TOP = 300;
+
+export function forwardShipping(weightG: number | null): number {
+  if (weightG === null || !Number.isFinite(weightG) || weightG <= 0) return FORWARD_SHIPPING[0]!.charge;
+  return FORWARD_SHIPPING.find((s) => weightG <= s.uptoG)?.charge ?? SHIPPING_ABOVE_TOP;
+}
 
 /**
  * The MRP for a selling price, rounded up to the next price ending in 9.
  *
- * Rounded up, never down: rounding down could put the MRP under the selling
- * price on a small item, and the marketplace would refuse the listing.
+ * MRP is what the buyer sees struck through, so it is built the way the buyer
+ * reaches the product: our price, the marketplace's fee, and the shipping for
+ * that weight. Rounded up, never down - a marketplace refuses a listing whose
+ * MRP sits below its selling price.
  */
-export function mrpFrom(sellingPrice: number | null, multiple = MRP_MULTIPLE): number | null {
+export function mrpFrom(sellingPrice: number | null, weightG: number | null = null): number | null {
   if (sellingPrice === null || !Number.isFinite(sellingPrice) || sellingPrice <= 0) return null;
-  const raised = Math.ceil(sellingPrice * multiple);
+  const raised = Math.ceil(sellingPrice + MARKETPLACE_FEE + forwardShipping(weightG));
   return raised + ((9 - (raised % 10)) % 10);
 }
 export const FIXED_COST = 10;
