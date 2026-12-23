@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkuPicker } from "@/components/ui/sku-picker";
 import { Badge } from "@/components/ui/badge";
+import { MRP_MULTIPLE, mrpFrom } from "@/lib/pricing";
 import { rupees } from "@/lib/utils";
 import { formatParcel, type Parcel, type Weight } from "@/lib/parcel";
 import type { ImageGallery } from "@/lib/listing-images";
@@ -144,6 +145,12 @@ function PlatformCard({ name, title, facts, priced, hsn, gstPercent, brief = fal
           value={price == null ? <span className="text-ink-400">—</span> : rupees(price)}
           copy={price == null ? null : price.toFixed(2)}
           note={priced ? undefined : "No purchase cost saved in Finance yet"}
+        />}
+        {brief ? null : <Fact
+          label="MRP"
+          value={mrpFrom(facts.price) ?? <span className="text-ink-400">&mdash;</span>}
+          copy={mrpFrom(facts.price)?.toString() ?? null}
+          note={facts.price == null ? undefined : `${MRP_MULTIPLE}\u00d7 the selling price, rounded up to the next 9`}
         />}
         <Fact
           label="Shipping material"
@@ -352,6 +359,13 @@ export function ListingKitView({
                   label="Meesho selling price"
                   value={meesho.price == null ? "" : meesho.price.toFixed(2)}
                   hint={priced ? undefined : "No purchase cost saved in Finance yet"}
+                />
+                <CopyRow
+                  label="MRP"
+                  value={mrpFrom(meesho.price)?.toString() ?? ""}
+                  hint={meesho.price == null
+                    ? undefined
+                    : `${MRP_MULTIPLE}\u00d7 the selling price, rounded up to the next 9`}
                 />
               </div>
 

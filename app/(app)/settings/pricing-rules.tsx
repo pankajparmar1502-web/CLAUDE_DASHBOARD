@@ -1,4 +1,4 @@
-import { ADVERTISEMENT_PERCENT, MAPPING_MARGIN_PERCENT, MARGIN_PERCENT, FIXED_COST } from "@/lib/pricing";
+import { ADVERTISEMENT_PERCENT, MAPPING_MARGIN_PERCENT, MARGIN_PERCENT, FIXED_COST, MRP_MULTIPLE } from "@/lib/pricing";
 
 /**
  * The rules a selling price is worked out by. Written here rather than only in
@@ -18,6 +18,10 @@ const RULES: { title: string; body: string }[] = [
   {
     title: "Price is worked out, never stored",
     body: "Purchase cost, GST, transport, packaging from the recipe, the return burden from real dispatches, and a fixed cost of ₹" + FIXED_COST + " make the subtotal. Advertisement and margin are then taken out of the selling price, not added on top — which is why the two together have to stay under 100.",
+  },
+  {
+    title: "MRP is the selling price marked up",
+    body: `A marketplace refuses a listing whose MRP is below its selling price, and shows the MRP struck through beside what the buyer pays. So it is set at ${MRP_MULTIPLE}\u00d7 the selling price and rounded up to the next figure ending in 9 \u2014 never rounded down, which on a small item could drop it under the price itself.`,
   },
   {
     title: "Changing a rule moves every price",

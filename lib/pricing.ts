@@ -8,6 +8,28 @@ import { normSku } from "@/lib/sku";
 export const ADVERTISEMENT_PERCENT = 10;
 export const MARGIN_PERCENT = 30;
 export const MAPPING_MARGIN_PERCENT = 10;   // a competitor listing is market-led, so the floor is tighter
+
+/**
+ * How far above the selling price the MRP is set.
+ *
+ * A marketplace will not accept a listing whose MRP is below its selling
+ * price, and it shows the MRP struck through beside what the buyer pays. It is
+ * a presentation figure, not a cost, so it is a multiple of the price we
+ * already work out rather than another sum of charges.
+ */
+export const MRP_MULTIPLE = 1.5;
+
+/**
+ * The MRP for a selling price, rounded up to the next price ending in 9.
+ *
+ * Rounded up, never down: rounding down could put the MRP under the selling
+ * price on a small item, and the marketplace would refuse the listing.
+ */
+export function mrpFrom(sellingPrice: number | null, multiple = MRP_MULTIPLE): number | null {
+  if (sellingPrice === null || !Number.isFinite(sellingPrice) || sellingPrice <= 0) return null;
+  const raised = Math.ceil(sellingPrice * multiple);
+  return raised + ((9 - (raised % 10)) % 10);
+}
 export const FIXED_COST = 10;
 export const SEEDS_PURCHASE_COST = 7;
 export const SEEDS_TRANSPORT_COST = 0.1;
