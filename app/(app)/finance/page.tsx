@@ -4,7 +4,7 @@ import { readAll, readAllByKey, readActiveState, readOrderFacts } from "@/lib/or
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
 import { packagingCost, type Material, type RecipeItem } from "@/lib/packaging";
 import {
-  calculatePricing, categoryMargin, categoryMargins, effectiveInput, mappingInput,
+  calculatePricing, categoryMargin, categoryMargins, effectiveInput, mappingInput, shopPricing,
   settlementVsPrice, mappingSkuKeys, type PricingInput, type Cell,
 } from "@/lib/pricing";
 import { resolveRange, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
@@ -460,6 +460,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       mappingMargin: rule.mapping,
       packagingMeesho: packagingFor(m.code, "meesho"),
       packagingFlipkart: packagingFor(m.code, "flipkart"),
+      // Across the counter: no return burden, no advertising, no courier bag,
+      // no marketplace cut.
+      shopPrice: base ? shopPricing(base).sellingPrice : null,
       meeshoPrice: meeshoBreak?.sellingPrice ?? null,
       flipkartPrice: flipkartBreak?.sellingPrice ?? null,
       mappingPrice: base ? priceFor(m.code, "Flipkart", true) : null,

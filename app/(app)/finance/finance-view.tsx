@@ -62,6 +62,8 @@ export type PricingRow = {
   purchase: number | null; hsn: string; gstPercent: number | null; transport: number | null;
   adPercent: number | null; marginPercent: number | null; mappingMargin: number;
   packagingMeesho: number | null; packagingFlipkart: number | null;
+  /** Across the counter: no returns, no ads, no bag, no marketplace cut. */
+  shopPrice: number | null;
   meeshoPrice: number | null; flipkartPrice: number | null; mappingPrice: number | null;
   returnBurden: number | null;
 };
@@ -236,6 +238,7 @@ function PricingTr({ p, onEdit, indent = false }: {
       <Td className="tabular text-right text-ink-600">{p.packagingMeesho == null ? "—" : inr(p.packagingMeesho)}</Td>
       <Td className="tabular text-right text-ink-600">{p.adPercent ?? "—"}</Td>
       <Td className="tabular text-right text-ink-600">{p.marginPercent ?? "—"}</Td>
+      <Td className="tabular text-right font-medium">{p.shopPrice == null ? "—" : rupees(p.shopPrice)}</Td>
       <Td className="tabular text-right font-medium">{p.meeshoPrice == null ? <Badge tone="warn">Not set</Badge> : rupees(p.meeshoPrice)}</Td>
       <Td className="tabular text-right font-medium">{p.flipkartPrice == null ? "—" : rupees(p.flipkartPrice)}</Td>
       <Td className="tabular text-right text-ink-600">{p.mappingPrice == null ? "—" : rupees(p.mappingPrice)}</Td>
@@ -577,8 +580,8 @@ export function FinanceView(props: {
     }
     if (tab === "pricing") {
       return { title: "SKU pricing breakdown", name: "sku-pricing-breakdown",
-        columns: ["SKU", "Category", "Purchase", "HSN", "GST %", "Transport", "Ads %", "Margin %", "Packaging (Meesho)", "Packaging (Flipkart)", "Meesho price", "Flipkart price", "Flipkart mapping price"],
-        rows: props.pricing.map((p) => [p.sku, p.category, p.purchase ?? "", p.hsn, p.gstPercent ?? "", p.transport ?? "", p.adPercent ?? "", p.marginPercent ?? "", p.packagingMeesho ?? "", p.packagingFlipkart ?? "", p.meeshoPrice ?? "", p.flipkartPrice ?? "", p.mappingPrice ?? ""]) };
+        columns: ["SKU", "Category", "Purchase", "HSN", "GST %", "Transport", "Ads %", "Margin %", "Packaging (Meesho)", "Packaging (Flipkart)", "Shop price", "Meesho price", "Flipkart price", "Flipkart mapping price"],
+        rows: props.pricing.map((p) => [p.sku, p.category, p.purchase ?? "", p.hsn, p.gstPercent ?? "", p.transport ?? "", p.adPercent ?? "", p.marginPercent ?? "", p.packagingMeesho ?? "", p.packagingFlipkart ?? "", p.shopPrice ?? "", p.meeshoPrice ?? "", p.flipkartPrice ?? "", p.mappingPrice ?? ""]) };
     }
     return { title: "Expenses", name: "expenses",
       summary: [["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`], ["Total", Number(expenseTotal.toFixed(2))], ["Entries", expenses.length]],
@@ -1288,6 +1291,7 @@ export function FinanceView(props: {
                 <Th>SKU</Th><Th>Category</Th><Th className="text-right">Purchase</Th><Th>HSN</Th>
                 <Th className="text-right">GST %</Th><Th className="text-right">Transport</Th>
                 <Th className="text-right">Packaging</Th><Th className="text-right">Ads %</Th><Th className="text-right">Margin %</Th>
+                <Th className="text-right" title="Across the counter: no return burden, no advertising, no courier bag and no marketplace fee">Shop price</Th>
                 <Th className="text-right">Meesho price</Th><Th className="text-right">Flipkart price</Th><Th className="text-right" title="Flipkart mapping: the tighter mapping margin, and no advertisement — we are not paying for the ad on a mapped listing">Mapping price</Th>
                 <Th />
               </tr></thead>

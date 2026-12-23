@@ -1,4 +1,4 @@
-import { ADVERTISEMENT_PERCENT, MAPPING_MARGIN_PERCENT, MARGIN_PERCENT, FIXED_COST, MARKETPLACE_FEE, FORWARD_SHIPPING } from "@/lib/pricing";
+import { ADVERTISEMENT_PERCENT, MAPPING_MARGIN_PERCENT, MARGIN_PERCENT, FIXED_COST, MARKETPLACE_FEE, FORWARD_SHIPPING, SHOP_MARGIN_PERCENT } from "@/lib/pricing";
 
 /**
  * The rules a selling price is worked out by. Written here rather than only in
@@ -18,6 +18,10 @@ const RULES: { title: string; body: string }[] = [
   {
     title: "Price is worked out, never stored",
     body: "Purchase cost, GST, transport, packaging from the recipe, the return burden from real dispatches, and a fixed cost of ₹" + FIXED_COST + " make the subtotal. Advertisement and margin are then taken out of the selling price, not added on top — which is why the two together have to stay under 100.",
+  },
+  {
+    title: "A shop sale carries none of the marketplace's weight",
+    body: `Sold across the counter there is no return to absorb, no advertising bought, no courier bag used and no marketplace fee deducted. The shop price is therefore the purchase cost, its GST, the fixed cost and the transport, with ${SHOP_MARGIN_PERCENT}% margin on top \u2014 nothing else.`,
   },
   {
     title: "MRP is the selling price marked up",

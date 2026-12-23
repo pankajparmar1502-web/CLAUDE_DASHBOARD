@@ -120,6 +120,33 @@ export function calculatePricing(input: PricingInput, packaging: number | null, 
   };
 }
 
+/** The margin a counter sale carries, where no marketplace takes a cut. */
+export const SHOP_MARGIN_PERCENT = 30;
+
+/**
+ * What the same goods cost to sell across the counter.
+ *
+ * A shop sale carries none of the marketplace's weight: nothing comes back as
+ * a return, no advertising is bought for it, no courier bag is used, and no
+ * marketplace fee is deducted. What is left is what the goods cost us to have
+ * on the shelf, with our own margin on top.
+ */
+export function shopPricing(input: PricingInput, marginPercent = SHOP_MARGIN_PERCENT): Breakdown {
+  const gst = (input.purchase_cost * input.gst_percent) / 100;
+  const subtotal = input.purchase_cost + gst + input.fixed_cost + input.transport_cost;
+  const sellingPrice = marginPercent >= 100 ? null : round(subtotal / (1 - marginPercent / 100));
+
+  return {
+    gst: round(gst),
+    returnBurden: 0,
+    packaging: 0,
+    subtotal: round(subtotal),
+    sellingPrice,
+    advertising: 0,
+    margin: sellingPrice === null ? null : round((sellingPrice * marginPercent) / 100),
+  };
+}
+
 export type CategoryMargin = { margin: number; mapping: number };
 
 export function categoryMargins(rows: { category: string; margin_percent: number | string; mapping_margin_percent: number | string }[]) {
