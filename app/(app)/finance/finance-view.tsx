@@ -63,7 +63,7 @@ export type PricingRow = {
   adPercent: number | null; marginPercent: number | null; mappingMargin: number;
   packagingMeesho: number | null; packagingFlipkart: number | null;
   /** Across the counter: no returns, no ads, no bag, no marketplace cut. */
-  shopPrice: number | null;
+  shopPrice: number | null; shopMargin: number;
   meeshoPrice: number | null; flipkartPrice: number | null; mappingPrice: number | null;
   returnBurden: number | null;
 };
@@ -238,7 +238,10 @@ function PricingTr({ p, onEdit, indent = false }: {
       <Td className="tabular text-right text-ink-600">{p.packagingMeesho == null ? "—" : inr(p.packagingMeesho)}</Td>
       <Td className="tabular text-right text-ink-600">{p.adPercent ?? "—"}</Td>
       <Td className="tabular text-right text-ink-600">{p.marginPercent ?? "—"}</Td>
-      <Td className="tabular text-right font-medium">{p.shopPrice == null ? "—" : rupees(p.shopPrice)}</Td>
+      <Td className="tabular text-right font-medium"
+        title={`${p.shopMargin}% shop margin for ${p.category}`}>
+        {p.shopPrice == null ? "—" : rupees(p.shopPrice)}
+      </Td>
       <Td className="tabular text-right font-medium">{p.meeshoPrice == null ? <Badge tone="warn">Not set</Badge> : rupees(p.meeshoPrice)}</Td>
       <Td className="tabular text-right font-medium">{p.flipkartPrice == null ? "—" : rupees(p.flipkartPrice)}</Td>
       <Td className="tabular text-right text-ink-600">{p.mappingPrice == null ? "—" : rupees(p.mappingPrice)}</Td>
@@ -1291,7 +1294,7 @@ export function FinanceView(props: {
                 <Th>SKU</Th><Th>Category</Th><Th className="text-right">Purchase</Th><Th>HSN</Th>
                 <Th className="text-right">GST %</Th><Th className="text-right">Transport</Th>
                 <Th className="text-right">Packaging</Th><Th className="text-right">Ads %</Th><Th className="text-right">Margin %</Th>
-                <Th className="text-right" title="Across the counter: no return burden, no advertising, no courier bag and no marketplace fee">Shop price</Th>
+                <Th className="text-right" title="Across the counter: no return burden, no advertising, no courier bag and no marketplace fee. The margin is set per category, like the mapping margin.">Shop price</Th>
                 <Th className="text-right">Meesho price</Th><Th className="text-right">Flipkart price</Th><Th className="text-right" title="Flipkart mapping: the tighter mapping margin, and no advertisement — we are not paying for the ad on a mapped listing">Mapping price</Th>
                 <Th />
               </tr></thead>

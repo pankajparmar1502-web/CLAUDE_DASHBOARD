@@ -21,7 +21,7 @@ const RULES: { title: string; body: string }[] = [
   },
   {
     title: "A shop sale carries none of the marketplace's weight",
-    body: `Sold across the counter there is no return to absorb, no advertising bought, no courier bag used and no marketplace fee deducted. The shop price is therefore the purchase cost, its GST, the fixed cost and the transport, with ${SHOP_MARGIN_PERCENT}% margin on top \u2014 nothing else.`,
+    body: `Sold across the counter there is no return to absorb, no advertising bought, no courier bag used and no marketplace fee deducted. The shop price is therefore the purchase cost, its GST, the fixed cost and the transport, with the shop margin on top \u2014 nothing else. That margin is set per category in the same place as the marketplace and mapping margins, because what a category can carry across the counter is its own decision; where a category has none set it is ${SHOP_MARGIN_PERCENT}%.`,
   },
   {
     title: "MRP is the selling price marked up",

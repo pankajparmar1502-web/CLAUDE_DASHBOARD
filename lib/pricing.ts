@@ -147,14 +147,24 @@ export function shopPricing(input: PricingInput, marginPercent = SHOP_MARGIN_PER
   };
 }
 
-export type CategoryMargin = { margin: number; mapping: number };
+export type CategoryMargin = { margin: number; mapping: number; shop: number };
 
-export function categoryMargins(rows: { category: string; margin_percent: number | string; mapping_margin_percent: number | string }[]) {
-  return new Map(rows.map((r) => [normalise(r.category), { margin: Number(r.margin_percent), mapping: Number(r.mapping_margin_percent) }] as const));
+export function categoryMargins(rows: {
+  category: string;
+  margin_percent: number | string;
+  mapping_margin_percent: number | string;
+  shop_margin_percent?: number | string | null;
+}[]) {
+  return new Map(rows.map((r) => [normalise(r.category), {
+    margin: Number(r.margin_percent),
+    mapping: Number(r.mapping_margin_percent),
+    shop: r.shop_margin_percent == null ? SHOP_MARGIN_PERCENT : Number(r.shop_margin_percent),
+  }] as const));
 }
 
 export function categoryMargin(rules: Map<string, CategoryMargin> | undefined, category: string): CategoryMargin {
-  return rules?.get(normalise(category)) ?? { margin: MARGIN_PERCENT, mapping: MAPPING_MARGIN_PERCENT };
+  return rules?.get(normalise(category))
+    ?? { margin: MARGIN_PERCENT, mapping: MAPPING_MARGIN_PERCENT, shop: SHOP_MARGIN_PERCENT };
 }
 
 /**

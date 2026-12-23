@@ -30,8 +30,8 @@ export default async function ListingKitPage({ searchParams }: { searchParams: P
     readAll<PricingRow>((a, b) => supabase.from("sku_pricing").select(
       "sku,purchase_cost,gst_percent,hsn_code,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg",
     ).order("sku").range(a, b)),
-    readAll<{ category: string; margin_percent: number; mapping_margin_percent: number }>((a, b) =>
-      supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").order("category").range(a, b)),
+    readAll<{ category: string; margin_percent: number; mapping_margin_percent: number; shop_margin_percent: number }>((a, b) =>
+      supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent,shop_margin_percent").order("category").range(a, b)),
     readAll<Material>((a, b) => supabase.from("packaging_materials").select(
       "id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size",
     ).order("id").range(a, b)),

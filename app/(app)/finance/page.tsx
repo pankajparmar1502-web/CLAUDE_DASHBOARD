@@ -120,8 +120,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         supabase.from("flipkart_listing_skus").select("sku,mapping").eq("mapping", true).order("firm").order("sku").range(a, b)),
       readAll<PricingInput>((a, b) =>
         supabase.from("sku_pricing").select("sku,purchase_cost,hsn_code,gst_percent,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg").order("sku").range(a, b)),
-      readAll<{ category: string; margin_percent: number; mapping_margin_percent: number }>((a, b) =>
-        supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent").order("category").range(a, b)),
+      readAll<{ category: string; margin_percent: number; mapping_margin_percent: number; shop_margin_percent: number }>((a, b) =>
+        supabase.from("category_margins").select("category,margin_percent,mapping_margin_percent,shop_margin_percent").order("category").range(a, b)),
       readAll<Material>((a, b) =>
         supabase.from("packaging_materials").select("id,kind,size,rate,pricing_mode,purchase_price,pieces_per_kg,roll_width_cm,roll_length_m,bag_size").order("id").range(a, b)),
       readAll<{ sku: string; items: unknown }>((a, b) => supabase.from("packaging_recipes").select("sku,items").order("sku").range(a, b)),
@@ -458,11 +458,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       adPercent: base?.advertisement_percent ?? null,
       marginPercent: base?.margin_percent ?? null,
       mappingMargin: rule.mapping,
+      shopMargin: rule.shop,
       packagingMeesho: packagingFor(m.code, "meesho"),
       packagingFlipkart: packagingFor(m.code, "flipkart"),
       // Across the counter: no return burden, no advertising, no courier bag,
       // no marketplace cut.
-      shopPrice: base ? shopPricing(base).sellingPrice : null,
+      shopPrice: base ? shopPricing(base, rule.shop).sellingPrice : null,
       meeshoPrice: meeshoBreak?.sellingPrice ?? null,
       flipkartPrice: flipkartBreak?.sellingPrice ?? null,
       mappingPrice: base ? priceFor(m.code, "Flipkart", true) : null,
