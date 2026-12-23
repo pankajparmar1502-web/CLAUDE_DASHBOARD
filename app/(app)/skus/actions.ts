@@ -35,6 +35,32 @@ export async function setProductGroup(code: string, value: string): Promise<{ ok
   return { ok: true, message: group ? `${code} grouped under ${group}.` : `${code} is on its own again.` };
 }
 
+/**
+ * What the parcel actually weighs.
+ *
+ * Meesho and Flipkart both ask for the dead weight on the listing form, and
+ * not one of the SKUs had it: every screen was falling back to the volumetric
+ * figure. Weighing them is a job for the warehouse, so it is editable in the
+ * SKU list rather than one SKU at a time in the Listing Kit.
+ */
+export async function setSkuWeight(code: string, value: string): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const trimmed = value.trim();
+  const grams = trimmed === "" ? null : Math.round(Number(trimmed));
+  if (grams !== null && (!Number.isFinite(grams) || grams <= 0 || grams > 100000)) {
+    return { ok: false, message: "Enter the weight in grams, between 1 and 100000." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("sku_listings")
+    .upsert(payload({ sku: code, weight_g: grams }), { onConflict: "sku" });
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/skus");
+  revalidatePath("/listing-kit");
+  return { ok: true, message: grams === null ? `${code} weight cleared.` : `${code} is ${grams} g.` };
+}
+
 export async function setFlipkartMapping(rawSku: string, value: boolean): Promise<{ ok: boolean; message: string }> {
   await requireStaff();
   const supabase = await createClient();

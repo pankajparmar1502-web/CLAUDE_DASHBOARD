@@ -344,12 +344,18 @@ export function ListingKitView({
               <div className="rounded-card border border-ink-200 bg-paper px-3 py-1">
                 <CopyRow label="GST %" value={gstPercent == null ? "" : String(gstPercent)} />
                 <CopyRow label="HSN code" value={hsn} />
+                {/*
+                  The dead weight, never the volumetric one. Meesho asks for
+                  what the parcel actually weighs; the volumetric figure is the
+                  courier's billing basis and putting it here overstated the
+                  weight of anything bulky and light.
+                */}
                 <CopyRow
                   label="Weight"
-                  value={meesho.weight ? String(meesho.weight.listingG) : ""}
-                  hint={meesho.weight
-                    ? `grams \u00b7 ${meesho.weight.basis === "actual" ? "actual" : "volumetric"} is the greater`
-                    : "Set the packaging recipe or enter the actual weight below"}
+                  value={meesho.weight?.actualG != null ? String(meesho.weight.actualG) : ""}
+                  hint={meesho.weight?.actualG != null
+                    ? "grams \u00b7 actual weight of the parcel"
+                    : "Not weighed yet \u2014 enter it below, or on the SKUs screen"}
                 />
                 <CopyRow label="SKU" value={sku} />
               </div>
