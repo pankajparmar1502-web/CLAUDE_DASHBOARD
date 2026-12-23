@@ -1,6 +1,7 @@
 // Reading the product-photo folders out of Drive. Read-only throughout: the
 // connection holds drive.readonly, so nothing here can touch a file in Drive.
 import { FOLDER_MIME, driveQuery } from "./google";
+import { LISTING_FIRMS } from "./firms";
 import {
   COMMON_CATALOG, COMMON_FIRM, MAIN_SET, PRODUCT_IMAGES, skuKey,
   type ImageGallery, type ImageSet, type ProductImage, type ScannedImage,
@@ -87,6 +88,14 @@ export async function skuGallery(sku: string): Promise<ImageGallery> {
   const common = commonFolder
     ? (await imagesIn(commonFolder.id)).map(toImage(commonFolder.id, true))
     : [];
+
+  // A seller account with no top-level folder in Drive at all is still an
+  // account the product has to be listed under, so it is named here too -
+  // otherwise it is simply invisible and the SKU looks finished.
+  for (const f of LISTING_FIRMS) {
+    const known = firms.some((d) => skuKey(d.firm) === skuKey(f.folder));
+    if (!known) withoutFolder.push(f.folder);
+  }
 
   return { sets, common, withoutFolder };
 }

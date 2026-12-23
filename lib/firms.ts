@@ -63,3 +63,26 @@ export const AMAZON_FIRMS = FLIPKART_FIRMS;
 export const ORDER_FILE_FIRMS = { Meesho: MEESHO_FIRMS, Flipkart: FLIPKART_FIRMS, Amazon: AMAZON_FIRMS } as const;
 export type OrderFilePlatform = keyof typeof ORDER_FILE_FIRMS;
 export const ALL_FIRMS = [...FLIPKART_FIRMS] as const;
+
+/**
+ * The seller accounts a product has to be listed under before it counts as
+ * done.
+ *
+ * A SKU is only ready when every one of these has what it needs, so the list
+ * is written down here rather than read off whichever photo folders happen to
+ * exist: an account with nothing in Drive yet would otherwise be skipped, and
+ * the SKU would be called complete while that account had nothing.
+ *
+ * `folder` is the name the account's photo folder carries in Drive, which is
+ * shorter than the firm's own name.
+ */
+export const LISTING_FIRMS = [
+  { name: "Krishivanta", folder: "KRISHIVANTA" },
+  { name: "Vrikshaaa", folder: "VRIKSHAA" },
+  { name: "Baghban Mart", folder: "BAGHBAN" },
+  { name: "Vanyora", folder: "VANYORA" },
+  { name: "Greeniverse", folder: "GREENIVERSE" },
+] as const;
+
+/** Photos filed here belong to every account. */
+export const SHARED_PHOTO_FOLDER = "COMMON";

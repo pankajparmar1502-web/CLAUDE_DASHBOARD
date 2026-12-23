@@ -2,6 +2,7 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/orders";
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
+import { LISTING_FIRMS, SHARED_PHOTO_FOLDER } from "@/lib/firms";
 import { listingGaps, type ListingContent } from "@/lib/listing-kit";
 import { parcelFor } from "@/lib/parcel";
 import type { Material, RecipeItem } from "@/lib/packaging";
@@ -86,23 +87,25 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
   /**
    * Which seller accounts hold a photo of each SKU.
    *
+   * The accounts are the ones the business lists under, not the folders that
+   * happen to exist in Drive: an account nobody has uploaded for yet would
+   * otherwise be skipped, and the SKU called complete while that account had
+   * nothing to list with.
+   *
    * Photos filed under COMMON are shared, so they count for every account.
-   * The accounts themselves are read from the photo folders rather than named
-   * here, so a new seller account needs no code change.
    */
-  const SHARED = "COMMON";
-  const sellerAccounts = [...new Set(images.map((i) => i.firm).filter((f): f is string => !!f && f !== SHARED))].sort();
   const photoFirms = new Map<string, Set<string>>();
   for (const img of images) {
     const set = photoFirms.get(img.sku) ?? new Set<string>();
-    if (img.firm === SHARED) for (const a of sellerAccounts) set.add(a);
+    if (img.firm === SHARED_PHOTO_FOLDER) for (const f of LISTING_FIRMS) set.add(f.folder);
     else if (img.firm) set.add(img.firm);
     photoFirms.set(img.sku, set);
   }
+
   const missingPhotoAccounts = (sku: string) => {
     const have = photoFirms.get(sku);
     if (!have?.size) return [];
-    return sellerAccounts.filter((a) => !have.has(a));
+    return LISTING_FIRMS.filter((f) => !have.has(f.folder)).map((f) => f.name);
   };
 
   // Orders per Master SKU over the chosen range. Cancellations and returns are
