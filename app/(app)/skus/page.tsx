@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrderFactsInRange, readActiveState, readAll } from "@/lib/orders";
+import { readAll } from "@/lib/orders";
 import { masterResolver, normSku, type Mapping } from "@/lib/sku";
 import { listingGaps, type ListingContent } from "@/lib/listing-kit";
 import { parcelFor } from "@/lib/parcel";
@@ -19,7 +19,7 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
   const supabase = await createClient();
-  const [masters, mappings, listings, images, recipes, materials, pricing, flipkartListed, orders, active] = await Promise.all([
+  const [masters, mappings, listings, images, recipes, materials, pricing, flipkartListed, dispatches] = await Promise.all([
     readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
       supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),
     readAll<Mapping>((a, b) =>
@@ -37,10 +37,14 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
       supabase.from("sku_pricing").select("sku,purchase_cost,margin_percent").order("sku").range(a, b)),
     readAll<{ firm: string; sku: string; mapping: boolean }>((a, b) =>
       supabase.from("flipkart_listing_skus").select("firm,sku,mapping").order("firm").order("sku").range(a, b)),
-    // Four columns of an order, not forty-five: this page counts dispatches by
-    // SKU and never looks at the customer, the address or the risk notes.
-    readOrderFactsInRange(from, to),
-    readActiveState(),
+    // Counted in the database, not here. This page wants a few hundred totals
+    // and used to read thirty thousand order rows to add them up, which is the
+    // single heaviest thing any screen did.
+    // The generated types do not carry this function's arguments, so the call
+    // is typed here rather than left as never.
+    (supabase.rpc as unknown as (
+      fn: string, args: { from_date: string; to_date: string },
+    ) => Promise<{ data: unknown }>)("sku_dispatch_counts", { from_date: from, to_date: to }),
   ]);
 
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
@@ -101,15 +105,18 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     return sellerAccounts.filter((a) => !have.has(a));
   };
 
-  // Orders per Master SKU over the chosen range, cancellations and returns removed.
-  const live = orders.filter((o) => !active.excluded.has(o.id) && !active.returnedOrderIds.has(o.id));
+  // Orders per Master SKU over the chosen range. Cancellations and returns are
+  // already out, and the raw SKU is mapped to its master here because those
+  // rules live in the app.
+  const counts = (dispatches.data ?? []) as
+    { sku: string; orders: number; units: number; platforms: string[] | null }[];
   const orderCount = new Map<string, number>();
   const unitCount = new Map<string, number>();
-  for (const o of live) {
-    const master = toMaster(o.sku);
+  for (const row of counts) {
+    const master = toMaster(row.sku);
     if (!master) continue;
-    orderCount.set(master, (orderCount.get(master) ?? 0) + 1);
-    unitCount.set(master, (unitCount.get(master) ?? 0) + Number(o.quantity ?? 0));
+    orderCount.set(master, (orderCount.get(master) ?? 0) + Number(row.orders));
+    unitCount.set(master, (unitCount.get(master) ?? 0) + Number(row.units));
   }
 
   const mergedByMaster = new Map<string, Mapping[]>();
@@ -147,12 +154,12 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
   const known = new Set<string>([...masters.map((m) => normSku(m.code)), ...mappings.map((m) => normSku(m.raw_sku))]);
   const unmatchedMap = new Map<string, { sku: string; orders: number; platforms: Set<string>; listed: string[] }>();
   const blank = (sku: string) => ({ sku, orders: 0, platforms: new Set<string>(), listed: [] as string[] });
-  for (const o of live) {
-    const key = normSku(o.sku);
+  for (const row of counts) {
+    const key = normSku(row.sku);
     if (!key || known.has(key)) continue;
-    const e = unmatchedMap.get(key) ?? blank(o.sku ?? "");
-    e.orders++;
-    if (o.marketplace) e.platforms.add(o.marketplace);
+    const e = unmatchedMap.get(key) ?? blank(row.sku ?? "");
+    e.orders += Number(row.orders);
+    for (const p of row.platforms ?? []) e.platforms.add(p);
     unmatchedMap.set(key, e);
   }
   // A SKU listed on Flipkart still needs merging even if it has never been

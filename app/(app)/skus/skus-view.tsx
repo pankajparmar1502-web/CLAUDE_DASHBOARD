@@ -82,10 +82,13 @@ function MasterTr({ r, after, indent = false, groups = [] }: {
             ? <Badge tone="ok">Complete</Badge>
             : <span className="flex flex-wrap gap-1">{r.gaps.map((g) => <Badge key={g} tone="warn">{g}</Badge>)}</span>}
       </Td>
-      <Td className="text-right">
+      {/* The last column is the one the row is acted on from, so it keeps its
+          width and stays on one line: with the weight column added, "Listing
+          Kit" wrapped and then slid off the edge of the scrolling table. */}
+      <Td className="whitespace-nowrap text-right">
         <a
           href={`/listing-kit?sku=${encodeURIComponent(r.code)}`}
-          className="mr-3 text-[12px] font-medium text-brand-700 hover:underline"
+          className="mr-3 whitespace-nowrap text-[12px] font-medium text-brand-700 hover:underline"
         >Listing Kit</a>
         <button
           className="text-ink-400 transition-colors hover:text-danger"
@@ -115,7 +118,7 @@ function GroupCell({ code, value, groups, after }: {
   return (
     <span className="flex items-center gap-1">
       <Input list="master-product-groups" value={draft} onChange={(e) => setDraft(e.target.value)}
-        placeholder="Not grouped" className="h-7 w-40 text-[12px]"
+        placeholder="Not grouped" className="h-7 w-32 text-[12px]"
         onBlur={async () => {
           if (!dirty || busy) return;
           setBusy(true);
@@ -148,7 +151,7 @@ function WeightCell({ code, value, after }: {
   return (
     <span className="flex items-center gap-1">
       <Input value={draft} inputMode="numeric" onChange={(e) => setDraft(e.target.value)}
-        placeholder="Not weighed" className="h-7 w-24 text-[12px] tabular"
+        placeholder="\u2014" className="h-7 w-20 text-[12px] tabular"
         onBlur={async () => {
           if (!dirty || busy) return;
           setBusy(true);
