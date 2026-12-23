@@ -1,7 +1,10 @@
 "use client";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  Boxes, ChevronDown, ClipboardList, Clock, Image as ImageIcon, IndianRupee,
+  MessageSquare, Pencil, Plus, Printer, Ticket, Trash2, Truck, X,
+} from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -17,10 +20,38 @@ export type ResponsibilityRow = {
 
 type Draft = { id?: string; member: string; title: string; description: string; minutes: string; frequency: string };
 
+/**
+ * A picture for the kind of job, read off its title.
+ *
+ * Every responsibility looked the same in a list, so the eye had to read each
+ * one to find the printing jobs or the ticket ones. The words the team already
+ * uses are enough to tell them apart.
+ */
+const JOB_ICONS: { test: RegExp; Icon: typeof Printer; tint: string }[] = [
+  { test: /label|print/i, Icon: Printer, tint: "text-brand-700" },
+  { test: /ticket|complaint|claim/i, Icon: Ticket, tint: "text-danger" },
+  { test: /dispatch|courier|pickup|ship|parcel/i, Icon: Truck, tint: "text-ok" },
+  { test: /stock|inventor|pack/i, Icon: Boxes, tint: "text-ink-700" },
+  { test: /photo|image|catalog|listing/i, Icon: ImageIcon, tint: "text-brand-700" },
+  { test: /payment|settle|price|account|finance/i, Icon: IndianRupee, tint: "text-ok" },
+  { test: /reply|message|chat|call|customer/i, Icon: MessageSquare, tint: "text-ink-700" },
+];
+
+function JobIcon({ title }: { title: string }) {
+  const found = JOB_ICONS.find((j) => j.test.test(title));
+  const Icon = found?.Icon ?? ClipboardList;
+  return (
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+      <Icon className={`h-4 w-4 ${found?.tint ?? "text-ink-400"}`} strokeWidth={1.75} />
+    </span>
+  );
+}
+
 export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [openRow, setOpenRow] = useState<string | null>(null);
   const [note, setNote, flash] = useSaveNote();
 
   const byMember = useMemo(() => {
@@ -40,6 +71,34 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
       {note ? (
         <div className={note.ok ? "mb-4 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok" : "mb-4 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
       ) : null}
+
+      {/* Who carries how much, in one glance. The cards below say it in
+          numbers, but a reader had to add them up across the screen. */}
+      <Card className="mb-4">
+        <CardBody>
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">
+            Share of the written-down work
+          </div>
+          <div className="space-y-1.5">
+            {TEAM.map((t) => {
+              const n = (byMember.get(t.key) ?? []).length;
+              const most = Math.max(1, ...TEAM.map((x) => (byMember.get(x.key) ?? []).length));
+              return (
+                <div key={t.key} className="flex items-center gap-3">
+                  <span className="w-24 shrink-0 truncate text-[12px] text-ink-700">{t.label}</span>
+                  <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-ink-100">
+                    <span className="block h-full rounded-full bg-brand-700 transition-[width]"
+                      style={{ width: `${(n / most) * 100}%` }} />
+                  </span>
+                  <span className="tabular w-16 shrink-0 text-right text-[12px] text-ink-600">
+                    {n} {n === 1 ? "job" : "jobs"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </CardBody>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {TEAM.map(({ key, label }) => {
@@ -83,14 +142,34 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
                 {list.length ? (
                   <ul className="divide-y divide-ink-100">
                     {list.map((r) => (
-                      <li key={r.id} className="group px-5 py-3.5">
+                      <li key={r.id} className="group px-5 py-2.5">
                         <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-medium text-ink-900">{r.title}</div>
-                            {r.description ? (
-                              <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-ink-600">{r.description}</p>
+                          <div className="min-w-0 flex-1">
+                            {/* The title and the icon for what kind of job it
+                                is. Descriptions are long and every card held
+                                several, so the list read as a wall of text:
+                                the description opens on a click instead. */}
+                            <button type="button"
+                              onClick={() => setOpenRow(openRow === r.id ? null : r.id)}
+                              className="flex w-full items-center gap-2 text-left">
+                              <JobIcon title={r.title} />
+                              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-900">
+                                {r.title}
+                              </span>
+                              {r.description ? (
+                                <ChevronDown
+                                  className={`h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform ${openRow === r.id ? "rotate-180" : ""}`}
+                                  strokeWidth={2} />
+                              ) : null}
+                            </button>
+
+                            {r.description && openRow === r.id ? (
+                              <p className="mt-1.5 whitespace-pre-wrap pl-7 text-[12px] leading-relaxed text-ink-600">
+                                {r.description}
+                              </p>
                             ) : null}
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-7">
                               <Badge tone="neutral">{r.frequency}</Badge>
                               {r.minutes != null ? <Badge tone="brand">{readMinutes(r.minutes)} a round</Badge> : null}
                               {weeklyMinutes(r.minutes, r.frequency) != null ? (
