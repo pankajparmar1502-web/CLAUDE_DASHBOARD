@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStaff } from "@/lib/auth";
-import { getMe, setWebhook, telegramReady, webhookInfo } from "@/lib/telegram";
+import { getMe, setWebhook, telegramLastError, telegramReady, webhookInfo, webhookSecret } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 
@@ -23,10 +23,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";
-  const origin = new URL(request.url).origin;
-  const done = await setWebhook(`${origin}/api/telegram`, secret);
-  if (!done) return NextResponse.json({ error: "Telegram refused the address." }, { status: 400 });
+  // Vercel terminates TLS ahead of the function, so the forwarded host is
+  // the address Telegram has to call — not whatever this request arrived as.
+  const host = request.headers.get("x-forwarded-host") ?? new URL(request.url).host;
+  const done = await setWebhook(`https://${host}/api/telegram`, webhookSecret());
+  if (!done) {
+    return NextResponse.json(
+      { error: `Telegram refused: ${telegramLastError() || "no reason given"}` },
+      { status: 400 },
+    );
+  }
 
   const [me, info] = await Promise.all([getMe(), webhookInfo()]);
   return NextResponse.json({

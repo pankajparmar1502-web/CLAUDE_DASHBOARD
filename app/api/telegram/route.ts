@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db-facade";
-import { answerCallback, clearButtons, esc, sendMessage, telegramReady } from "@/lib/telegram";
+import { answerCallback, clearButtons, esc, sendMessage, telegramReady, webhookSecret } from "@/lib/telegram";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { prettyDay } from "@/lib/ist";
 
@@ -67,7 +67,7 @@ async function linkChat(chatId: string, code: string): Promise<string | null> {
 export async function POST(request: Request) {
   if (!telegramReady()) return ok();
 
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET ?? "";
+  const secret = webhookSecret();
   if (secret && request.headers.get("x-telegram-bot-api-secret-token") !== secret) {
     return NextResponse.json({ error: "no" }, { status: 401 });
   }

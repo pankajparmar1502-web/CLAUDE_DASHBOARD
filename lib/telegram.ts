@@ -13,7 +13,22 @@
 
 const API = "https://api.telegram.org";
 
-export const telegramToken = () => process.env.TELEGRAM_BOT_TOKEN ?? "";
+/** What Telegram said about the last refusal, so the screen can show it. */
+let lastError = "";
+export const telegramLastError = () => lastError;
+
+export const telegramToken = () => (process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
+
+/**
+ * The secret Telegram sends back on every call, cleaned up.
+ *
+ * Telegram accepts only letters, digits, `_` and `-`, and refuses to set the
+ * webhook at all over anything else — including a newline picked up when the
+ * value was pasted. Both ends of the check read it through here, so whatever
+ * is in the environment, the two sides agree.
+ */
+export const webhookSecret = () =>
+  (process.env.TELEGRAM_WEBHOOK_SECRET ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 256);
 export const telegramReady = () => telegramToken().length > 20;
 
 type Button = { text: string; callback_data: string };
@@ -30,11 +45,13 @@ async function call<T>(method: string, body: unknown): Promise<T | null> {
     });
     const json = (await res.json()) as { ok: boolean; result?: T; description?: string };
     if (!json.ok) {
-      console.error(`telegram ${method}: ${json.description ?? "refused"}`);
+      lastError = json.description ?? "refused";
+      console.error(`telegram ${method}: ${lastError}`);
       return null;
     }
     return json.result ?? null;
   } catch (e) {
+    lastError = e instanceof Error ? e.message : "could not reach Telegram";
     console.error(`telegram ${method}`, e);
     return null;
   }
@@ -70,6 +87,7 @@ export function getMe() {
 }
 
 export function setWebhook(url: string, secret: string) {
+  lastError = "";
   return call<boolean>("setWebhook", {
     url,
     secret_token: secret,
