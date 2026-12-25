@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db-facade";
 import { answerCallback, clearButtons, esc, sendMessage, telegramReady, webhookSecret } from "@/lib/telegram";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
-import { prettyDay } from "@/lib/ist";
+import { istToday, prettyDay } from "@/lib/ist";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +29,16 @@ type Update = {
   };
 };
 
-type Member = { name: string; telegram_chat_id: string | null; telegram_pending_task: string | null };
+type Member = {
+  name: string; telegram_chat_id: string | null;
+  telegram_pending_task: string | null; telegram_pending_note: string | null;
+};
 
 const ok = () => NextResponse.json({ ok: true });
 
 async function memberByChat(chatId: string): Promise<Member | null> {
   const { data } = await db().from("team_members")
-    .select("name,telegram_chat_id,telegram_pending_task")
+    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note")
     .eq("telegram_chat_id", chatId)
     .maybeSingle<Member>();
   return data ?? null;
@@ -133,7 +136,7 @@ export async function POST(request: Request) {
     }
     const name = await linkChat(chatId, code);
     await sendMessage(chatId, name
-      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /tasks any time to see what is open.`
+      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /tasks for open tasks, /duty for your responsibilities, /note to write today\u2019s note.`
       : "That code is not right. Ask for a fresh one from the dashboard.");
     return ok();
   }
@@ -141,6 +144,23 @@ export async function POST(request: Request) {
   const member = await memberByChat(chatId);
   if (!member) {
     await sendMessage(chatId, "This chat is not linked yet. Open the link from the dashboard to connect.");
+    return ok();
+  }
+
+  if (text === "/note") {
+    await d.from("team_members").update({ telegram_pending_note: istToday() }).eq("name", member.name);
+    await sendMessage(chatId, "Likhiye — aaj ka note aapke naam se save ho jayega.");
+    return ok();
+  }
+
+  if (text === "/duty") {
+    const { data: duties } = await d.from("team_responsibilities")
+      .select<{ title: string; frequency: string }[]>("title,frequency")
+      .eq("member", member.name).order("sort_order");
+    await sendMessage(chatId, duties?.length
+      ? [`<b>Aapki responsibility</b>`,
+         ...duties.map((r, i) => `${i + 1}. ${esc(r.title)} <i>(${esc(r.frequency)})</i>`)].join("\n")
+      : "Abhi koi responsibility likhi nahi gayi hai.");
     return ok();
   }
 
@@ -161,6 +181,17 @@ export async function POST(request: Request) {
     const { data: t } = await d.from("tasks").select("title").eq("id", taskId)
       .maybeSingle<{ title: string }>();
     await sendMessage(chatId, `Saved on <b>${esc(t?.title ?? "the task")}</b>.`);
+    return ok();
+  }
+
+  // An evening note. Asked for once a day; anything written that evening is
+  // kept, not only the first message.
+  if (member.telegram_pending_note) {
+    await d.from("daily_notes").insert({
+      member: member.name, work_date: member.telegram_pending_note,
+      note: text, via: "telegram",
+    });
+    await sendMessage(chatId, "Note likh liya. Shukriya 🙏");
     return ok();
   }
 

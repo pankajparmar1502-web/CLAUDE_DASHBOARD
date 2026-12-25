@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
 import { TicketsCard, type TicketRow, type RaisedTicket } from "./tickets-card";
 import { TasksCard, type TaskRow, type TaskUpdateRow } from "./tasks-card";
+import { NotesCard, type DailyNote } from "./notes-card";
 import { riskIssue } from "../dashboard/risk-issue";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function TeamBreakdownPage() {
   await requireStaff();
   const supabase = await createClient();
 
-  const [rows, charged, cards, masters, mappings, tasks, taskUpdates, members, raisedRows] = await Promise.all([
+  const [rows, charged, cards, masters, mappings, tasks, taskUpdates, dailyNotes, members, raisedRows] = await Promise.all([
     readAll<ResponsibilityRow>((a, b) =>
       supabase.from("team_responsibilities")
         .select("id,member,title,description,minutes,frequency")
@@ -55,6 +56,10 @@ export default async function TeamBreakdownPage() {
     readAll<TaskUpdateRow>((a, b) =>
       supabase.from("task_updates")
         .select("id,task_id,note,created_at").order("created_at").range(a, b)),
+    readAll<DailyNote>((a, b) =>
+      supabase.from("daily_notes")
+        .select("id,member,work_date,note,created_at")
+        .order("work_date", { ascending: false }).order("created_at").range(a, b)),
     readAll<{ name: string; phone: string | null }>((a, b) =>
       supabase.from("team_members").select("name,phone").order("name").range(a, b)),
     readAllByKey<RaisedTicket & { order_number: string | null; issue: string | null; claim_key: string | null; ticket_kind: string | null }>((after, limit) =>
@@ -420,6 +425,7 @@ export default async function TeamBreakdownPage() {
         subtitle="Who is responsible for what, how long one round takes and how often it comes round."
       />
       <TasksCard tasks={tasks} updates={taskUpdates} phones={phones} />
+      <NotesCard notes={dailyNotes} />
       <TicketsCard rows={live} missed={missed} />
       <TeamBreakdownView rows={rows} />
     </>
