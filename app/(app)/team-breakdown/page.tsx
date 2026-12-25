@@ -9,6 +9,7 @@ import { CLAIMABLE_CONDITIONS } from "../reports/mark-options";
 import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
 import { TicketsCard, type TicketRow, type RaisedTicket } from "./tickets-card";
+import { TasksCard, type TaskRow, type TaskUpdateRow } from "./tasks-card";
 import { riskIssue } from "../dashboard/risk-issue";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export default async function TeamBreakdownPage() {
   await requireStaff();
   const supabase = await createClient();
 
-  const [rows, charged, cards, masters, mappings, raisedRows] = await Promise.all([
+  const [rows, charged, cards, masters, mappings, tasks, taskUpdates, raisedRows] = await Promise.all([
     readAll<ResponsibilityRow>((a, b) =>
       supabase.from("team_responsibilities")
         .select("id,member,title,description,minutes,frequency")
@@ -47,6 +48,13 @@ export default async function TeamBreakdownPage() {
       supabase.from("master_skus").select("code,category").order("code").range(a, b)),
     readAll<{ raw_sku: string; master_code: string }>((a, b) =>
       supabase.from("sku_mappings").select("raw_sku,master_code").order("raw_sku").range(a, b)),
+    readAll<TaskRow>((a, b) =>
+      supabase.from("tasks")
+        .select("id,title,assigned_to,priority,status,due_date,notes,created_at,completed_at")
+        .order("created_at", { ascending: false }).range(a, b)),
+    readAll<TaskUpdateRow>((a, b) =>
+      supabase.from("task_updates")
+        .select("id,task_id,note,created_at").order("created_at").range(a, b)),
     readAllByKey<RaisedTicket & { order_number: string | null; issue: string | null; claim_key: string | null; ticket_kind: string | null }>((after, limit) =>
       supabase.from("support_tickets")
         .select("id,order_number,issue,claim_key,ticket_kind,ticket_id,status,ticket_date,followed_up_at,followup_count")
@@ -403,6 +411,7 @@ export default async function TeamBreakdownPage() {
         title="Team Breakdown"
         subtitle="Who is responsible for what, how long one round takes and how often it comes round."
       />
+      <TasksCard tasks={tasks} updates={taskUpdates} />
       <TicketsCard rows={live} missed={missed} />
       <TeamBreakdownView rows={rows} />
     </>

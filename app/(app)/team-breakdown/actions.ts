@@ -46,3 +46,79 @@ export async function deleteResponsibility(id: string): Promise<Result> {
   revalidatePath("/team-breakdown");
   return { ok: true, message: "Removed." };
 }
+
+/* ------------------------------------------------------------------ *
+ * Special tasks
+ *
+ * A responsibility is the work that comes round; a task is the one-off
+ * thing asked of someone today. It stays open until it is closed, and
+ * what happened in between is written on the task itself rather than
+ * said once in passing and lost.
+ * ------------------------------------------------------------------ */
+
+export async function saveTask(input: {
+  id?: string; member: string; title: string; detail: string;
+  priority: string; due: string;
+}): Promise<Result> {
+  await requireStaff();
+
+  const member = input.member.trim();
+  const title = input.title.trim();
+  if (!member) return { ok: false, message: "Who is this task for?" };
+  if (!title) return { ok: false, message: "Give the task a name." };
+
+  const row = {
+    assigned_to: member,
+    title,
+    notes: input.detail.trim(),
+    priority: input.priority,
+    due_date: input.due.trim() || null,
+  };
+
+  const d = db();
+  const { error } = input.id
+    ? await d.from("tasks").update(row).eq("id", input.id)
+    : await d.from("tasks").insert({ ...row, status: "Open" });
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: input.id ? "Task saved." : "Task assigned." };
+}
+
+/** An update is added, never overwritten: the thread is the task's history. */
+export async function addTaskUpdate(taskId: string, note: string): Promise<Result> {
+  await requireStaff();
+  const text = note.trim();
+  if (!text) return { ok: false, message: "Write the update first." };
+
+  const { error } = await db().from("task_updates").insert({ task_id: taskId, note: text });
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: "Update added." };
+}
+
+/**
+ * Closing keeps the task and its updates; it only moves out of the open
+ * list. Deleting is separate and deliberate, because the thread is often
+ * the only record of why something was done.
+ */
+export async function setTaskStatus(taskId: string, open: boolean): Promise<Result> {
+  await requireStaff();
+  const { error } = await db().from("tasks").update({
+    status: open ? "Open" : "Done",
+    completed_at: open ? null : new Date().toISOString(),
+  }).eq("id", taskId);
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: open ? "Reopened." : "Closed." };
+}
+
+export async function deleteTask(taskId: string): Promise<Result> {
+  await requireStaff();
+  const { error } = await db().from("tasks").delete().eq("id", taskId);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/team-breakdown");
+  return { ok: true, message: "Task deleted." };
+}
