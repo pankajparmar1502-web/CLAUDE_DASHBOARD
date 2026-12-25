@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db-facade";
+import { announceTask } from "@/lib/task-notify";
+import { linkCode } from "@/lib/telegram";
 
 export type Result = { ok: boolean; message: string };
 
@@ -76,10 +78,20 @@ export async function saveTask(input: {
   };
 
   const d = db();
-  const { error } = input.id
-    ? await d.from("tasks").update(row).eq("id", input.id)
-    : await d.from("tasks").insert({ ...row, status: "Open" });
+  const { data, error } = input.id
+    ? await d.from("tasks").update(row).eq("id", input.id).select("id").maybeSingle<{ id: string }>()
+    : await d.from("tasks").insert({ ...row, status: "Open" }).select("id").maybeSingle<{ id: string }>();
   if (error) return { ok: false, message: error.message };
+
+  // Telling the person is part of assigning, but it must never be the reason
+  // a save appears to fail.
+  const id = data?.id ?? input.id;
+  if (id) {
+    await announceTask(
+      { id, title, assigned_to: member, priority: row.priority, due_date: row.due_date, notes: row.notes },
+      input.id ? "✏️ <b>Task changed</b>" : "📋 <b>New task</b>",
+    );
+  }
 
   revalidatePath("/team-breakdown");
   return { ok: true, message: input.id ? "Task saved." : "Task assigned." };
@@ -121,4 +133,31 @@ export async function deleteTask(taskId: string): Promise<Result> {
   if (error) return { ok: false, message: error.message };
   revalidatePath("/team-breakdown");
   return { ok: true, message: "Task deleted." };
+}
+
+/**
+ * A fresh code for someone to connect their Telegram.
+ *
+ * Replacing the code each time is deliberate: a code that has been read out
+ * in a room should stop working once a new one is asked for.
+ */
+export async function makeTelegramCode(member: string): Promise<Result & { code?: string }> {
+  await requireStaff();
+  const code = linkCode();
+  const { error } = await db().from("team_members")
+    .update({ telegram_code: code, telegram_chat_id: null, telegram_pending_task: null })
+    .eq("name", member);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/settings");
+  return { ok: true, message: "Code ready.", code };
+}
+
+export async function unlinkTelegram(member: string): Promise<Result> {
+  await requireStaff();
+  const { error } = await db().from("team_members")
+    .update({ telegram_chat_id: null, telegram_code: null, telegram_pending_task: null })
+    .eq("name", member);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/settings");
+  return { ok: true, message: "Disconnected." };
 }

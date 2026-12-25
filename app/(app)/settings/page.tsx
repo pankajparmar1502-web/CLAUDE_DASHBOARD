@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PasswordCard } from "./password-card";
 import { DriveCard } from "./drive-card";
+import { TelegramCard, type TelegramMember } from "./telegram-card";
 import { RiskRulesForm } from "./risk-rules-form";
 import { SkuRules } from "./sku-rules";
 import { PricingRules } from "./pricing-rules";
@@ -25,6 +26,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const { data } = await supabase.from("app_settings").select("*").eq("id", 1).maybeSingle();
   const settings = data as AppSettingsRow | null;
   const rules = mergeRules(settings?.risk_rules);
+
+  // The generated row types do not resolve for this table, so the three
+  // columns this card needs are named here rather than casting each read.
+  type TeamRow = { name: string; telegram_chat_id: string | null; telegram_code: string | null };
+  const { data: team } = await supabase.from("team_members")
+    .select("name,telegram_chat_id,telegram_code").order("name")
+    .overrideTypes<TeamRow[]>();
+  const telegramMembers: TelegramMember[] = (team ?? []).map((m) => ({
+    name: m.name,
+    linked: Boolean(m.telegram_chat_id),
+    code: m.telegram_code ?? null,
+  }));
 
   // Only an admin can see or change the Drive connection.
   const connection = staff.isAdmin ? await readConnection().catch(() => null) : null;
@@ -103,6 +116,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <PasswordCard />
           </CardBody>
         </Card>
+      </div>
+
+      <div className="mt-4">
+        <TelegramCard members={telegramMembers} />
       </div>
 
       <Card className="mt-4">
