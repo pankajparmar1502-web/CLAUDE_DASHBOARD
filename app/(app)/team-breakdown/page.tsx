@@ -27,7 +27,7 @@ export default async function TeamBreakdownPage() {
   await requireStaff();
   const supabase = await createClient();
 
-  const [rows, charged, cards, masters, mappings, tasks, taskUpdates, raisedRows] = await Promise.all([
+  const [rows, charged, cards, masters, mappings, tasks, taskUpdates, members, raisedRows] = await Promise.all([
     readAll<ResponsibilityRow>((a, b) =>
       supabase.from("team_responsibilities")
         .select("id,member,title,description,minutes,frequency")
@@ -55,6 +55,8 @@ export default async function TeamBreakdownPage() {
     readAll<TaskUpdateRow>((a, b) =>
       supabase.from("task_updates")
         .select("id,task_id,note,created_at").order("created_at").range(a, b)),
+    readAll<{ name: string; phone: string | null }>((a, b) =>
+      supabase.from("team_members").select("name,phone").order("name").range(a, b)),
     readAllByKey<RaisedTicket & { order_number: string | null; issue: string | null; claim_key: string | null; ticket_kind: string | null }>((after, limit) =>
       supabase.from("support_tickets")
         .select("id,order_number,issue,claim_key,ticket_kind,ticket_id,status,ticket_date,followed_up_at,followup_count")
@@ -80,6 +82,12 @@ export default async function TeamBreakdownPage() {
         followup_count: t.followup_count ?? 0,
       }
     : null;
+
+  // Only a real ten-digit number can open a chat; the rest are blank in the
+  // roster, and those tasks are copied and pasted instead.
+  const phones = Object.fromEntries(members
+    .filter((m) => (m.phone ?? "").replace(/\D/g, "").length >= 10)
+    .map((m) => [m.name, (m.phone ?? "").replace(/\D/g, "")]));
 
   /**
    * Overcharged returns, one ticket each.
@@ -411,7 +419,7 @@ export default async function TeamBreakdownPage() {
         title="Team Breakdown"
         subtitle="Who is responsible for what, how long one round takes and how often it comes round."
       />
-      <TasksCard tasks={tasks} updates={taskUpdates} />
+      <TasksCard tasks={tasks} updates={taskUpdates} phones={phones} />
       <TicketsCard rows={live} missed={missed} />
       <TeamBreakdownView rows={rows} />
     </>

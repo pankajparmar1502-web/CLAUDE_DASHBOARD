@@ -2,8 +2,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlarmClock, Check, ChevronDown, ListTodo, MessageSquarePlus,
-  Plus, RotateCcw, Trash2, X,
+  AlarmClock, Check, ChevronDown, Copy, ListTodo, MessageSquarePlus,
+  Plus, RotateCcw, Send, Trash2, X,
 } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,78 @@ export type TaskRow = {
 };
 
 export const TASK_PRIORITIES = ["Urgent", "Normal", "Low"] as const;
+
+/* ------------------------------------------------------------------ *
+ * Sending a task on WhatsApp, by hand
+ *
+ * No API yet: the dashboard writes the message, the phone sends it. Where
+ * a number is on file the button opens WhatsApp with the text already in
+ * the box; otherwise it copies, to be pasted into any chat or group.
+ * ------------------------------------------------------------------ */
+
+const label = (member: string) => TEAM.find((m) => m.key === member)?.label ?? member;
+
+/** One task, as it reads in a chat. */
+function taskText(t: TaskRow, thread: TaskUpdateRow[]): string {
+  const lines = [`*Task — ${label(t.assigned_to)}*`, "", t.title];
+  const tags = [
+    t.due_date ? `Due: ${prettyDay(t.due_date)}` : null,
+    t.priority !== "Normal" ? t.priority : null,
+  ].filter(Boolean);
+  if (tags.length) lines.push(tags.join(" · "));
+  if (t.notes) lines.push("", t.notes);
+  if (thread.length) {
+    lines.push("", "*Updates*");
+    for (const u of thread) lines.push(`• ${prettyDay(u.created_at.slice(0, 10))} — ${u.note}`);
+  }
+  lines.push("", "Update dashboard me likh dena.");
+  return lines.join("\n");
+}
+
+/** Everything open for one person, numbered. */
+function digestText(member: string, list: TaskRow[]): string {
+  const lines = [`*${label(member)} — ${list.length} task${list.length === 1 ? "" : "s"}*`, ""];
+  list.forEach((t, i) => {
+    const tags = [
+      t.due_date ? `Due: ${prettyDay(t.due_date)}` : null,
+      t.priority !== "Normal" ? t.priority : null,
+    ].filter(Boolean);
+    lines.push(`${i + 1}. ${t.title}${tags.length ? `\n   ${tags.join(" · ")}` : ""}`);
+    if (t.notes) lines.push(`   ${t.notes}`);
+  });
+  return lines.join("\n");
+}
+
+/** Ten digits as stored, dialled as an Indian number. */
+const waLink = (phone: string, text: string) =>
+  `https://wa.me/${phone.length === 10 ? `91${phone}` : phone.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`;
+
+function SendButtons({ text, phone, size = "sm" }: { text: string; phone?: string; size?: "sm" }) {
+  const [done, setDone] = useState(false);
+  return (
+    <>
+      <Button
+        size={size}
+        variant="ghost"
+        title="Copy the message, to paste in any chat or group"
+        onClick={async () => {
+          try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }
+          catch { window.prompt("Copy the message", text); }
+        }}
+      >
+        {done ? <Check className="h-4 w-4 text-ok" strokeWidth={2} /> : <Copy className="h-4 w-4" strokeWidth={1.75} />}
+        {done ? "Copied" : "Copy"}
+      </Button>
+      {phone ? (
+        <a href={waLink(phone, text)} target="_blank" rel="noopener noreferrer">
+          <Button size={size} variant="ghost" title="Open WhatsApp with this message ready to send">
+            <Send className="h-4 w-4 text-ok" strokeWidth={1.75} /> WhatsApp
+          </Button>
+        </a>
+      ) : null}
+    </>
+  );
+}
 
 type Draft = {
   id?: string; member: string; title: string; detail: string;
@@ -46,7 +118,9 @@ function DueChip({ due, closed }: { due: string | null; closed: boolean }) {
   );
 }
 
-export function TasksCard({ tasks, updates }: { tasks: TaskRow[]; updates: TaskUpdateRow[] }) {
+export function TasksCard({ tasks, updates, phones }: {
+  tasks: TaskRow[]; updates: TaskUpdateRow[]; phones: Record<string, string>;
+}) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -186,6 +260,7 @@ export function TasksCard({ tasks, updates }: { tasks: TaskRow[]; updates: TaskU
                   </Button>
                 </>
               )}
+              <SendButtons text={taskText(t, thread)} phone={phones[t.assigned_to] || undefined} />
               <Button size="sm" variant="ghost" onClick={() => run(() => deleteTask(t.id))}>
                 <Trash2 className="h-4 w-4 text-danger" strokeWidth={2} /> Delete
               </Button>
@@ -269,9 +344,28 @@ export function TasksCard({ tasks, updates }: { tasks: TaskRow[]; updates: TaskU
         ) : null}
 
         {open.length ? (
-          <div className="overflow-hidden rounded-card border border-ink-200">
-            {open.map((t) => row(t, false))}
-          </div>
+          <>
+            {/* Send someone their whole open list in one message, rather than
+                one chat per task. */}
+            <div className="mb-3 space-y-1.5 rounded-card border border-ink-200 bg-ink-50 p-2.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">
+                Send the open list
+              </div>
+              {TEAM.filter((m) => open.some((t) => t.assigned_to === m.key)).map((m) => {
+                const list = open.filter((t) => t.assigned_to === m.key);
+                return (
+                  <div key={m.key} className="flex flex-wrap items-center gap-2">
+                    <span className="w-24 shrink-0 truncate text-[12px] text-ink-700">{m.label}</span>
+                    <span className="tabular w-14 shrink-0 text-[12px] text-ink-500">{list.length} open</span>
+                    <SendButtons text={digestText(m.key, list)} phone={phones[m.key] || undefined} />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="overflow-hidden rounded-card border border-ink-200">
+              {open.map((t) => row(t, false))}
+            </div>
+          </>
         ) : (
           <p className="text-[12.5px] text-ink-500">
             No open tasks. Use <strong>Assign task</strong> for anything outside someone&rsquo;s usual work.
