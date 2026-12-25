@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db-facade";
 import { istToday, prettyDay } from "@/lib/ist";
-import { esc, sendMessage, telegramReady } from "@/lib/telegram";
+import { esc, sendLocationButton, sendMessage, telegramReady } from "@/lib/telegram";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 
 export const dynamic = "force-dynamic";
@@ -72,8 +72,21 @@ export async function GET(request: Request) {
 
   const day = new Date(`${today}T00:00:00Z`);
 
+  // Who has already punched in, so the button is not pushed at someone who
+  // is standing in the shop and has done it.
+  const { data: punched } = await d.from("staff_attendance")
+    .select<{ staff_name: string; in_at: string | null }[]>("staff_name,in_at")
+    .eq("work_date", today);
+  const alreadyIn = new Set((punched ?? []).filter((r) => r.in_at).map((r) => r.staff_name));
+
   let sent = 0;
   for (const [member, chat] of chats) {
+    if (!alreadyIn.has(member)) {
+      await sendLocationButton(chat,
+        "<b>Good morning</b>\n\nDukaan pahunch kar neeche wala button dabaiye.",
+        "📍 Punch");
+    }
+
     // The standing work first: it is what the day is actually made of, and
     // the special tasks sit on top of it.
     const standing = (duties ?? []).filter((r) =>
@@ -112,9 +125,12 @@ export async function GET(request: Request) {
     const unlinked = (tasks ?? [])
       .filter((t) => !chats.has(t.assigned_to))
       .map((t) => t.assigned_to);
+    const present = alreadyIn.size;
+    const missing = [...chats.keys()].filter((n) => !alreadyIn.has(n));
     await sendMessage(owner, [
       `<b>${prettyDay(today)}</b>`,
       `${open} open · ${overdue} overdue · ${sent} reminders sent`,
+      `Punched in: ${present}${missing.length ? ` · baaki: ${esc(missing.join(", "))}` : ""}`,
       unlinked.length ? `Not on Telegram: ${esc([...new Set(unlinked)].join(", "))}` : null,
     ].filter(Boolean).join("\n"));
   }
@@ -130,9 +146,18 @@ async function evening(d: ReturnType<typeof db>, today: string) {
   const { data: members } = await d.from("team_members")
     .select<{ name: string; telegram_chat_id: string | null }[]>("name,telegram_chat_id");
 
+  const { data: punched } = await d.from("staff_attendance")
+    .select<{ staff_name: string; in_at: string | null; out_at: string | null }[]>("staff_name,in_at,out_at")
+    .eq("work_date", today);
+  const owing = new Set((punched ?? []).filter((r) => r.in_at && !r.out_at).map((r) => r.staff_name));
+
   const linked = (members ?? []).filter((m) => m.telegram_chat_id);
   let asked = 0;
   for (const m of linked) {
+    if (owing.has(m.name)) {
+      await sendLocationButton(m.telegram_chat_id as string,
+        "Nikalne se pehle punch out kar dijiye.", "📍 Punch");
+    }
     await d.from("team_members").update({ telegram_pending_note: today }).eq("name", m.name);
     await sendMessage(m.telegram_chat_id as string,
       "<b>Aaj ka note</b>\n\nAaj kya kaam hua, kya reh gaya, koi dikkat aayi? Seedha yahin likh dijiye.");

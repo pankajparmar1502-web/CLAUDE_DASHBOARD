@@ -71,6 +71,26 @@ export function sendMessage(chatId: string, text: string, buttons?: Button[][]) 
   });
 }
 
+/**
+ * A message carrying the keyboard that asks for a location.
+ *
+ * Only a reply keyboard can ask for a location — an inline button cannot — so
+ * punching needs its own kind of send. The keyboard stays on the phone until
+ * it is taken away, which is what makes punching a single tap.
+ */
+export function sendLocationButton(chatId: string, text: string, label: string) {
+  return call<{ message_id: number }>("sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    reply_markup: {
+      keyboard: [[{ text: label, request_location: true }]],
+      resize_keyboard: true,
+      is_persistent: true,
+    },
+  });
+}
+
 export function answerCallback(id: string, text: string) {
   return call("answerCallbackQuery", { callback_query_id: id, text });
 }

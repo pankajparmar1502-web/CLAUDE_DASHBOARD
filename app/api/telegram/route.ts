@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db-facade";
-import { answerCallback, clearButtons, esc, sendMessage, telegramReady, webhookSecret } from "@/lib/telegram";
+import {
+  answerCallback, clearButtons, esc, sendLocationButton, sendMessage,
+  telegramReady, webhookSecret,
+} from "@/lib/telegram";
+import { SHOP, distanceM } from "@/lib/attendance";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { istToday, prettyDay } from "@/lib/ist";
 
@@ -21,6 +25,7 @@ type Update = {
   message?: {
     chat: { id: number };
     text?: string;
+    location?: { latitude: number; longitude: number };
   };
   callback_query?: {
     id: string;
@@ -65,6 +70,60 @@ async function linkChat(chatId: string, code: string): Promise<string | null> {
     .update({ telegram_chat_id: chatId, telegram_code: null })
     .eq("name", data.name);
   return data.name;
+}
+
+/** IST clock time, for reading back a punch. */
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true,
+  });
+
+/**
+ * One tap punches whichever way is left today: in if there is no in yet, out
+ * if there is. Asking which one they meant is a question the register can
+ * already answer.
+ */
+async function punch(
+  d: ReturnType<typeof db>, member: string, chatId: string,
+  lat: number, lng: number,
+): Promise<void> {
+  const dist = distanceM(lat, lng, SHOP.lat, SHOP.lng);
+  if (dist > SHOP.radiusM) {
+    await sendMessage(chatId,
+      `Aap dukaan se lagbhag <b>${dist} m</b> door hain. Pahunch kar punch kijiye.`);
+    return;
+  }
+
+  const day = istToday();
+  const now = new Date().toISOString();
+  const { data: row } = await d.from("staff_attendance")
+    .select<{ id: string; in_at: string | null; out_at: string | null }>("id,in_at,out_at")
+    .eq("staff_name", member).eq("work_date", day).maybeSingle();
+
+  if (!row?.in_at) {
+    if (row) {
+      await d.from("staff_attendance")
+        .update({ in_at: now, in_distance_m: dist, status: "Present" }).eq("id", row.id);
+    } else {
+      await d.from("staff_attendance").insert({
+        staff_name: member, work_date: day,
+        in_at: now, in_distance_m: dist, status: "Present",
+      });
+    }
+    await sendMessage(chatId, `✅ <b>Punch in — ${clock(now)}</b>\nDukaan se ${dist} m. Aaj ka din shuru.`);
+    return;
+  }
+
+  if (row.out_at) {
+    await sendMessage(chatId,
+      `Aaj ka punch pehle hi ho chuka hai.\nIn ${clock(row.in_at)} · Out ${clock(row.out_at)}`);
+    return;
+  }
+
+  await d.from("staff_attendance").update({ out_at: now, out_distance_m: dist }).eq("id", row.id);
+  const mins = Math.round((Date.parse(now) - Date.parse(row.in_at)) / 60000);
+  const worked = mins < 60 ? `${mins} m` : `${Math.floor(mins / 60)} h ${mins % 60} m`;
+  await sendMessage(chatId, `👋 <b>Punch out — ${clock(now)}</b>\nAaj ${worked} kaam hua. Shukriya.`);
 }
 
 export async function POST(request: Request) {
@@ -122,7 +181,21 @@ export async function POST(request: Request) {
 
   /* ---------------- plain messages ---------------- */
   const msg = update.message;
-  if (!msg?.text) return ok();
+  if (!msg) return ok();
+
+  // A location is only ever sent by pressing the punch button.
+  if (msg.location) {
+    const chat = String(msg.chat.id);
+    const who = await memberByChat(chat);
+    if (!who) {
+      await sendMessage(chat, "This chat is not linked yet.");
+      return ok();
+    }
+    await punch(db(), who.name, chat, msg.location.latitude, msg.location.longitude);
+    return ok();
+  }
+
+  if (!msg.text) return ok();
 
   const chatId = String(msg.chat.id);
   const text = msg.text.trim();
@@ -136,7 +209,7 @@ export async function POST(request: Request) {
     }
     const name = await linkChat(chatId, code);
     await sendMessage(chatId, name
-      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /tasks for open tasks, /duty for your responsibilities, /note to write today\u2019s note.`
+      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /punch to punch in or out, /duty for your responsibilities, /tasks for open tasks, /note for today\u2019s note.`
       : "That code is not right. Ask for a fresh one from the dashboard.");
     return ok();
   }
@@ -144,6 +217,13 @@ export async function POST(request: Request) {
   const member = await memberByChat(chatId);
   if (!member) {
     await sendMessage(chatId, "This chat is not linked yet. Open the link from the dashboard to connect.");
+    return ok();
+  }
+
+  if (text === "/punch") {
+    await sendLocationButton(chatId,
+      "Punch karne ke liye neeche wala button dabaiye — Telegram location bhej dega.",
+      "📍 Punch");
     return ok();
   }
 
