@@ -3,6 +3,18 @@ import { createServerClient } from "@supabase/ssr";
 
 const PUBLIC = ["/login", "/punch", "/api/punch", "/api/google", "/no-access", "/reset-password"];
 
+/**
+ * Paths that must answer without a session, and only these — not what sits
+ * under them.
+ *
+ * Telegram and Vercel's scheduler have no cookie, so a signed-in check would
+ * send them to the login page and the call would never arrive. Both guard
+ * themselves instead: the webhook checks Telegram's secret header, the
+ * scheduler checks CRON_SECRET. /api/telegram/setup is deliberately absent —
+ * that one is pressed by a person in a browser and stays behind the login.
+ */
+const PUBLIC_EXACT = ["/api/telegram", "/api/telegram/cron"];
+
 type CookieRecord = { name: string; value: string; options?: Record<string, unknown> };
 type CookieWriter = { set: (name: string, value: string, options?: Record<string, unknown>) => void };
 
@@ -28,7 +40,8 @@ export async function middleware(request: NextRequest) {
   // Refreshes the auth cookie so every Server Component sees a live session.
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isPublic = PUBLIC.some((p) => path === p || path.startsWith(p + "/"));
+  const isPublic = PUBLIC.some((p) => path === p || path.startsWith(p + "/"))
+    || PUBLIC_EXACT.includes(path);
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
