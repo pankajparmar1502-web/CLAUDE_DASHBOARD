@@ -56,6 +56,26 @@ export function sizeFromCode(code: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/**
+ * The same number, put on one scale so two sizes can be compared.
+ *
+ * The shop writes kilos with a decimal point and grams as a whole number, so
+ * `(M) LEKA 0.9` is 900 g and `(M) LEKA 400` is 400 g. Read as plain numbers
+ * those two look 444 times apart; read this way they are what they are, and a
+ * price can be scaled from one to the other.
+ *
+ * A code with no decimal anywhere in its group is untouched, so metres and
+ * pieces keep working exactly as before.
+ */
+export function comparableSize(code: string): number | null {
+  const m = code.match(/([0-9]+(?:\.[0-9]+)?)\s*(kg|k)?[^0-9]*$/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const kilos = m[1].includes(".") || Boolean(m[2]);
+  return kilos ? n * 1000 : n;
+}
+
 export type SizeFigure = { current: number | null; suggested: number };
 
 export type SizeSuggestion = {
@@ -87,7 +107,7 @@ export function suggestSizePrices(
   from: { purchase: number; transport: number },
   siblings: Sibling[],
 ): { purchaseRate: number | null; transportRate: number | null; rows: SizeSuggestion[] } | null {
-  const size = sizeFromCode(fromCode);
+  const size = comparableSize(fromCode);
   if (!size) return null;
   const purchaseRate = from.purchase > 0 ? from.purchase / size : null;
   const transportRate = from.transport > 0 ? from.transport / size : null;
@@ -98,7 +118,7 @@ export function suggestSizePrices(
 
   const rows: SizeSuggestion[] = [];
   for (const s of siblings) {
-    const theirs = sizeFromCode(s.sku);
+    const theirs = comparableSize(s.sku);
     if (!theirs) continue;
     const ratio = theirs / size;
 
@@ -118,7 +138,7 @@ export function suggestSizePrices(
     }
 
     rows.push({
-      sku: s.sku, size: theirs,
+      sku: s.sku, size: sizeFromCode(s.sku) ?? theirs,
       purchase: p == null ? null : { current: s.purchase, suggested: p },
       transport: t == null ? null : { current: s.transport, suggested: t },
       warning,
