@@ -44,8 +44,7 @@ export async function GET(request: Request) {
   // not news yet, and a daily nudge about it is how people learn to ignore
   // the bot.
   const live = (tasks ?? []).filter((t) =>
-    t.due_date && t.due_date <= today && t.reminded_on !== today
-    && t.assigned_to !== "Pankaj");
+    t.due_date && t.due_date <= today && t.reminded_on !== today);
 
   let sent = 0;
   for (const [member, chat] of chats) {
