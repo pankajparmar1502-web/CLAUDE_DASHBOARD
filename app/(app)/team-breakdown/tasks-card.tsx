@@ -129,6 +129,10 @@ export function TasksCard({ tasks, updates, phones }: {
   const [showClosed, setShowClosed] = useState(false);
   const [note, setNote, flash] = useSaveNote();
 
+  // "Done" is what this screen writes; "Completed" is what the old build
+  // wrote. Both mean closed.
+  const isDone = (t: TaskRow) => t.status === "Done" || t.status === "Completed";
+
   const threads = useMemo(() => {
     const m = new Map<string, TaskUpdateRow[]>();
     for (const u of updates) m.set(u.task_id, [...(m.get(u.task_id) ?? []), u]);
@@ -138,12 +142,12 @@ export function TasksCard({ tasks, updates, phones }: {
   // Overdue first, then the soonest, then the undated — the order someone
   // would work through them in.
   const open = useMemo(() => tasks
-    .filter((t) => t.status !== "Done")
+    .filter((t) => !isDone(t))
     .sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")
       || a.created_at.localeCompare(b.created_at)), [tasks]);
 
   const closed = useMemo(() => tasks
-    .filter((t) => t.status === "Done")
+    .filter(isDone)
     .sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? "")), [tasks]);
 
   const today = istToday();
