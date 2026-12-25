@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   if (!staff?.role) return NextResponse.json({ error: "Staff access required." }, { status: 403 });
 
   if (!telegramReady()) {
+    console.log("telegram setup: no bot token in this deployment");
     return NextResponse.json(
       { error: "TELEGRAM_BOT_TOKEN is not set in Vercel yet." },
       { status: 400 },
@@ -26,7 +27,9 @@ export async function POST(request: Request) {
   // Vercel terminates TLS ahead of the function, so the forwarded host is
   // the address Telegram has to call — not whatever this request arrived as.
   const host = request.headers.get("x-forwarded-host") ?? new URL(request.url).host;
-  const done = await setWebhook(`https://${host}/api/telegram`, webhookSecret());
+  const target = `https://${host}/api/telegram`;
+  console.log(`telegram setup: pointing at ${target}, secret ${webhookSecret().length} chars`);
+  const done = await setWebhook(target, webhookSecret());
   if (!done) {
     return NextResponse.json(
       { error: `Telegram refused: ${telegramLastError() || "no reason given"}` },
@@ -35,6 +38,7 @@ export async function POST(request: Request) {
   }
 
   const [me, info] = await Promise.all([getMe(), webhookInfo()]);
+  console.log(`telegram setup: done, bot @${me?.username ?? "?"}, url ${info?.url ?? "(none)"}`);
   return NextResponse.json({
     ok: true,
     username: me?.username ?? null,

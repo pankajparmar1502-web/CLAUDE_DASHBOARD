@@ -69,8 +69,10 @@ export async function POST(request: Request) {
 
   const secret = webhookSecret();
   if (secret && request.headers.get("x-telegram-bot-api-secret-token") !== secret) {
+    console.log("telegram webhook: secret did not match — press Connect bot again");
     return NextResponse.json({ error: "no" }, { status: 401 });
   }
+  console.log("telegram webhook: update received");
 
   let update: Update;
   try { update = (await request.json()) as Update; } catch { return ok(); }
