@@ -44,7 +44,8 @@ export async function GET(request: Request) {
   // not news yet, and a daily nudge about it is how people learn to ignore
   // the bot.
   const live = (tasks ?? []).filter((t) =>
-    t.due_date && t.due_date <= today && t.reminded_on !== today);
+    t.due_date && t.due_date <= today && t.reminded_on !== today
+    && t.assigned_to !== "Pankaj");
 
   let sent = 0;
   for (const [member, chat] of chats) {
@@ -66,7 +67,9 @@ export async function GET(request: Request) {
   }
 
   // The owner gets the overview, whoever it was sent to.
-  const owner = process.env.TELEGRAM_OWNER_CHAT_ID;
+  // Whoever is named here gets the overview. Their own linked chat is used,
+  // so there is no id to find and paste into the environment.
+  const owner = chats.get("Pankaj") ?? process.env.TELEGRAM_OWNER_CHAT_ID;
   if (owner) {
     const open = (tasks ?? []).length;
     const overdue = (tasks ?? []).filter((t) => t.due_date && t.due_date < today).length;

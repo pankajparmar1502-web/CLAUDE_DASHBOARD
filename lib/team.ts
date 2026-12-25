@@ -6,6 +6,7 @@
  * carries how it is actually said in the shop.
  */
 export const TEAM = [
+  { key: "Pankaj", label: "Pankaj" },
   { key: "Badal", label: "Badal" },
   { key: "Komal", label: "Komal ben" },
   { key: "Manasvi", label: "Manasvi" },
