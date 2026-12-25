@@ -1,5 +1,13 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { useSaveNote } from "@/components/ui/save-note";
+import { ATT_STATUSES } from "@/lib/attendance";
+import { istToday } from "@/lib/ist";
+import { deleteAttendance, saveAttendance } from "./actions";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
@@ -17,6 +25,17 @@ export type AttendanceRow = {
 export type MemberRow = { name: string; phone: string; salary_type: string; salary_rate: number };
 
 const WEIGHT: Record<string, number> = { Present: 1, "Half Day": 0.5, Absent: 0, Leave: 0 };
+
+type Draft = {
+  id?: string; staff_name: string; work_date: string; status: string;
+  in_time: string; out_time: string; note: string;
+};
+
+/** The 24-hour time an edit box wants, from the stamp the register holds. */
+const timeBox = (ts: string | null) =>
+  ts ? new Date(ts).toLocaleTimeString("en-GB", {
+    hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata",
+  }) : "";
 const clock = (ts: string | null) =>
   ts ? new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }) : "—";
 
@@ -24,6 +43,17 @@ export function AttendanceView(props: {
   rangeKey: RangeKey; from: string; to: string; records: AttendanceRow[]; team: MemberRow[];
 }) {
   const [tab, setTab] = useState<"days" | "salary">("days");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [, startTransition] = useTransition();
+  const router = useRouter();
+  const [note, setNote, flash] = useSaveNote();
+
+  const after = (r: { ok: boolean; message: string }) => {
+    setNote({ ok: r.ok, text: r.message });
+    if (r.ok) { setDraft(null); startTransition(() => router.refresh()); }
+  };
+  const run = (fn: () => Promise<{ ok: boolean; message: string }>) =>
+    startTransition(async () => after(await fn()));
 
   const summary = useMemo(() => {
     const m = new Map<string, { present: number; half: number; absent: number; leave: number; worked: number }>();
@@ -62,8 +92,55 @@ export function AttendanceView(props: {
       <PageHeader
         title="Attendance & Salary"
         subtitle={<DateRangePicker range={props.rangeKey} from={props.from} to={props.to} />}
-        actions={<ExportButtons build={exportTable} />}
+        actions={
+          <>
+            <Button size="sm" onClick={() => setDraft({
+              staff_name: props.team[0]?.name ?? "", work_date: istToday(),
+              status: "Present", in_time: "", out_time: "", note: "",
+            })}>
+              <Plus className="h-4 w-4" strokeWidth={2} /> Add entry
+            </Button>
+            <ExportButtons build={exportTable} />
+          </>
+        }
       />
+      {flash}
+      {note ? (
+        <div className={note.ok
+          ? "mb-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok"
+          : "mb-3 rounded-card bg-danger-bg px-3 py-2 text-[13px] text-danger"}>{note.text}</div>
+      ) : null}
+
+      {draft ? (
+        <div className="mb-4 space-y-2 rounded-card border border-ink-200 bg-ink-50 p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">
+            {draft.id ? "Correct this day" : "Add a day by hand"}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <Select value={draft.staff_name} disabled={Boolean(draft.id)}
+              onChange={(e) => setDraft({ ...draft, staff_name: e.target.value })}>
+              {props.team.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+            </Select>
+            <Input type="date" value={draft.work_date} disabled={Boolean(draft.id)}
+              onChange={(e) => setDraft({ ...draft, work_date: e.target.value })} />
+            <Select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+              {ATT_STATUSES.map((x) => <option key={x} value={x}>{x}</option>)}
+            </Select>
+            <Input type="time" value={draft.in_time} placeholder="In"
+              onChange={(e) => setDraft({ ...draft, in_time: e.target.value })} />
+            <Input type="time" value={draft.out_time} placeholder="Out"
+              onChange={(e) => setDraft({ ...draft, out_time: e.target.value })} />
+          </div>
+          <Input value={draft.note} placeholder="Why it was changed — late, half day, forgot to punch"
+            onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => run(() => saveAttendance(draft))}>Save</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+              <X className="h-4 w-4" strokeWidth={2} /> Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Team members" value={count(props.team.length)} />
@@ -80,7 +157,7 @@ export function AttendanceView(props: {
       {tab === "days" ? (
         <TableWrap>
           <Table>
-            <thead><tr><Th>Date</Th><Th>Staff</Th><Th>Status</Th><Th>In</Th><Th>Out</Th><Th>Entered</Th><Th>Note</Th></tr></thead>
+            <thead><tr><Th>Date</Th><Th>Staff</Th><Th>Status</Th><Th>In</Th><Th>Out</Th><Th>Entered</Th><Th>Note</Th><Th /></tr></thead>
             <tbody>
               {props.records.map((r) => (
                 <Tr key={r.id}>
@@ -96,9 +173,23 @@ export function AttendanceView(props: {
                   <Td className="tabular text-ink-600">{clock(r.out_at)}</Td>
                   <Td className="text-ink-600">{r.manual ? "Manual" : "Punch"}</Td>
                   <Td className="text-ink-600">{r.note || "—"}</Td>
+                  <Td className="whitespace-nowrap text-right">
+                    <Button size="sm" variant="ghost" title="Correct this day"
+                      onClick={() => setDraft({
+                        id: r.id, staff_name: r.staff_name, work_date: r.work_date,
+                        status: r.status, in_time: timeBox(r.in_at), out_time: timeBox(r.out_at),
+                        note: r.note ?? "",
+                      })}>
+                      <Pencil className="h-4 w-4" strokeWidth={1.75} />
+                    </Button>
+                    <Button size="sm" variant="ghost" title="Remove this row"
+                      onClick={() => run(() => deleteAttendance(r.id))}>
+                      <Trash2 className="h-4 w-4 text-danger" strokeWidth={1.75} />
+                    </Button>
+                  </Td>
                 </Tr>
               ))}
-              {!props.records.length ? <Empty colSpan={7}>No attendance recorded in this range.</Empty> : null}
+              {!props.records.length ? <Empty colSpan={8}>No attendance recorded in this range.</Empty> : null}
             </tbody>
           </Table>
         </TableWrap>
