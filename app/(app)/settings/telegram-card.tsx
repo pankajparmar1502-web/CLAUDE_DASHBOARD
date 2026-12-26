@@ -133,8 +133,15 @@ export function TelegramCard({ members }: { members: TelegramMember[] }) {
                       ? <><Check className="h-4 w-4 text-ok" strokeWidth={2} /> Copied</>
                       : <><Copy className="h-4 w-4" strokeWidth={1.75} /> Copy link</>}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() =>
-                    startTransition(async () => after(await makeTelegramCode(m.name)))}>
+                  {/* A new code kills the one already sent, which is how a
+                      link someone was given stops working. Worth a question. */}
+                  <Button size="sm" variant="ghost" title="Make a new code — the link already sent will stop working"
+                    onClick={() => {
+                      if (!window.confirm(
+                        `Make a new code for ${m.name}?\n\nThe link already sent to them will stop working.`
+                      )) return;
+                      startTransition(async () => after(await makeTelegramCode(m.name)));
+                    }}>
                     <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
                   </Button>
                 </>

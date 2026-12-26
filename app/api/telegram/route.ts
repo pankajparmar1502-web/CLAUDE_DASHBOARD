@@ -252,7 +252,7 @@ export async function POST(request: Request) {
     const name = await linkChat(chatId, code);
     await sendMessage(chatId, name
       ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /punch to punch in or out, /duty for responsibilities, /tasks for tasks, /tickets for open tickets, /note for today\u2019s note.`
-      : "That code is not right. Ask for a fresh one from the dashboard.");
+      : "That code is not right — it was probably replaced by a newer one. Ask for the current link and tap it again.");
     return ok();
   }
 
