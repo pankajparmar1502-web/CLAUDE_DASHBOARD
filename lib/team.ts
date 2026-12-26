@@ -29,6 +29,23 @@ export const TICKET_OWNERS: Record<string, string> = {
   "Return claim": "Manasvi",
 };
 
+/**
+ * Whose ticket a saved one is.
+ *
+ * The screen groups tickets before they are raised and knows the owner from
+ * the group it built. A row read back out of the table has only its kind and
+ * its wording, so the same split is worked out from those: anything about a
+ * flagged order is Badal's, every fee and claim is Manasvi's.
+ */
+export function ownerForTicket(kind: string | null, issue: string | null): string {
+  const text = issue ?? "";
+  if (kind === "SUSPICIOUS" || /^high risk/i.test(text)) return TICKET_OWNERS["High risk"];
+  if (/reverse shipping/i.test(text)) return TICKET_OWNERS["Reverse shipping"];
+  if (/commission/i.test(text)) return TICKET_OWNERS["Commission"];
+  if (/fixed fee/i.test(text)) return TICKET_OWNERS["Fixed fee"];
+  return TICKET_OWNERS["Return claim"];
+}
+
 export const FREQUENCIES = ["Daily", "Weekly", "Monthly", "Per order", "As needed"] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 

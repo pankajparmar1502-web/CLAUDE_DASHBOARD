@@ -5,6 +5,7 @@ import {
   telegramReady, webhookSecret,
 } from "@/lib/telegram";
 import { SHOP, distanceM } from "@/lib/attendance";
+import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { istToday, prettyDay } from "@/lib/ist";
 
@@ -37,13 +38,14 @@ type Update = {
 type Member = {
   name: string; telegram_chat_id: string | null;
   telegram_pending_task: string | null; telegram_pending_note: string | null;
+  telegram_pending_ticket: string | null; telegram_pending_ticket_mode: string | null;
 };
 
 const ok = () => NextResponse.json({ ok: true });
 
 async function memberByChat(chatId: string): Promise<Member | null> {
   const { data } = await db().from("team_members")
-    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note")
+    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode")
     .eq("telegram_chat_id", chatId)
     .maybeSingle<Member>();
   return data ?? null;
@@ -146,8 +148,36 @@ export async function POST(request: Request) {
     const member = await memberByChat(chatId);
     if (!member) { await answerCallback(cb.id, "This chat is not linked."); return ok(); }
 
-    const [action, taskId] = cb.data.split(":");
+    const [action, rowId] = cb.data.split(":");
     const d = db();
+
+    if (action === "tid" || action === "tnote" || action === "tclose") {
+      const { data: t } = await d.from("support_tickets")
+        .select<{ id: string; issue: string | null; status: string }>("id,issue,status")
+        .eq("id", rowId).maybeSingle();
+      if (!t) { await answerCallback(cb.id, "That ticket is gone."); return ok(); }
+
+      if (action === "tclose") {
+        await d.from("support_tickets")
+          .update({ status: "CLOSED", updated_at: new Date().toISOString() }).eq("id", rowId);
+        await answerCallback(cb.id, "Closed.");
+        await clearButtons(chatId, cb.message.message_id);
+        await sendMessage(chatId, `✅ Band kiya: <b>${esc(t.issue ?? "ticket")}</b>`);
+        return ok();
+      }
+
+      await d.from("team_members").update({
+        telegram_pending_ticket: rowId,
+        telegram_pending_ticket_mode: action === "tid" ? "id" : "note",
+      }).eq("name", member.name);
+      await answerCallback(cb.id, action === "tid" ? "Number likhiye." : "Note likhiye.");
+      await sendMessage(chatId, action === "tid"
+        ? `🎫 <b>${esc(t.issue ?? "Ticket")}</b>\n\nMarketplace ne jo ticket number diya hai wo likh dijiye.`
+        : `📝 <b>${esc(t.issue ?? "Ticket")}</b>\n\nKya hua, likh dijiye.`);
+      return ok();
+    }
+
+    const taskId = rowId;
 
     // The task is fetched before it is touched: a button lives on in the chat
     // long after the task has moved on, and pressing an old one should say so
@@ -209,7 +239,7 @@ export async function POST(request: Request) {
     }
     const name = await linkChat(chatId, code);
     await sendMessage(chatId, name
-      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /punch to punch in or out, /duty for your responsibilities, /tasks for open tasks, /note for today\u2019s note.`
+      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /punch to punch in or out, /duty for responsibilities, /tasks for tasks, /tickets for open tickets, /note for today\u2019s note.`
       : "That code is not right. Ask for a fresh one from the dashboard.");
     return ok();
   }
@@ -224,6 +254,18 @@ export async function POST(request: Request) {
     await sendLocationButton(chatId,
       "Punch karne ke liye neeche wala button dabaiye — Telegram location bhej dega.",
       "📍 Punch");
+    return ok();
+  }
+
+  if (text === "/tickets") {
+    const mine = byOwner(await readOpenTickets()).get(member.name) ?? [];
+    if (!mine.length) { await sendMessage(chatId, "Koi open ticket nahi. 🎉"); return ok(); }
+    const pending = mine.filter(needsNumber);
+    await sendMessage(chatId,
+      `<b>${mine.length} open ticket</b>${pending.length ? ` · ${pending.length} me number daalna baaki` : ""}`);
+    for (const t of (pending.length ? pending : mine).slice(0, 10)) {
+      await sendMessage(chatId, ticketLines(t), ticketButtons(t));
+    }
     return ok();
   }
 
@@ -249,6 +291,24 @@ export async function POST(request: Request) {
     if (!list.length) { await sendMessage(chatId, "Nothing open. 🎉"); return ok(); }
     await sendMessage(chatId, `<b>${list.length} open</b>`);
     for (const t of list) await sendMessage(chatId, taskLines(t), taskButtons(t.id));
+    return ok();
+  }
+
+  // A ticket number or a note, if one was asked for. This comes first: it is
+  // always the answer to a question the bot just asked.
+  if (member.telegram_pending_ticket) {
+    const id = member.telegram_pending_ticket;
+    const mode = member.telegram_pending_ticket_mode;
+    const patch = mode === "id"
+      ? { ticket_id: text, updated_at: new Date().toISOString() }
+      : { note: text, updated_at: new Date().toISOString() };
+    await d.from("support_tickets").update(patch).eq("id", id);
+    await d.from("team_members")
+      .update({ telegram_pending_ticket: null, telegram_pending_ticket_mode: null })
+      .eq("name", member.name);
+    await sendMessage(chatId, mode === "id"
+      ? `Ticket number <code>${esc(text)}</code> save ho gaya.`
+      : "Note save ho gaya.");
     return ok();
   }
 

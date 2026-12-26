@@ -3,6 +3,7 @@ import { db } from "@/lib/db-facade";
 import { istToday, prettyDay } from "@/lib/ist";
 import { esc, sendLocationButton, sendMessage, telegramReady } from "@/lib/telegram";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
+import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -57,6 +58,11 @@ export async function GET(request: Request) {
   const { data: members } = await d.from("team_members")
     .select<{ name: string; telegram_chat_id: string | null }[]>("name,telegram_chat_id");
 
+  // Tickets that were written down but never carried a number back. Those are
+  // the ones nobody can chase.
+  const openTickets = await readOpenTickets();
+  const ticketsFor = byOwner(openTickets);
+
   const { data: duties } = await d.from("team_responsibilities")
     .select<Duty[]>("member,title,frequency").order("member").order("sort_order");
 
@@ -98,6 +104,21 @@ export async function GET(request: Request) {
       ].join("\n"));
     }
 
+    // Tickets, before the tasks: a ticket with no number is work that has
+    // stalled, and it only takes one reply to unstick it.
+    const tickets = (ticketsFor.get(member) ?? []).filter(needsNumber);
+    const fresh = tickets.filter((t) => t.nudged_on !== today);
+    if (fresh.length) {
+      await sendMessage(chat,
+        `<b>${tickets.length} ticket</b> me abhi ticket number nahi hai`);
+      // A few a day, oldest first. Thirty at once is a wall nobody answers.
+      const batch = fresh.slice(0, 5);
+      for (const t of batch) await sendMessage(chat, ticketLines(t), ticketButtons(t));
+      await d.from("support_tickets").update({ nudged_on: today })
+        .in("id", batch.map((t) => t.id));
+      sent += batch.length;
+    }
+
     const mine = live.filter((t) => t.assigned_to === member);
     if (!mine.length) continue;
 
@@ -131,6 +152,7 @@ export async function GET(request: Request) {
       `<b>${prettyDay(today)}</b>`,
       `${open} open · ${overdue} overdue · ${sent} reminders sent`,
       `Punched in: ${present}${missing.length ? ` · baaki: ${esc(missing.join(", "))}` : ""}`,
+      `Tickets: ${openTickets.length} open · ${openTickets.filter(needsNumber).length} bina number ke`,
       unlinked.length ? `Not on Telegram: ${esc([...new Set(unlinked)].join(", "))}` : null,
     ].filter(Boolean).join("\n"));
   }
