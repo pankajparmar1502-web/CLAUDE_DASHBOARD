@@ -94,7 +94,7 @@ export function NotesCard({ notes }: { notes: DailyNote[] }) {
           </div>
         ) : (
           <p className="text-[12.5px] text-ink-500">
-            No notes yet. The bot asks everyone each evening at 7:30; whatever they write back lands here.
+            No notes yet. The bot asks everyone each evening at 6:00; whatever they write back lands here.
           </p>
         )}
       </CardBody>

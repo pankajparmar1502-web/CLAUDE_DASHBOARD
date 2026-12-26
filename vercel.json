@@ -1,6 +1,6 @@
 {
   "crons": [
     { "path": "/api/telegram/cron?slot=morning", "schedule": "30 3 * * *" },
-    { "path": "/api/telegram/cron?slot=evening", "schedule": "0 14 * * *" }
+    { "path": "/api/telegram/cron?slot=evening", "schedule": "30 12 * * *" }
   ]
 }
