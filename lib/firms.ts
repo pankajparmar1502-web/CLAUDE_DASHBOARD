@@ -9,6 +9,10 @@ const FIRMS: [RegExp, string][] = [
   [/green\s*[iu]\s*verse/i, "Greeniverse"],
 ];
 
+// Greeniverse is not here yet — its GSTIN has not been given. Until it is,
+// that firm is recognised by name and by the GV- file code only, which is
+// weaker: a label whose name block did not come through cleanly will fall
+// back to no firm rather than the wrong one.
 const GSTIN_FIRMS: Record<string, string> = {
   "24DHKPP2245A1ZO": "Baghban Mart",
   "24HJEPP1441Q2ZR": "Vrikshaaa",
@@ -41,6 +45,7 @@ const FIRM_CODES: [RegExp, string][] = [
   [/^kv[-_ ]/i, "Krishivanta"],
   [/^vk[-_ ]/i, "Vrikshaaa"],
   [/^vn[-_ ]/i, "Vanyora"],
+  [/^gv[-_ ]/i, "Greeniverse"],
 ];
 
 export function firmForFile(fileName: string, path: string[]): string | null {

@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlarmClock, Check, Copy, Ticket } from "lucide-react";
+import { AlarmClock, Check, Copy, Send, Ticket } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { pushOpenTickets } from "./actions";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { rupees } from "@/lib/utils";
@@ -324,6 +326,8 @@ function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
 
 export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: number }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [pushing, setPushing] = useState(false);
+  const [pushed, setPushed] = useState<string | null>(null);
   const [who, setWho] = useState("");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
@@ -375,7 +379,25 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
             Fees charged above the marketplace&rsquo;s own rate card, and orders flagged before dispatch
           </p>
         </div>
+        {/* The morning round sends a few a day. This is for clearing the
+            backlog in one go. */}
+        <Button
+          size="sm"
+          disabled={pushing}
+          title="Send every open ticket that has no number to whoever owns it"
+          onClick={async () => {
+            setPushing(true);
+            try { setPushed((await pushOpenTickets()).message); }
+            finally { setPushing(false); }
+          }}
+        >
+          <Send className={`h-4 w-4 ${pushing ? "animate-pulse" : ""}`} strokeWidth={1.75} />
+          {pushing ? "Sending…" : "Send on Telegram"}
+        </Button>
       </CardHeader>
+      {pushed ? (
+        <div className="mx-5 mt-3 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok">{pushed}</div>
+      ) : null}
 
       <CardBody>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">

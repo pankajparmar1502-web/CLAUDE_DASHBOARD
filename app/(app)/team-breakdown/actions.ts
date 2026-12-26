@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db-facade";
 import { announceTask } from "@/lib/task-notify";
-import { linkCode } from "@/lib/telegram";
+import { linkCode, sendMessage, telegramReady } from "@/lib/telegram";
+import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
 
 export type Result = { ok: boolean; message: string };
 
@@ -160,4 +161,47 @@ export async function unlinkTelegram(member: string): Promise<Result> {
   if (error) return { ok: false, message: error.message };
   revalidatePath("/settings");
   return { ok: true, message: "Disconnected." };
+}
+
+/**
+ * Push every open ticket that has no number to whoever owns it, now.
+ *
+ * The morning round does this a few at a time, so a backlog clears slowly.
+ * This is the button for when someone wants it cleared today.
+ */
+export async function pushOpenTickets(): Promise<Result> {
+  await requireStaff();
+  if (!telegramReady()) return { ok: false, message: "Telegram is not set up yet." };
+
+  const tickets = (await readOpenTickets()).filter(needsNumber);
+  if (!tickets.length) return { ok: true, message: "Every open ticket already has a number." };
+
+  const d = db();
+  const { data: members } = await d.from("team_members")
+    .select<{ name: string; telegram_chat_id: string | null }[]>("name,telegram_chat_id");
+  const chats = new Map((members ?? [])
+    .filter((m) => m.telegram_chat_id)
+    .map((m) => [m.name, m.telegram_chat_id as string]));
+
+  let sent = 0;
+  const notLinked = new Set<string>();
+  for (const [owner, list] of byOwner(tickets)) {
+    const chat = chats.get(owner);
+    if (!chat) { notLinked.add(owner); continue; }
+
+    await sendMessage(chat, `<b>${list.length} ticket${list.length === 1 ? "" : "s"}</b> waiting for a ticket number`);
+    // Ten at a time. A longer wall is one nobody answers.
+    const batch = list.slice(0, 10);
+    for (const t of batch) await sendMessage(chat, ticketLines(t), ticketButtons(t));
+    await d.from("support_tickets").update({ nudged_on: new Date().toISOString().slice(0, 10) })
+      .in("id", batch.map((t) => t.id));
+    sent += batch.length;
+  }
+
+  revalidatePath("/team-breakdown");
+  const missing = [...notLinked];
+  return {
+    ok: true,
+    message: `Sent ${sent} on Telegram.${missing.length ? ` ${missing.join(", ")} not linked yet.` : ""}`,
+  };
 }
