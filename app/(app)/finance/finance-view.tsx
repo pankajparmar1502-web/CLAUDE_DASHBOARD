@@ -5,6 +5,7 @@ import { ChevronRight, Minus, Pencil, Plus, Search, Trash2, TrendingDown, Trendi
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
+import { SyncSettlementButton } from "@/components/sync-settlement-button";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { UnderlineTabs } from "@/components/ui/tabs";
 import { useProductGroups, ProductName, PerSize } from "@/components/ui/product-group";
@@ -597,7 +598,14 @@ export function FinanceView(props: {
       <PageHeader
         title="Finance"
         subtitle={<>{prettyDay(props.from)} to {prettyDay(props.to)} &middot; INR</>}
-        actions={<ExportButtons build={exportTable} />}
+        actions={
+          <>
+            {/* The settlement figures are read off the payment files, so the
+                button that re-reads them belongs where they are looked at. */}
+            {tab === "settlements" ? <SyncSettlementButton label="Sync payment files" /> : null}
+            <ExportButtons build={exportTable} />
+          </>
+        }
       />
 
       <div className="mb-4"><DateRangePicker range={props.rangeKey} from={props.from} to={props.to} /></div>
