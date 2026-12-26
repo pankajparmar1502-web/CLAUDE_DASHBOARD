@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
  * reading as a row of loose buttons.
  */
 export function TabStrip<T extends string>({ tabs, value, onChange, className }: {
-  tabs: { value: T; label: React.ReactNode; count?: number }[];
+  tabs: { value: T; label: React.ReactNode; count?: number; sub?: string }[];
   value: T;
   onChange: (v: T) => void;
   className?: string;
@@ -44,6 +44,13 @@ export function TabStrip<T extends string>({ tabs, value, onChange, className }:
                 {t.count.toLocaleString("en-IN")}
               </span>
             )}
+            {/* A second, quieter figure for the same tab — the rows counted
+                another way, where one way alone would mislead. */}
+            {t.sub ? (
+              <span className={cn("text-[11px]", active ? "text-white/60" : "text-ink-400")}>
+                {t.sub}
+              </span>
+            ) : null}
           </button>
         );
       })}

@@ -141,12 +141,19 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
       (!account || r.account === account) &&
       (!category || r.category === category) &&
       (!q || r.sku.toLowerCase().includes(q) || (r.catalogId ?? "").toLowerCase().includes(q) || (r.product ?? "").toLowerCase().includes(q));
+    // The status picker applies to listed rows only: pending and mismatched
+    // SKUs have no Meesho status to filter on.
+    const listedRows = rows.filter((r) => inScope(r) && (!status || r.status === status));
     return {
-      listed: rows.filter(inScope).length,
+      listed: listedRows.length,
+      // One catalog carries several SKUs, so "69 blocked" and "48 blocked
+      // catalogs" are both true. Meesho blocks the catalog, not the SKU, so
+      // the second number is the one that says how much work there is.
+      listedCatalogs: new Set(listedRows.map((r) => r.catalogId).filter(Boolean)).size,
       pending: pending.filter(inScope).length,
       mismatch: mismatch.filter(inScope).length,
     };
-  }, [rows, pending, mismatch, account, category, query]);
+  }, [rows, pending, mismatch, account, category, query, status]);
 
   const statuses = useMemo(() => [...new Set(rows.map((r) => r.status))].sort(), [rows]);
   const live = rows.filter((r) => LIVE.includes(r.status)).length;
@@ -308,7 +315,12 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
             </div>
           </div>
           <TabStrip value={tab} onChange={setTab} tabs={[
-            { value: "listed", label: "Listed", count: tabCounts.listed },
+            {
+              value: "listed", label: "Listed", count: tabCounts.listed,
+              sub: tabCounts.listedCatalogs
+                ? `· ${tabCounts.listedCatalogs.toLocaleString("en-IN")} catalog${tabCounts.listedCatalogs === 1 ? "" : "s"}`
+                : undefined,
+            },
             { value: "pending", label: "Pending — not listed", count: tabCounts.pending },
             { value: "mismatch", label: "SKU mismatch", count: tabCounts.mismatch },
           ]} />
