@@ -1,6 +1,6 @@
 "use client";
-import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { Search, Store } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExportButtons } from "@/components/export-buttons";
 import { CatalogImport } from "./catalog-import";
@@ -10,6 +10,8 @@ import { TabStrip } from "@/components/ui/tabs";
 import { Input, Select } from "@/components/ui/input";
 import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { setShopOnly } from "../skus/actions";
 import { count, rupees } from "@/lib/utils";
 import { mapRawSku } from "../skus/actions";
 import { useRouter } from "next/navigation";
@@ -118,6 +120,10 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
   const [query, setQuery] = useState("");
 
   const mismatch = rows.filter((r) => r.mismatch);
+
+  const refresh = useRouter();
+  const [, startTransition] = useTransition();
+  const [marking, setMarking] = useState<string | null>(null);
 
   const source = tab === "pending" ? pending : tab === "mismatch" ? mismatch : rows;
   const filtered = useMemo(() => {
@@ -334,7 +340,7 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
 
       <TableWrap>
         <Table>
-          <thead><tr><Th>Seller account</Th><Th>SKU</Th><Th>Master SKU</Th><Th>Category</Th><Th>Status</Th><Th>Catalog ID</Th><Th className="text-right">Price</Th></tr></thead>
+          <thead><tr><Th>Seller account</Th><Th>SKU</Th><Th>Master SKU</Th><Th>Category</Th><Th>Status</Th><Th>Catalog ID</Th><Th className="text-right">Price</Th>{tab === "pending" ? <Th /> : null}</tr></thead>
           <tbody>
             {filtered.slice(0, 600).map((r) => (
               <Tr key={r.id}>
@@ -354,9 +360,33 @@ export function CatalogView({ platform, rows, pending, accounts, masterCodes }: 
                 </Td>
                 <Td className="sku text-[12px] text-ink-600">{r.catalogId || "—"}</Td>
                 <Td className="tabular text-right">{r.price == null ? "—" : rupees(r.price)}</Td>
+                {/* Marking it here is the point: a SKU is recognised as
+                    shop-only exactly when someone is reading down this list
+                    wondering why it has not been listed. */}
+                {tab === "pending" ? (
+                  <Td className="whitespace-nowrap text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Shop / B2B only — take it out of every pending list"
+                      disabled={marking === r.master}
+                      onClick={() => {
+                        if (!r.master) return;
+                        startTransition(async () => {
+                          setMarking(r.master as string);
+                          const res = await setShopOnly(r.master as string, true);
+                          setMarking(null);
+                          if (res.ok) refresh.refresh();
+                        });
+                      }}
+                    >
+                      <Store className="h-4 w-4" strokeWidth={1.75} /> Shop only
+                    </Button>
+                  </Td>
+                ) : null}
               </Tr>
             ))}
-            {!filtered.length ? <Empty colSpan={7} /> : null}
+            {!filtered.length ? <Empty colSpan={tab === "pending" ? 8 : 7} /> : null}
           </tbody>
         </Table>
       </TableWrap>
