@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getStaff } from "@/lib/auth";
 import { readConnection } from "@/lib/google";
 import { syncSettlements } from "@/lib/settlement-sync";
+import { pushFeeClaims } from "@/lib/claim-push";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -45,6 +46,12 @@ export async function POST(request: Request) {
     if (run.failed) parts.push(`${run.failed} failed`);
     if (run.remaining) parts.push(`${run.remaining} still waiting`);
 
+    // New lines mean new overcharges to question. Once the folder is caught
+    // up, not on every page of a long import.
+    let claims = 0;
+    if (!run.remaining && run.lines) claims = await pushFeeClaims();
+    if (claims) parts.push(`${claims} claim${claims === 1 ? "" : "s"} sent on Telegram`);
+
     return NextResponse.json({
       ok: true,
       summary: parts.join(", "),
@@ -54,6 +61,7 @@ export async function POST(request: Request) {
       duplicates: run.duplicates,
       failed: run.failed,
       outcomes: run.outcomes.slice(0, 20),
+      claimsSent: claims,
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Settlement sync failed.";
