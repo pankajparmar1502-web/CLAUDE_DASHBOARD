@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db-facade";
 import { istToday, prettyDay } from "@/lib/ist";
+import { SHARED, SHARED_LABEL } from "@/lib/team";
 import { esc, sendLocationButton, sendMessage, telegramReady } from "@/lib/telegram";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
@@ -97,11 +98,18 @@ export async function GET(request: Request) {
     // the special tasks sit on top of it.
     const standing = (duties ?? []).filter((r) =>
       r.member === member && dueToday(r.frequency, day));
-    if (standing.length) {
+    // Shared work goes to everyone, under its own heading — it is not theirs
+    // alone, and reading it as if it were makes the list feel longer than it is.
+    const shared = (duties ?? []).filter((r) =>
+      r.member === SHARED && dueToday(r.frequency, day));
+
+    if (standing.length || shared.length) {
       await sendMessage(chat, [
-        `<b>Aaj ki responsibility</b>`,
+        standing.length ? `<b>Aaj ki responsibility</b>` : null,
         ...standing.map((r, i) => `${i + 1}. ${esc(r.title)}`),
-      ].join("\n"));
+        shared.length ? `${standing.length ? "\n" : ""}<b>${SHARED_LABEL}</b>` : null,
+        ...shared.map((r) => `• ${esc(r.title)}`),
+      ].filter(Boolean).join("\n"));
     }
 
     // Tickets, before the tasks: a ticket with no number is work that has

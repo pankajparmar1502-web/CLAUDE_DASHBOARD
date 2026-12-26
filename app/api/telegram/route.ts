@@ -5,6 +5,7 @@ import {
   telegramReady, webhookSecret,
 } from "@/lib/telegram";
 import { SHOP, distanceM } from "@/lib/attendance";
+import { SHARED, SHARED_LABEL } from "@/lib/team";
 import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { istToday, prettyDay } from "@/lib/ist";
@@ -277,11 +278,17 @@ export async function POST(request: Request) {
 
   if (text === "/duty") {
     const { data: duties } = await d.from("team_responsibilities")
-      .select<{ title: string; frequency: string }[]>("title,frequency")
-      .eq("member", member.name).order("sort_order");
+      .select<{ member: string; title: string; frequency: string }[]>("member,title,frequency")
+      .in("member", [member.name, SHARED]).order("sort_order");
+    const mineDuties = (duties ?? []).filter((r) => r.member !== SHARED);
+    const sharedDuties = (duties ?? []).filter((r) => r.member === SHARED);
     await sendMessage(chatId, duties?.length
-      ? [`<b>Aapki responsibility</b>`,
-         ...duties.map((r, i) => `${i + 1}. ${esc(r.title)} <i>(${esc(r.frequency)})</i>`)].join("\n")
+      ? [
+          mineDuties.length ? `<b>Aapki responsibility</b>` : null,
+          ...mineDuties.map((r, i) => `${i + 1}. ${esc(r.title)} <i>(${esc(r.frequency)})</i>`),
+          sharedDuties.length ? `${mineDuties.length ? "\n" : ""}<b>${SHARED_LABEL}</b>` : null,
+          ...sharedDuties.map((r) => `• ${esc(r.title)} <i>(${esc(r.frequency)})</i>`),
+        ].filter(Boolean).join("\n")
       : "Abhi koi responsibility likhi nahi gayi hai.");
     return ok();
   }

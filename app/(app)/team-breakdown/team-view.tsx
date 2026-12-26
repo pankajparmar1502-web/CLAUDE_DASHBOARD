@@ -3,13 +3,13 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Boxes, ChevronDown, ClipboardList, Clock, Image as ImageIcon, IndianRupee,
-  MessageSquare, Pencil, Plus, Printer, Ticket, Trash2, Truck, X,
+  MessageSquare, Pencil, Plus, Printer, Ticket, Trash2, Truck, Users, X,
 } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { FREQUENCIES, TEAM, readMinutes, weeklyMinutes } from "@/lib/team";
+import { FREQUENCIES, SHARED, SHARED_LABEL, TEAM, readMinutes, weeklyMinutes } from "@/lib/team";
 import { deleteResponsibility, saveResponsibility } from "./actions";
 import { useSaveNote } from "@/components/ui/save-note";
 
@@ -54,6 +54,8 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [note, setNote, flash] = useSaveNote();
 
+  const shared = useMemo(() => rows.filter((r) => r.member === SHARED), [rows]);
+
   const byMember = useMemo(() => {
     const m = new Map<string, ResponsibilityRow[]>();
     for (const r of rows) m.set(r.member, [...(m.get(r.member) ?? []), r]);
@@ -97,6 +99,80 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
               );
             })}
           </div>
+        </CardBody>
+      </Card>
+
+      {/* Work that belongs to the whole shop. It sits above the people so it
+          is read first: it is what everyone is meant to be doing before
+          anyone's own list starts. */}
+      <Card className="mb-4 border-brand-200">
+        <CardHeader>
+          <div className="min-w-0">
+            <CardTitle>
+              <Users className="mr-1.5 inline h-4 w-4 text-brand-700" strokeWidth={1.75} /> {SHARED_LABEL}
+            </CardTitle>
+            <p className="mt-1 text-[12px] text-ink-500">
+              {shared.length
+                ? <>{shared.length} {shared.length === 1 ? "job" : "jobs"} the whole team carries together</>
+                : "Work that is nobody's alone — packing days, stock counts, the shop floor"}
+            </p>
+          </div>
+          <Button size="sm" onClick={() => setDraft({
+            member: SHARED, title: "", description: "", minutes: "", frequency: "Daily",
+          })}>
+            <Plus className="h-4 w-4" strokeWidth={2} /> Add
+          </Button>
+        </CardHeader>
+        <CardBody className="p-0">
+          {shared.length ? (
+            <ul className="divide-y divide-ink-100">
+              {shared.map((r) => (
+                <li key={r.id} className="group px-5 py-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <button type="button"
+                        onClick={() => setOpenRow(openRow === r.id ? null : r.id)}
+                        className="flex w-full items-center gap-2 text-left">
+                        <JobIcon title={r.title} />
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-900">
+                          {r.title}
+                        </span>
+                        {r.description ? (
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform ${openRow === r.id ? "rotate-180" : ""}`}
+                            strokeWidth={2} />
+                        ) : null}
+                      </button>
+                      {r.description && openRow === r.id ? (
+                        <p className="mt-1.5 whitespace-pre-wrap pl-7 text-[12px] leading-relaxed text-ink-600">
+                          {r.description}
+                        </p>
+                      ) : null}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-7">
+                        <Badge tone="neutral">{r.frequency}</Badge>
+                        {r.minutes != null ? <Badge tone="brand">{readMinutes(r.minutes)} a round</Badge> : null}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                      <Button size="icon" title="Edit" onClick={() => setDraft({
+                        id: r.id, member: r.member, title: r.title,
+                        description: r.description ?? "", minutes: r.minutes == null ? "" : String(r.minutes),
+                        frequency: r.frequency,
+                      })}><Pencil className="h-4 w-4" strokeWidth={1.75} /></Button>
+                      <Button size="icon" title="Remove" onClick={async () => {
+                        if (!window.confirm(`Remove "${r.title}" from everyone?`)) return;
+                        after(await deleteResponsibility(r.id));
+                      }}><Trash2 className="h-4 w-4" strokeWidth={1.75} /></Button>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-5 py-8 text-center text-[13px] text-ink-500">
+              Nothing shared yet. Use <strong>Add</strong> for the work everyone pitches into.
+            </p>
+          )}
         </CardBody>
       </Card>
 
@@ -223,7 +299,7 @@ export function TeamBreakdownView({ rows }: { rows: ResponsibilityRow[] }) {
       {draft ? (
         <DraftDialog
           draft={draft}
-          label={TEAM.find((t) => t.key === draft.member)?.label ?? draft.member}
+          label={draft.member === SHARED ? SHARED_LABEL : (TEAM.find((t) => t.key === draft.member)?.label ?? draft.member)}
           onChange={setDraft}
           onClose={() => setDraft(null)}
           onDone={after}

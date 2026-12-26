@@ -30,6 +30,17 @@ export const TICKET_OWNERS: Record<string, string> = {
 };
 
 /**
+ * Work nobody owns alone.
+ *
+ * Kept in the same table under one reserved name rather than a table of its
+ * own: it is the same kind of thing, and a second table would mean two
+ * places to look for the answer to "what is this person meant to be doing".
+ * The name is not a person, so it never appears as one of the cards.
+ */
+export const SHARED = "Team";
+export const SHARED_LABEL = "Sab milkar";
+
+/**
  * Whose ticket a saved one is.
  *
  * The screen groups tickets before they are raised and knows the owner from
