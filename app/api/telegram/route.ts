@@ -331,15 +331,19 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  // An evening note. Asked for once a day; anything written that evening is
-  // kept, not only the first message.
+  // An evening note. Everything written that day is kept, not only the first
+  // message — people remember things in pieces. The mark is good for that day
+  // alone, so tomorrow's "ok" does not land on yesterday's note.
   if (member.telegram_pending_note) {
-    await d.from("daily_notes").insert({
-      member: member.name, work_date: member.telegram_pending_note,
-      note: text, via: "telegram",
-    });
-    await sendMessage(chatId, "Note saved. Thank you 🙏");
-    return ok();
+    if (member.telegram_pending_note === istToday()) {
+      await d.from("daily_notes").insert({
+        member: member.name, work_date: member.telegram_pending_note,
+        note: text, via: "telegram",
+      });
+      await sendMessage(chatId, "Note saved. Thank you 🙏");
+      return ok();
+    }
+    await d.from("team_members").update({ telegram_pending_note: null }).eq("name", member.name);
   }
 
   await sendMessage(chatId, "Send /tasks to see what is open, or press <b>Update</b> on a task first.");
