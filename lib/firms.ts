@@ -6,6 +6,7 @@ const FIRMS: [RegExp, string][] = [
   [/baghban/i, "Baghban Mart"],
   [/evergreen/i, "Evergreen Agro And Gardening Mall"],
   [/van\s*[my]ora/i, "Vanyora"],
+  [/green\s*[iu]\s*verse/i, "Greeniverse"],
 ];
 
 const GSTIN_FIRMS: Record<string, string> = {
@@ -57,8 +58,8 @@ export function gstinForFirm(firm: string): string | null {
 export const isRetiredSeller = (text: string | null | undefined) => /green\s*hub\s*garden/i.test(text ?? "");
 
 /** Evergreen has no Meesho account. */
-export const MEESHO_FIRMS = ["Baghban Mart", "Vrikshaaa", "Krishivanta", "Vanyora"] as const;
-export const FLIPKART_FIRMS = ["Baghban Mart", "Vrikshaaa", "Krishivanta", "Vanyora", "Evergreen Agro And Gardening Mall"] as const;
+export const MEESHO_FIRMS = ["Baghban Mart", "Vrikshaaa", "Krishivanta", "Vanyora", "Greeniverse"] as const;
+export const FLIPKART_FIRMS = ["Baghban Mart", "Vrikshaaa", "Krishivanta", "Vanyora", "Greeniverse", "Evergreen Agro And Gardening Mall"] as const;
 export const AMAZON_FIRMS = FLIPKART_FIRMS;
 export const ORDER_FILE_FIRMS = { Meesho: MEESHO_FIRMS, Flipkart: FLIPKART_FIRMS, Amazon: AMAZON_FIRMS } as const;
 export type OrderFilePlatform = keyof typeof ORDER_FILE_FIRMS;

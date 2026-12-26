@@ -4,8 +4,11 @@ import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { payload } from "@/lib/rows";
 import { subCategoriesFor } from "@/lib/expenses";
+import { ALL_FIRMS } from "@/lib/firms";
 
-const FIRMS = ["Krishivanta", "Vrikshaa", "Evergreen Agro And Gardening Mall", "Baghban Mart", "Vanyora"];
+// One list, in lib/firms.ts. This copy had "Vrikshaa" where every row in the
+// database says "Vrikshaaa", so a payment from that firm was refused.
+const FIRMS: readonly string[] = ALL_FIRMS;
 const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
 const MODES = ["NEFT", "Credit Card", "GPay", "Other", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque"];
 

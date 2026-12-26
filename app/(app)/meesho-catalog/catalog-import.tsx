@@ -5,8 +5,9 @@ import { CheckCircle2, CircleAlert, FileSpreadsheet, Upload } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { parseCatalogGrid, type CatalogRow } from "@/lib/meesho-catalog-csv";
+import { MEESHO_FIRMS } from "@/lib/firms";
 
-const FIRMS = ["Baghban Mart", "Krishivanta", "Vanyora", "Vrikshaaa"];
+const FIRMS: readonly string[] = MEESHO_FIRMS;
 const BATCH = 400;
 
 /**

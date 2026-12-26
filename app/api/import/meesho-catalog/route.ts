@@ -3,11 +3,12 @@ import { getStaff } from "@/lib/auth";
 import { db } from "@/lib/db-facade";
 import { payload } from "@/lib/rows";
 import type { CatalogRow } from "@/lib/meesho-catalog-csv";
+import { MEESHO_FIRMS } from "@/lib/firms";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-const FIRMS = ["Baghban Mart", "Krishivanta", "Vanyora", "Vrikshaaa"];
+const FIRMS: readonly string[] = MEESHO_FIRMS;
 
 type Body = { firm?: string; rows?: CatalogRow[] };
 
