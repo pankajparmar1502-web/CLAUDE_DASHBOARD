@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getStaff } from "@/lib/auth";
 import { readConnection } from "@/lib/google";
 import { runAnalysis } from "@/lib/pipeline";
+import { pushFlagged } from "@/lib/risk-notify";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -38,6 +39,13 @@ export async function POST(request: Request) {
     `${run.files_processed} file${run.files_processed === 1 ? "" : "s"} read`,
     `${run.orders_new} new order${run.orders_new === 1 ? "" : "s"}`,
   ];
+  // A flagged order is only worth reporting on its dispatch day, so the
+  // moment the labels land is the moment to say so. Once the folder is caught
+  // up, not on every page of a long sync.
+  let flagged = 0;
+  if (!run.driveRemaining && run.orders_new) flagged = await pushFlagged();
+  if (flagged) parts.push(`${flagged} flagged sent on Telegram`);
+
   if (run.files_failed) parts.push(`${run.files_failed} failed`);
   if (run.files_duplicate) parts.push(`${run.files_duplicate} already seen`);
   if (run.driveRemaining) parts.push(`${run.driveRemaining} still waiting`);
@@ -50,6 +58,7 @@ export async function POST(request: Request) {
     failed: run.files_failed,
     orders: run.orders_new,
     risk: { red: run.red, yellow: run.yellow, green: run.green },
+    flaggedSent: flagged,
     errors: run.errors.slice(0, 5),
   });
 }

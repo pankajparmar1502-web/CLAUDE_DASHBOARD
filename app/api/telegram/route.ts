@@ -7,6 +7,8 @@ import {
 import { SHOP, distanceM } from "@/lib/attendance";
 import { SHARED, SHARED_LABEL } from "@/lib/team";
 import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
+import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
+import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { istToday, prettyDay } from "@/lib/ist";
 
@@ -152,6 +154,15 @@ export async function POST(request: Request) {
     const [action, rowId] = cb.data.split(":");
     const d = db();
 
+    if (action === "rrisk") {
+      await d.from("team_members").update({
+        telegram_pending_ticket: rowId, telegram_pending_ticket_mode: "risk",
+      }).eq("name", member.name);
+      await answerCallback(cb.id, "Send the ticket number.");
+      await sendMessage(chatId, "🎫 Send the ticket number the marketplace gave you.");
+      return ok();
+    }
+
     if (action === "tid" || action === "tnote" || action === "tclose") {
       const { data: t } = await d.from("support_tickets")
         .select<{ id: string; issue: string | null; status: string }>("id,issue,status")
@@ -258,6 +269,14 @@ export async function POST(request: Request) {
     return ok();
   }
 
+  if (text === "/flagged") {
+    const list = await unreportedFlagged();
+    if (!list.length) { await sendMessage(chatId, "No flagged orders waiting. 🎉"); return ok(); }
+    await sendMessage(chatId, `<b>${list.length} flagged order${list.length === 1 ? "" : "s"}</b> not reported yet`);
+    for (const o of list.slice(0, 10)) await sendMessage(chatId, flaggedLines(o), flaggedButtons(o));
+    return ok();
+  }
+
   if (text === "/tickets") {
     const mine = byOwner(await readOpenTickets()).get(member.name) ?? [];
     if (!mine.length) { await sendMessage(chatId, "No open tickets. 🎉"); return ok(); }
@@ -306,6 +325,33 @@ export async function POST(request: Request) {
   if (member.telegram_pending_ticket) {
     const id = member.telegram_pending_ticket;
     const mode = member.telegram_pending_ticket_mode;
+    if (mode === "risk") {
+      // No ticket row exists yet for a flagged order: reporting it is what
+      // creates one, and the number is the proof it was reported.
+      const { data: o } = await d.from("orders")
+        .select<{ order_number: string | null; marketplace: string | null; firm: string | null; risk_reasons: unknown }>(
+          "order_number,marketplace,firm,risk_reasons").eq("id", id).maybeSingle();
+      const now = new Date().toISOString();
+      await d.from("support_tickets").insert({
+        ticket_date: now.slice(0, 10),
+        platform: o?.marketplace ?? null,
+        seller: o?.firm ?? null,
+        issue: "Other Suspicious Activity",
+        order_number: o?.order_number ?? null,
+        note: riskIssue("RED", o?.risk_reasons),
+        ticket_kind: "SUSPICIOUS",
+        claim_key: "high_risk",
+        ticket_id: text,
+        status: "OPEN",
+      });
+      await d.from("team_members")
+        .update({ telegram_pending_ticket: null, telegram_pending_ticket_mode: null })
+        .eq("name", member.name);
+      await sendMessage(chatId,
+        `Recorded. Order <code>${esc(o?.order_number ?? "")}</code> · ticket <code>${esc(text)}</code>`);
+      return ok();
+    }
+
     const patch = mode === "id"
       ? { ticket_id: text, updated_at: new Date().toISOString() }
       : { note: text, updated_at: new Date().toISOString() };
