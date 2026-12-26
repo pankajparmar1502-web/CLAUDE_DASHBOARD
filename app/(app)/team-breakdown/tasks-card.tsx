@@ -47,7 +47,7 @@ function taskText(t: TaskRow, thread: TaskUpdateRow[]): string {
     lines.push("", "*Updates*");
     for (const u of thread) lines.push(`• ${prettyDay(u.created_at.slice(0, 10))} — ${u.note}`);
   }
-  lines.push("", "Update dashboard me likh dena.");
+  lines.push("", "Write any update on the dashboard.");
   return lines.join("\n");
 }
 

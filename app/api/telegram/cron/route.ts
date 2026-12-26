@@ -90,7 +90,7 @@ export async function GET(request: Request) {
   for (const [member, chat] of chats) {
     if (!alreadyIn.has(member)) {
       await sendLocationButton(chat,
-        "<b>Good morning</b>\n\nDukaan pahunch kar neeche wala button dabaiye.",
+        "<b>Good morning</b>\n\nPress the button below once you reach the shop.",
         "📍 Punch");
     }
 
@@ -105,7 +105,7 @@ export async function GET(request: Request) {
 
     if (standing.length || shared.length) {
       await sendMessage(chat, [
-        standing.length ? `<b>Aaj ki responsibility</b>` : null,
+        standing.length ? `<b>Today\u2019s responsibilities</b>` : null,
         ...standing.map((r, i) => `${i + 1}. ${esc(r.title)}`),
         shared.length ? `${standing.length ? "\n" : ""}<b>${SHARED_LABEL}</b>` : null,
         ...shared.map((r) => `• ${esc(r.title)}`),
@@ -118,7 +118,7 @@ export async function GET(request: Request) {
     const fresh = tickets.filter((t) => t.nudged_on !== today);
     if (fresh.length) {
       await sendMessage(chat,
-        `<b>${tickets.length} ticket</b> me abhi ticket number nahi hai`);
+        `<b>${tickets.length} ticket${tickets.length === 1 ? "" : "s"}</b> with no ticket number yet`);
       // A few a day, oldest first. Thirty at once is a wall nobody answers.
       const batch = fresh.slice(0, 5);
       for (const t of batch) await sendMessage(chat, ticketLines(t), ticketButtons(t));
@@ -159,8 +159,8 @@ export async function GET(request: Request) {
     await sendMessage(owner, [
       `<b>${prettyDay(today)}</b>`,
       `${open} open · ${overdue} overdue · ${sent} reminders sent`,
-      `Punched in: ${present}${missing.length ? ` · baaki: ${esc(missing.join(", "))}` : ""}`,
-      `Tickets: ${openTickets.length} open · ${openTickets.filter(needsNumber).length} bina number ke`,
+      `Punched in: ${present}${missing.length ? ` · still to punch: ${esc(missing.join(", "))}` : ""}`,
+      `Tickets: ${openTickets.length} open · ${openTickets.filter(needsNumber).length} with no number`,
       unlinked.length ? `Not on Telegram: ${esc([...new Set(unlinked)].join(", "))}` : null,
     ].filter(Boolean).join("\n"));
   }
@@ -186,11 +186,11 @@ async function evening(d: ReturnType<typeof db>, today: string) {
   for (const m of linked) {
     if (owing.has(m.name)) {
       await sendLocationButton(m.telegram_chat_id as string,
-        "Nikalne se pehle punch out kar dijiye.", "📍 Punch");
+        "Punch out before you leave.", "📍 Punch");
     }
     await d.from("team_members").update({ telegram_pending_note: today }).eq("name", m.name);
     await sendMessage(m.telegram_chat_id as string,
-      "<b>Aaj ka note</b>\n\nAaj kya kaam hua, kya reh gaya, koi dikkat aayi? Seedha yahin likh dijiye.");
+      "<b>Today\u2019s note</b>\n\nWhat got done, what is left, anything that went wrong? Write it here.");
     asked += 1;
   }
   return NextResponse.json({ asked });

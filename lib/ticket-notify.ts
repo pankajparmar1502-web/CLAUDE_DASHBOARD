@@ -37,18 +37,18 @@ export function ticketLines(t: OpenTicket): string {
     `<b>${esc(t.issue ?? "Ticket")}</b>`,
     t.order_number ? `Order: <code>${esc(t.order_number)}</code>` : null,
     where ? esc(where) : null,
-    t.ticket_date ? `Likha gaya: ${prettyDay(t.ticket_date)}` : null,
-    t.ticket_id ? `Ticket no: <code>${esc(t.ticket_id)}</code>` : "<i>Ticket number abhi nahi hai</i>",
+    t.ticket_date ? `Written down: ${prettyDay(t.ticket_date)}` : null,
+    t.ticket_id ? `Ticket no: <code>${esc(t.ticket_id)}</code>` : "<i>No ticket number yet</i>",
     t.note ? `\n${esc(t.note)}` : null,
   ].filter(Boolean).join("\n");
 }
 
 export function ticketButtons(t: OpenTicket) {
   return [[
-    { text: needsNumber(t) ? "🎫 Number daalein" : "🎫 Number badlein", callback_data: `tid:${t.id}` },
+    { text: needsNumber(t) ? "🎫 Add number" : "🎫 Change number", callback_data: `tid:${t.id}` },
     { text: "📝 Note", callback_data: `tnote:${t.id}` },
   ], [
-    { text: "✅ Ho gaya", callback_data: `tclose:${t.id}` },
+    { text: "✅ Done", callback_data: `tclose:${t.id}` },
   ]];
 }
 

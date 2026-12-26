@@ -93,7 +93,7 @@ async function punch(
   const dist = distanceM(lat, lng, SHOP.lat, SHOP.lng);
   if (dist > SHOP.radiusM) {
     await sendMessage(chatId,
-      `Aap dukaan se lagbhag <b>${dist} m</b> door hain. Pahunch kar punch kijiye.`);
+      `You are about <b>${dist} m</b> from the shop. Punch once you have arrived.`);
     return;
   }
 
@@ -113,20 +113,20 @@ async function punch(
         in_at: now, in_distance_m: dist, status: "Present",
       });
     }
-    await sendMessage(chatId, `✅ <b>Punch in — ${clock(now)}</b>\nDukaan se ${dist} m. Aaj ka din shuru.`);
+    await sendMessage(chatId, `✅ <b>Punch in — ${clock(now)}</b>\n${dist} m from the shop. Have a good day.`);
     return;
   }
 
   if (row.out_at) {
     await sendMessage(chatId,
-      `Aaj ka punch pehle hi ho chuka hai.\nIn ${clock(row.in_at)} · Out ${clock(row.out_at)}`);
+      `Today is already punched.\nIn ${clock(row.in_at)} · Out ${clock(row.out_at)}`);
     return;
   }
 
   await d.from("staff_attendance").update({ out_at: now, out_distance_m: dist }).eq("id", row.id);
   const mins = Math.round((Date.parse(now) - Date.parse(row.in_at)) / 60000);
   const worked = mins < 60 ? `${mins} m` : `${Math.floor(mins / 60)} h ${mins % 60} m`;
-  await sendMessage(chatId, `👋 <b>Punch out — ${clock(now)}</b>\nAaj ${worked} kaam hua. Shukriya.`);
+  await sendMessage(chatId, `👋 <b>Punch out — ${clock(now)}</b>\n${worked} worked today. Thank you.`);
 }
 
 export async function POST(request: Request) {
@@ -163,7 +163,7 @@ export async function POST(request: Request) {
           .update({ status: "CLOSED", updated_at: new Date().toISOString() }).eq("id", rowId);
         await answerCallback(cb.id, "Closed.");
         await clearButtons(chatId, cb.message.message_id);
-        await sendMessage(chatId, `✅ Band kiya: <b>${esc(t.issue ?? "ticket")}</b>`);
+        await sendMessage(chatId, `✅ Closed: <b>${esc(t.issue ?? "ticket")}</b>`);
         return ok();
       }
 
@@ -173,8 +173,8 @@ export async function POST(request: Request) {
       }).eq("name", member.name);
       await answerCallback(cb.id, action === "tid" ? "Number likhiye." : "Note likhiye.");
       await sendMessage(chatId, action === "tid"
-        ? `🎫 <b>${esc(t.issue ?? "Ticket")}</b>\n\nMarketplace ne jo ticket number diya hai wo likh dijiye.`
-        : `📝 <b>${esc(t.issue ?? "Ticket")}</b>\n\nKya hua, likh dijiye.`);
+        ? `🎫 <b>${esc(t.issue ?? "Ticket")}</b>\n\nSend the ticket number the marketplace gave you.`
+        : `📝 <b>${esc(t.issue ?? "Ticket")}</b>\n\nWrite what happened.`);
       return ok();
     }
 
@@ -253,17 +253,17 @@ export async function POST(request: Request) {
 
   if (text === "/punch") {
     await sendLocationButton(chatId,
-      "Punch karne ke liye neeche wala button dabaiye — Telegram location bhej dega.",
+      "Press the button below to punch — Telegram will send your location.",
       "📍 Punch");
     return ok();
   }
 
   if (text === "/tickets") {
     const mine = byOwner(await readOpenTickets()).get(member.name) ?? [];
-    if (!mine.length) { await sendMessage(chatId, "Koi open ticket nahi. 🎉"); return ok(); }
+    if (!mine.length) { await sendMessage(chatId, "No open tickets. 🎉"); return ok(); }
     const pending = mine.filter(needsNumber);
     await sendMessage(chatId,
-      `<b>${mine.length} open ticket</b>${pending.length ? ` · ${pending.length} me number daalna baaki` : ""}`);
+      `<b>${mine.length} open ticket</b>${pending.length ? ` · ${pending.length} with no number yet` : ""}`);
     for (const t of (pending.length ? pending : mine).slice(0, 10)) {
       await sendMessage(chatId, ticketLines(t), ticketButtons(t));
     }
@@ -272,7 +272,7 @@ export async function POST(request: Request) {
 
   if (text === "/note") {
     await d.from("team_members").update({ telegram_pending_note: istToday() }).eq("name", member.name);
-    await sendMessage(chatId, "Likhiye — aaj ka note aapke naam se save ho jayega.");
+    await sendMessage(chatId, "Go ahead — today\u2019s note will be saved under your name.");
     return ok();
   }
 
@@ -284,12 +284,12 @@ export async function POST(request: Request) {
     const sharedDuties = (duties ?? []).filter((r) => r.member === SHARED);
     await sendMessage(chatId, duties?.length
       ? [
-          mineDuties.length ? `<b>Aapki responsibility</b>` : null,
+          mineDuties.length ? `<b>Your responsibilities</b>` : null,
           ...mineDuties.map((r, i) => `${i + 1}. ${esc(r.title)} <i>(${esc(r.frequency)})</i>`),
           sharedDuties.length ? `${mineDuties.length ? "\n" : ""}<b>${SHARED_LABEL}</b>` : null,
           ...sharedDuties.map((r) => `• ${esc(r.title)} <i>(${esc(r.frequency)})</i>`),
         ].filter(Boolean).join("\n")
-      : "Abhi koi responsibility likhi nahi gayi hai.");
+      : "No responsibilities written down yet.");
     return ok();
   }
 
@@ -314,8 +314,8 @@ export async function POST(request: Request) {
       .update({ telegram_pending_ticket: null, telegram_pending_ticket_mode: null })
       .eq("name", member.name);
     await sendMessage(chatId, mode === "id"
-      ? `Ticket number <code>${esc(text)}</code> save ho gaya.`
-      : "Note save ho gaya.");
+      ? `Ticket number <code>${esc(text)}</code> saved.`
+      : "Note saved.");
     return ok();
   }
 
@@ -338,7 +338,7 @@ export async function POST(request: Request) {
       member: member.name, work_date: member.telegram_pending_note,
       note: text, via: "telegram",
     });
-    await sendMessage(chatId, "Note likh liya. Shukriya 🙏");
+    await sendMessage(chatId, "Note saved. Thank you 🙏");
     return ok();
   }
 

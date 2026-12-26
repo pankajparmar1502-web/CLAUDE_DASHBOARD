@@ -38,7 +38,7 @@ export const TICKET_OWNERS: Record<string, string> = {
  * The name is not a person, so it never appears as one of the cards.
  */
 export const SHARED = "Team";
-export const SHARED_LABEL = "Sab milkar";
+export const SHARED_LABEL = "Everyone together";
 
 /**
  * Whose ticket a saved one is.
