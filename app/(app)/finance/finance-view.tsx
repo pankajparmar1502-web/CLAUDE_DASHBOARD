@@ -25,7 +25,7 @@ import { applyCategoryMargin, decideExpense, deleteExpense, saveExpense, savePri
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
 import { OrderLookup } from "./order-lookup";
-import { subCategoriesFor } from "@/lib/expenses";
+import { isPersonal, subCategoriesFor } from "@/lib/expenses";
 
 /** The settlement components a card can open. */
 export type PayoutPart =
@@ -337,14 +337,14 @@ export function FinanceView(props: {
   const slice = expenseSlice;
   const inSlice = (e: ExpenseRow) =>
     slice === "purchase" ? e.category === "Purchase"
-    : slice === "personal" ? e.category === "Personal"
-    : slice === "business" ? e.category !== "Purchase" && e.category !== "Personal"
+    : slice === "personal" ? isPersonal(e.category)
+    : slice === "business" ? e.category !== "Purchase" && !isPersonal(e.category)
     : true;
   const shownExpenses = expenses.filter(inSlice);
 
   const purchaseTotal = sumOf((e) => e.category === "Purchase");
-  const personalTotal = sumOf((e) => e.category === "Personal");
-  const runningEntries = expenses.filter((e) => e.category !== "Purchase" && e.category !== "Personal");
+  const personalTotal = sumOf((e) => isPersonal(e.category));
+  const runningEntries = expenses.filter((e) => e.category !== "Purchase" && !isPersonal(e.category));
   const runningTotal = expenseTotal - purchaseTotal - personalTotal;
   const byCategory = useMemo(() => {
     const m = new Map<string, number>();
@@ -688,7 +688,7 @@ export function FinanceView(props: {
               selected={slice === "purchase"}
               onClick={() => setExpenseSlice(slice === "purchase" ? "all" : "purchase")} />
             <StatCard label="Personal" value={rupees(personalTotal)}
-              caption={`${count(expenses.filter((e) => e.category === "Personal").length)} entries · not a business cost`}
+              caption={`${count(expenses.filter((e) => isPersonal(e.category)).length)} entries · personal and repayment`}
               selected={slice === "personal"}
               onClick={() => setExpenseSlice(slice === "personal" ? "all" : "personal")} />
             <StatCard label="Everything together" value={rupees(expenseTotal)}
