@@ -21,16 +21,16 @@ import { rupees } from "./utils";
  * The categories, each with the short words someone would actually type.
  * Nobody writes "Courier / Freight Charges" on a phone.
  */
-const CATEGORIES: { name: string; words: string[] }[] = [
-  { name: "Purchase", words: ["purchase", "buy", "stock", "goods"] },
-  { name: "Packaging Material", words: ["packaging", "packing", "pack", "tape", "box"] },
-  { name: "Courier / Freight Charges", words: ["courier", "freight", "transport", "delivery"] },
-  { name: "Fuel", words: ["fuel", "petrol", "diesel", "gas"] },
-  { name: "Staff Salary & Expenses", words: ["salary", "staff", "wages", "labour", "tea", "food"] },
-  { name: "Maintenance & Repairs", words: ["maintenance", "repair", "service", "fix"] },
-  { name: "Repayment", words: ["repayment", "loan", "emi", "repay"] },
-  { name: "One Time Capital Cost", words: ["capital", "asset", "machine", "furniture"] },
-  { name: "Personal", words: ["personal", "self"] },
+const CATEGORIES: { name: string; short: string; words: string[] }[] = [
+  { name: "Purchase", short: "Purchase", words: ["purchase", "buy", "stock", "goods"] },
+  { name: "Packaging Material", short: "Packaging", words: ["packaging", "packing", "pack", "tape", "box"] },
+  { name: "Courier / Freight Charges", short: "Courier", words: ["courier", "freight", "transport", "delivery"] },
+  { name: "Fuel", short: "Fuel", words: ["fuel", "petrol", "diesel", "gas"] },
+  { name: "Staff Salary & Expenses", short: "Staff & food", words: ["salary", "staff", "wages", "labour", "tea", "food"] },
+  { name: "Maintenance & Repairs", short: "Repairs", words: ["maintenance", "repair", "service", "fix"] },
+  { name: "Repayment", short: "Repayment", words: ["repayment", "loan", "emi", "repay"] },
+  { name: "One Time Capital Cost", short: "Capital", words: ["capital", "asset", "machine", "furniture"] },
+  { name: "Personal", short: "Personal", words: ["personal", "self"] },
 ];
 
 const MODES: { name: string; words: string[] }[] = [
@@ -263,7 +263,13 @@ async function oneExpense(member: string, chat: string, firm: string, text: stri
     return;
   }
 
-  const category = matchOne(CATEGORIES, parts[1] ?? "");
+  // The second field first, then any word in the line. Somebody writing
+  // "535 miscellaneous for food staff sunday" has said what it was for — just
+  // not in the slot the format asks for, and refusing that is pedantry.
+  const category = matchOne(CATEGORIES, parts[1] ?? "")
+    ?? parts.slice(1).join(" ").split(/\s+/).map((w) => matchOne(CATEGORIES, w)).find(Boolean)
+    ?? null;
+
   if (!category) {
     // Repeating the instructions is what traps someone who has already read
     // them. Keep the amount, and offer the categories as buttons instead.
@@ -274,9 +280,9 @@ async function oneExpense(member: string, chat: string, firm: string, text: stri
     });
     await sendMessage(chat,
       parts[1]
-        ? `<b>${rupees(amount)}</b> — I could not tell what <b>${esc(parts[1])}</b> is. Tap one:`
-        : `<b>${rupees(amount)}</b> — what was it for?`,
-      pairs(CATEGORIES.map((c) => c.name), "xcat"));
+        ? `<b>${rupees(amount)}</b> — I could not tell what <b>${esc(parts[1])}</b> is.\n\n👇 Tap the kind of spend:`
+        : `<b>${rupees(amount)}</b>\n\n👇 Tap the kind of spend:`,
+      pairs(CATEGORIES.map((c) => c.short), "xcat"));
     return;
   }
 
