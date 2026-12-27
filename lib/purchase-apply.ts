@@ -7,6 +7,7 @@
  * meaning anything.
  */
 import { db } from "./db-facade";
+import { comparableSize } from "./product-groups";
 
 export type PurchaseLine = {
   sku: string;
@@ -61,6 +62,23 @@ async function itemFor(sku: string, openingStock: number | null, day: string): P
 }
 
 /**
+ * A line may name a group instead of one SKU.
+ *
+ * Stock is bought the way it arrives — a bundle of moss sticks, a sack of
+ * cocopeat — and only later packed into the sizes that are sold. Holding it
+ * at the pack level would mean guessing, at the moment of purchase, how many
+ * 2s and how many 10s it will become.
+ *
+ * So the quantity is in single units, and each size in the group is linked to
+ * the same stock with how many units it takes.
+ */
+async function membersOf(group: string): Promise<{ code: string; size: number }[]> {
+  const { data } = await db().from("master_skus")
+    .select<{ code: string }[]>("code").eq("product_group", group);
+  return (data ?? []).map((m) => ({ code: m.code, size: comparableSize(m.code) ?? 1 }));
+}
+
+/**
  * Apply every line of a purchase: stock in, and the rate it came in at.
  *
  * Returns what was done, so the screen can say it rather than claim it.
@@ -77,8 +95,11 @@ export async function applyPurchase(expenseId: string, day: string): Promise<{
   const started: string[] = [];
 
   for (const line of lines ?? []) {
+    const members = await membersOf(line.sku);
+    const isGroup = members.length > 0;
+
     const { data: had } = await d.from("inventory_sku_links")
-      .select<{ item_id: string }>("item_id").eq("sku", line.sku).maybeSingle();
+      .select<{ item_id: string }>("item_id").eq("sku", isGroup ? members[0].code : line.sku).maybeSingle();
     const isNew = !had?.item_id;
 
     const itemId = await itemFor(line.sku, line.opening_stock, day);
@@ -89,16 +110,28 @@ export async function applyPurchase(expenseId: string, day: string): Promise<{
       });
       stocked += 1;
       if (isNew) started.push(line.sku);
+
+      // Every size in the group draws on the same stock, each taking as many
+      // units as its own pack holds.
+      for (const m of members) {
+        await d.from("inventory_sku_links")
+          .upsert({ sku: m.code, item_id: itemId, qty_per_unit: m.size }, { onConflict: "sku,item_id" });
+      }
     }
 
     // The rate is only written when it was given: a blank box means "unchanged",
     // not "zero", and zeroing a cost silently would break every price built
     // on it.
-    const patch: Record<string, number> = {};
-    if (line.purchase_price != null) patch.purchase_cost = Number(line.purchase_price);
-    if (line.transport != null) patch.transport_cost = Number(line.transport);
-    if (Object.keys(patch).length) {
-      await d.from("sku_pricing").upsert({ sku: line.sku, ...patch }, { onConflict: "sku" });
+    //
+    // For a group the rate is per single unit, so each size costs what its
+    // own pack holds — the figure nobody wants to work out five times by hand.
+    const targets = isGroup ? members : [{ code: line.sku, size: 1 }];
+    for (const t of targets) {
+      const patch: Record<string, number> = {};
+      if (line.purchase_price != null) patch.purchase_cost = Number(line.purchase_price) * t.size;
+      if (line.transport != null) patch.transport_cost = Number(line.transport) * t.size;
+      if (!Object.keys(patch).length) continue;
+      await d.from("sku_pricing").upsert({ sku: t.code, ...patch }, { onConflict: "sku" });
       priced += 1;
     }
   }

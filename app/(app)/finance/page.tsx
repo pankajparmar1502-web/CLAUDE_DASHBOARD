@@ -592,9 +592,20 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   // Which SKUs a purchase may name, and which of them anyone is counting yet.
   const { data: trackedLinks } = await supabase.from("inventory_sku_links").select("sku");
   const tracked = new Set(((trackedLinks ?? []) as { sku: string }[]).map((l) => l.sku));
-  const purchaseSkus: PurchaseSku[] = masters
-    .map((m) => ({ code: m.code, tracked: tracked.has(m.code) }))
-    .sort((a, b) => a.code.localeCompare(b.code));
+  // Groups come first: loose stock is what actually arrives, and the sizes
+  // are cut from it afterwards.
+  const groups = new Map<string, number>();
+  for (const m of masters) {
+    if (!m.product_group) continue;
+    groups.set(m.product_group, (groups.get(m.product_group) ?? 0) + 1);
+  }
+
+  const purchaseSkus: PurchaseSku[] = [
+    ...[...groups.entries()]
+      .filter(([, n]) => n > 1)
+      .map(([code, n]) => ({ code, tracked: tracked.has(code), group: true, sizes: n })),
+    ...masters.map((m) => ({ code: m.code, tracked: tracked.has(m.code), group: false, sizes: 0 })),
+  ].sort((a, b) => a.code.localeCompare(b.code));
 
   const syncedTill: { platform: string; date: string }[] = [];
   for (const platform of ["Flipkart", "Meesho"]) {

@@ -7,7 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { rupees } from "@/lib/utils";
 import { approvePurchase } from "./actions";
 
-export type PurchaseSku = { code: string; tracked: boolean };
+export type PurchaseSku = {
+  code: string; tracked: boolean;
+  /** A product group: bought loose, then packed into its sizes. */
+  group: boolean;
+  /** How many sizes the group holds. */
+  sizes: number;
+};
 
 type Line = {
   sku: string; qty: string; purchase_price: string; transport: string; opening_stock: string;
@@ -33,7 +39,7 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const trackedOf = useMemo(() => new Map(skus.map((s) => [s.code, s.tracked])), [skus]);
+  const found = useMemo(() => new Map(skus.map((s) => [s.code, s])), [skus]);
 
   const set = (i: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -83,8 +89,9 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
           ) : null}
 
           {lines.map((l, i) => {
-            const known = trackedOf.has(l.sku);
-            const tracked = trackedOf.get(l.sku) === true;
+            const entry = found.get(l.sku);
+            const known = Boolean(entry);
+            const tracked = entry?.tracked === true;
             return (
               <div key={i} className="rounded-card border border-ink-200 bg-ink-50 p-3">
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
@@ -94,16 +101,16 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
                       list="purchase-skus"
                       value={l.sku}
                       onChange={(e) => set(i, { sku: e.target.value })}
-                      placeholder="Start typing a SKU"
+                      placeholder="SKU, or the group for loose stock"
                     />
                   </div>
                   <div>
-                    <Label>Quantity bought</Label>
+                    <Label>{entry?.group ? "Single units bought" : "Quantity bought"}</Label>
                     <Input value={l.qty} inputMode="decimal"
                       onChange={(e) => set(i, { qty: e.target.value })} placeholder="100" />
                   </div>
                   <div>
-                    <Label>Purchase price / unit</Label>
+                    <Label>{entry?.group ? "Price / single unit" : "Purchase price / unit"}</Label>
                     <Input value={l.purchase_price} inputMode="decimal"
                       onChange={(e) => set(i, { purchase_price: e.target.value })} placeholder="34.05" />
                   </div>
@@ -135,6 +142,11 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
                     </>
                   ) : null}
                   {l.sku && tracked ? <Badge tone="ok">Tracked</Badge> : null}
+                  {entry?.group ? (
+                    <Badge tone="brand">
+                      Loose stock · prices {entry.sizes} sizes from this rate
+                    </Badge>
+                  ) : null}
 
                   <span className="flex-1" />
                   {num(l.qty) && num(l.purchase_price) ? (
@@ -154,7 +166,11 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
           })}
 
           <datalist id="purchase-skus">
-            {skus.map((s) => <option key={s.code} value={s.code} />)}
+            {skus.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.group ? `loose stock · ${s.sizes} sizes` : ""}
+              </option>
+            ))}
           </datalist>
 
           <div className="flex flex-wrap items-center gap-2">
