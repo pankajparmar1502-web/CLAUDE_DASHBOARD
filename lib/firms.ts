@@ -99,7 +99,7 @@ export const SHARED_PHOTO_FOLDER = "COMMON";
  * An owner may carry more than one firm, and a firm has exactly one owner —
  * so an expense always has someone to approve it, and nobody can book a spend
  * against a firm that is not theirs. Pankaj is the exception: the shop's own
- * firm is his, and anything without an owner falls to him too.
+ * firm is his, and he can enter against any of them.
  */
 export const FIRM_OWNERS: Record<string, string> = {
   "Krishivanta": "Naitry",
@@ -107,7 +107,7 @@ export const FIRM_OWNERS: Record<string, string> = {
   "Baghban Mart": "Badal",
   "Vrikshaaa": "Meghana",
   "Evergreen Agro And Gardening Mall": "Pankaj",
-  "Greeniverse": "Pankaj",
+  "Greeniverse": "Manasvi",
 };
 
 /** The firms a person may book an expense against. */
