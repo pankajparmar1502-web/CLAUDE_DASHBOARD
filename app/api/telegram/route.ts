@@ -269,24 +269,54 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  if (text === "/punch") {
+  /**
+   * What a slash message was meant to be.
+   *
+   * People type the plural, misspell it, or let the keyboard capitalise it,
+   * and Telegram adds @botname in groups. Anything unrecognised still counts
+   * as a command: a stray /word must never be filed as a note, which is
+   * exactly what used to happen all evening once the note prompt had gone out.
+   */
+  const command = text.startsWith("/")
+    ? (() => {
+        const word = text.split(/\s/)[0].slice(1).split("@")[0].toLowerCase()
+          .replace(/[^a-z]/g, "");
+        const of: Record<string, string> = {
+          expense: "expense", expenses: "expense", expence: "expense",
+          expences: "expense", expencises: "expense", expens: "expense",
+          spend: "expense", kharch: "expense",
+          transfer: "transfer", transfers: "transfer",
+          punch: "punch", punchin: "punch", punchout: "punch", attendance: "punch",
+          note: "note", notes: "note",
+          task: "tasks", tasks: "tasks",
+          ticket: "tickets", tickets: "tickets",
+          duty: "duty", duties: "duty", responsibility: "duty",
+          flagged: "flagged", risk: "flagged",
+          cancel: "cancel", stop: "cancel",
+          start: "start", help: "help",
+        };
+        return of[word] ?? "unknown";
+      })()
+    : null;
+
+  if (command === "punch") {
     await sendLocationButton(chatId,
       "Press the button below to punch — Telegram will send your location.",
       "📍 Punch");
     return ok();
   }
 
-  if (text === "/expense") {
+  if (command === "expense") {
     await startExpense(member.name, chatId);
     return ok();
   }
 
-  if (text === "/transfer") {
+  if (command === "transfer") {
     await startTransfer(member.name, chatId);
     return ok();
   }
 
-  if (text === "/cancel") {
+  if (command === "cancel") {
     await clearDraft(member.name);
     await d.from("team_members").update({
       telegram_pending_task: null, telegram_pending_note: null,
@@ -296,7 +326,7 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  if (text === "/flagged") {
+  if (command === "flagged") {
     const list = await unreportedFlagged();
     if (!list.length) { await sendMessage(chatId, "No flagged orders waiting. 🎉"); return ok(); }
     await sendMessage(chatId, `<b>${list.length} flagged order${list.length === 1 ? "" : "s"}</b> not reported yet`);
@@ -304,7 +334,7 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  if (text === "/tickets") {
+  if (command === "tickets") {
     const mine = byOwner(await readOpenTickets()).get(member.name) ?? [];
     if (!mine.length) { await sendMessage(chatId, "No open tickets. 🎉"); return ok(); }
     const pending = mine.filter(needsNumber);
@@ -316,13 +346,13 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  if (text === "/note") {
+  if (command === "note") {
     await d.from("team_members").update({ telegram_pending_note: istToday() }).eq("name", member.name);
     await sendMessage(chatId, "Go ahead — today\u2019s note will be saved under your name.");
     return ok();
   }
 
-  if (text === "/duty") {
+  if (command === "duty") {
     const { data: duties } = await d.from("team_responsibilities")
       .select<{ member: string; title: string; frequency: string }[]>("member,title,frequency")
       .in("member", [member.name, SHARED]).order("sort_order");
@@ -339,11 +369,30 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  if (text === "/tasks" || text === "/start@") {
+  if (command === "tasks") {
     const list = await openTasks(member.name);
     if (!list.length) { await sendMessage(chatId, "Nothing open. 🎉"); return ok(); }
     await sendMessage(chatId, `<b>${list.length} open</b>`);
     for (const t of list) await sendMessage(chatId, taskLines(t), taskButtons(t.id));
+    return ok();
+  }
+
+  // Anything else beginning with a slash is a command that does not exist.
+  // It stops here: filing a mistyped command as a note is how an evening of
+  // "Note saved" happened to someone who was only trying to reach a screen.
+  if (command) {
+    await sendMessage(chatId, [
+      "<b>What I can do</b>",
+      "",
+      "/expense — record a spend",
+      "/transfer — money between the firms",
+      "/punch — punch in or out",
+      "/duty — your responsibilities",
+      "/tasks — what is open for you",
+      "/tickets — tickets needing a number",
+      "/note — today\u2019s note",
+      "/cancel — drop whatever is half-finished",
+    ].join("\n"));
     return ok();
   }
 
