@@ -232,15 +232,35 @@ export async function expenseText(member: string, chat: string, text: string): P
     return true;
   }
 
+  // Several lines, several expenses. Someone catching up at the end of a day
+  // writes them as a list, and splitting that into separate messages is work
+  // the phone should be doing, not the person.
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length > 1) {
+    for (const line of lines) {
+      await oneExpense(member, chat, draft.firm, line);
+      // Each line stands alone, so the draft has to come back for the next.
+      await put(member, draft.firm);
+    }
+    await clearDraft(member);
+    return true;
+  }
+
   // Commas are easier to type on a phone than pipes, so both work. The
   // thousands comma in "2,500" goes first, or the amount splits in half and
   // the line reads as ₹2.
+  await oneExpense(member, chat, draft.firm, text);
+  return true;
+}
+
+/** One line: read it, and either file it or say what was unclear. */
+async function oneExpense(member: string, chat: string, firm: string, text: string): Promise<void> {
   const parts = splitLine(text);
   const amount = Number((parts[0] ?? "").replace(/[^0-9.]/g, ""));
 
   if (!Number.isFinite(amount) || amount <= 0) {
     await sendMessage(chat, `That did not start with an amount.\n\n${HELP}`);
-    return true;
+    return;
   }
 
   const category = matchOne(CATEGORIES, parts[1] ?? "");
@@ -248,7 +268,7 @@ export async function expenseText(member: string, chat: string, text: string): P
     // Repeating the instructions is what traps someone who has already read
     // them. Keep the amount, and offer the categories as buttons instead.
     await db().from("expense_drafts").upsert({
-      member, firm: draft.firm, step: "category",
+      member, firm, step: "category",
       amount, paid_to: parts.slice(2).filter(Boolean).join(" ") || null,
       updated_at: new Date().toISOString(),
     });
@@ -257,7 +277,7 @@ export async function expenseText(member: string, chat: string, text: string): P
         ? `<b>${rupees(amount)}</b> — I could not tell what <b>${esc(parts[1])}</b> is. Tap one:`
         : `<b>${rupees(amount)}</b> — what was it for?`,
       pairs(CATEGORIES.map((c) => c.name), "xcat"));
-    return true;
+    return;
   }
 
   const mode = matchOne(MODES, parts[3] ?? "") ?? MODES[0];
@@ -273,14 +293,13 @@ export async function expenseText(member: string, chat: string, text: string): P
       await sendMessage(chat,
         `For <b>${esc(category.name)}</b>, the third part must be one of: <b>${esc(subs.join(", "))}</b>.\n\n` +
         `Like <code>${amount}, personal, ${esc(subs[0])}, cash</code>`);
-      return true;
+      return;
     }
     subCategory = found;
   }
 
-  await commit(member, chat, draft.firm, category.name, subCategory, amount,
+  await commit(member, chat, firm, category.name, subCategory, amount,
     subCategory ? "" : paidTo, mode.name);
-  return true;
 }
 
 /**
@@ -302,12 +321,15 @@ async function commit(
     status: "Pending", entered_by: member, source: "telegram",
   }).select("id").maybeSingle<{ id: string }>();
 
-  await clearDraft(member);
-
   if (error) {
-    await sendMessage(chat, `Could not save that: ${esc(error.message)}`);
+    // The draft stays: the next message is almost certainly the same expense
+    // again, and losing it means the person types everything twice — or, as
+    // happened, has it filed as a note instead.
+    await sendMessage(chat, `Could not save that: ${esc(error.message)}\n\nSend the line again.`);
     return;
   }
+
+  await clearDraft(member);
 
   await sendMessage(chat, [
     "✅ <b>Recorded — waiting for approval</b>",
@@ -399,12 +421,12 @@ async function transferText(member: string, chat: string, firm: string, text: st
     status: "Pending", entered_by: member, source: "telegram",
   }).select("id").maybeSingle<{ id: string }>();
 
-  await clearDraft(member);
-
   if (error) {
-    await sendMessage(chat, `Could not save that: ${esc(error.message)}`);
+    await sendMessage(chat, `Could not save that: ${esc(error.message)}\n\nSend the line again.`);
     return;
   }
+
+  await clearDraft(member);
 
   await sendMessage(chat, [
     "✅ <b>Recorded — waiting for approval</b>",
