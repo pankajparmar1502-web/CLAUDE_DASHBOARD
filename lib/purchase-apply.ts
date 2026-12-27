@@ -26,12 +26,19 @@ type Item = { id: string; name: string };
  * Several SKUs can share an item — a size that comes out of the same sack —
  * so an existing link is always preferred to a new item.
  */
-async function itemFor(sku: string, openingStock: number | null, day: string): Promise<string | null> {
+async function itemFor(
+  sku: string, members: { code: string }[], openingStock: number | null, day: string,
+): Promise<string | null> {
   const d = db();
 
-  const { data: link } = await d.from("inventory_sku_links")
-    .select<{ item_id: string }>("item_id").eq("sku", sku).maybeSingle();
-  if (link?.item_id) return link.item_id;
+  // A group is not itself a linked SKU: its stock hangs off whichever item its
+  // sizes already draw on, and that item carries the shop's own name for it
+  // ("8\" - POT BLACK"), not the group's code. Looking only under the group's
+  // name would build a second item beside the real one and split the count.
+  const names = members.length ? members.map((m) => m.code) : [sku];
+  const { data: links } = await d.from("inventory_sku_links")
+    .select<{ item_id: string }[]>("item_id").in("sku", names);
+  if (links?.length) return links[0].item_id;
 
   // An item may already exist under the SKU's own name without being linked.
   const { data: named } = await d.from("inventory_items")
@@ -99,10 +106,11 @@ export async function applyPurchase(expenseId: string, day: string): Promise<{
     const isGroup = members.length > 0;
 
     const { data: had } = await d.from("inventory_sku_links")
-      .select<{ item_id: string }>("item_id").eq("sku", isGroup ? members[0].code : line.sku).maybeSingle();
-    const isNew = !had?.item_id;
+      .select<{ item_id: string }[]>("item_id")
+      .in("sku", isGroup ? members.map((m) => m.code) : [line.sku]);
+    const isNew = !had?.length;
 
-    const itemId = await itemFor(line.sku, line.opening_stock, day);
+    const itemId = await itemFor(line.sku, members, line.opening_stock, day);
     if (itemId) {
       await d.from("inventory_movements").insert({
         item_id: itemId, movement_date: day, qty: Number(line.qty),

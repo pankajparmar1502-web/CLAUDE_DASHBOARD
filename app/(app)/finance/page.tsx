@@ -594,16 +594,22 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const tracked = new Set(((trackedLinks ?? []) as { sku: string }[]).map((l) => l.sku));
   // Groups come first: loose stock is what actually arrives, and the sizes
   // are cut from it afterwards.
-  const groups = new Map<string, number>();
+  // A group counts as tracked when any of its sizes already draws on an
+  // inventory item: the links live on the sizes, never on the group's own name.
+  const groups = new Map<string, { sizes: number; tracked: boolean }>();
   for (const m of masters) {
     if (!m.product_group) continue;
-    groups.set(m.product_group, (groups.get(m.product_group) ?? 0) + 1);
+    const seen = groups.get(m.product_group) ?? { sizes: 0, tracked: false };
+    groups.set(m.product_group, {
+      sizes: seen.sizes + 1,
+      tracked: seen.tracked || tracked.has(m.code),
+    });
   }
 
   const purchaseSkus: PurchaseSku[] = [
     ...[...groups.entries()]
-      .filter(([, n]) => n > 1)
-      .map(([code, n]) => ({ code, tracked: tracked.has(code), group: true, sizes: n })),
+      .filter(([, g]) => g.sizes > 1)
+      .map(([code, g]) => ({ code, tracked: g.tracked, group: true, sizes: g.sizes })),
     ...masters.map((m) => ({ code: m.code, tracked: tracked.has(m.code), group: false, sizes: 0 })),
   ].sort((a, b) => a.code.localeCompare(b.code));
 
