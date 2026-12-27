@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn, count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
 import { istToday, prettyDay, type RangeKey } from "@/lib/ist";
+import { ALL_FIRMS } from "@/lib/firms";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
@@ -100,8 +101,14 @@ export type SkuSettlementRow = {
   cost: number | null; code: number | null;
 };
 
-/** Every expense is booked to this firm. */
-const EXPENSE_FIRM = "Evergreen Agro And Gardening Mall";
+/**
+ * Who paid, offered in the order the money usually moves: the shop first,
+ * because most expenses are still booked there.
+ */
+const EXPENSE_FIRMS = [
+  "Evergreen Agro And Gardening Mall",
+  ...ALL_FIRMS.filter((f) => f !== "Evergreen Agro And Gardening Mall"),
+];
 const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
 const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque", "Other"];
 type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
@@ -645,9 +652,12 @@ export function FinanceView(props: {
               <CardBody>
                 <form action={async (fd) => after(await saveExpense(fd))} className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
                   <div><Label>Date</Label><Input type="date" name="expense_date" defaultValue={props.to} required /></div>
-                  {/* Expenses are all booked to Evergreen Agro, so the firm is fixed
-                      rather than asked for on every entry. */}
-                  <input type="hidden" name="firm" value={EXPENSE_FIRM} />
+                  <div>
+                    <Label>Paid by</Label>
+                    <Select name="firm" required defaultValue={EXPENSE_FIRMS[0]}>
+                      {EXPENSE_FIRMS.map((f) => <option key={f} value={f}>{f}</option>)}
+                    </Select>
+                  </div>
                   <div>
                     <Label>Category</Label>
                     <Select name="category" required value={newCategory}
