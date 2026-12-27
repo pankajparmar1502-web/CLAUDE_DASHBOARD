@@ -34,9 +34,11 @@ export function CardBody({ className, ...p }: React.HTMLAttributes<HTMLDivElemen
  * words. Tone colours the figure only — a tinted card would compete with the
  * charts underneath it.
  */
-export function StatCard({ label, value, caption, tone = "default", className }: {
+export function StatCard({ label, value, caption, tone = "default", className, onClick, selected }: {
   label: string; value: React.ReactNode; caption?: React.ReactNode;
   tone?: "default" | "ok" | "warn" | "danger" | "accent"; className?: string;
+  /** Makes the tile a button, for filtering whatever sits below it. */
+  onClick?: () => void; selected?: boolean;
 }) {
   const valueTone =
     tone === "ok" ? "text-ok"
@@ -45,8 +47,13 @@ export function StatCard({ label, value, caption, tone = "default", className }:
     : tone === "accent" ? "text-brand-600"
     : "text-ink-900";
 
-  return (
-    <Card className={cn("relative overflow-hidden px-5 py-4 hover:shadow-lift", className)}>
+  const body = (
+    <Card className={cn(
+      "relative h-full overflow-hidden px-5 py-4 hover:shadow-lift",
+      onClick ? "cursor-pointer text-left transition-colors" : null,
+      selected ? "border-brand-600 bg-brand-50/60 shadow-card" : null,
+      className,
+    )}>
       {/* A hairline of colour marks a tile that wants attention, without tinting it. */}
       {tone !== "default" ? (
         <span
@@ -61,5 +68,12 @@ export function StatCard({ label, value, caption, tone = "default", className }:
       <div className={cn("tabular mt-2 text-[27px] font-semibold leading-none tracking-[-0.02em]", valueTone)}>{value}</div>
       {caption ? <div className="mt-2.5 text-xs leading-snug text-ink-500">{caption}</div> : null}
     </Card>
+  );
+
+  if (!onClick) return body;
+  return (
+    <button type="button" onClick={onClick} aria-pressed={selected} className="block w-full text-left">
+      {body}
+    </button>
   );
 }

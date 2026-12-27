@@ -317,6 +317,7 @@ export function FinanceView(props: {
   // A pending expense is a claim, not a cost: it stays out of every total
   // until the owner has said yes. Rows from before approval existed carry no
   // status, and those were all entered by the owner on this screen.
+  const [expenseSlice, setExpenseSlice] = useState<"all" | "business" | "purchase" | "personal">("all");
   const pendingExpenses = props.expenses.filter((e) => e.status === "Pending");
   const expenses = props.expenses.filter((e) => (e.status ?? "Approved") === "Approved");
 
@@ -330,6 +331,16 @@ export function FinanceView(props: {
   // and it has to be kept out of what the business is said to cost.
   const sumOf = (keep: (e: ExpenseRow) => boolean) =>
     expenses.filter(keep).reduce((a, e) => a + Number(e.amount), 0);
+
+  // Which slice the table below is showing. The tiles are the filter: the
+  // number someone just read is the thing they want to look inside.
+  const slice = expenseSlice;
+  const inSlice = (e: ExpenseRow) =>
+    slice === "purchase" ? e.category === "Purchase"
+    : slice === "personal" ? e.category === "Personal"
+    : slice === "business" ? e.category !== "Purchase" && e.category !== "Personal"
+    : true;
+  const shownExpenses = expenses.filter(inSlice);
 
   const purchaseTotal = sumOf((e) => e.category === "Purchase");
   const personalTotal = sumOf((e) => e.category === "Personal");
@@ -631,7 +642,9 @@ export function FinanceView(props: {
         ["Entries", expenses.length],
       ],
       columns: ["Date", "Firm", "Category", "Who it was for", "Description", "Paid to", "Bill no.", "Payment mode", "Amount"],
-      rows: expenses.map((e) => [e.expense_date, e.firm, e.category, e.remark, e.paid_to, e.bill_number, e.payment_mode, Number(e.amount)]) };
+      // What is on screen is what gets exported: the tiles are a filter, and
+      // a download that quietly ignored it would be the wrong list.
+      rows: shownExpenses.map((e) => [e.expense_date, e.firm, e.category, e.remark, e.paid_to, e.bill_number, e.payment_mode, Number(e.amount)]) };
   };
 
   return (
@@ -667,16 +680,26 @@ export function FinanceView(props: {
         <>
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <StatCard label="Business expenses" value={rupees(runningTotal)}
-              caption={`${count(runningEntries.length)} entries · what the shop costs to run`} />
+              caption={`${count(runningEntries.length)} entries · what the shop costs to run`}
+              selected={slice === "business"}
+              onClick={() => setExpenseSlice(slice === "business" ? "all" : "business")} />
             <StatCard label="Purchase" value={rupees(purchaseTotal)}
-              caption={`${count(expenses.filter((e) => e.category === "Purchase").length)} entries · stock bought`} />
+              caption={`${count(expenses.filter((e) => e.category === "Purchase").length)} entries · stock bought`}
+              selected={slice === "purchase"}
+              onClick={() => setExpenseSlice(slice === "purchase" ? "all" : "purchase")} />
             <StatCard label="Personal" value={rupees(personalTotal)}
-              caption={`${count(expenses.filter((e) => e.category === "Personal").length)} entries · not a business cost`} />
+              caption={`${count(expenses.filter((e) => e.category === "Personal").length)} entries · not a business cost`}
+              selected={slice === "personal"}
+              onClick={() => setExpenseSlice(slice === "personal" ? "all" : "personal")} />
             <StatCard label="Everything together" value={rupees(expenseTotal)}
-              caption={`${count(expenses.length)} entries`} />
+              caption={`${count(expenses.length)} entries`}
+              selected={slice === "all"}
+              onClick={() => setExpenseSlice("all")} />
             <StatCard label="Daily average" value={rupees(runningEntries.length
               ? runningTotal / Math.max(1, new Set(runningEntries.map((e) => e.expense_date)).size) : 0)}
-              caption="business expenses only" />
+              caption="business expenses only"
+              selected={slice === "business"}
+              onClick={() => setExpenseSlice(slice === "business" ? "all" : "business")} />
           </div>
 
           {/* Claims from the phones, waiting to be allowed. Above the form
@@ -798,11 +821,24 @@ export function FinanceView(props: {
             </Card>
           </div>
 
+          {slice !== "all" ? (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-600">
+              <span>
+                Showing <strong className="text-ink-900">
+                  {slice === "purchase" ? "Purchase" : slice === "personal" ? "Personal" : "Business expenses"}
+                </strong> — {count(shownExpenses.length)} of {count(expenses.length)} entries
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setExpenseSlice("all")}>
+                <X className="h-4 w-4" strokeWidth={2} /> Show all
+              </Button>
+            </div>
+          ) : null}
+
           <TableWrap>
             <Table>
               <thead><tr><Th>Date</Th><Th>Paid by</Th><Th>Category</Th><Th>Description</Th><Th>Paid to</Th><Th>Mode</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
               <tbody>
-                {expenses.map((e) => (
+                {shownExpenses.map((e) => (
                   <Tr key={e.id}>
                     <Td className="whitespace-nowrap">{prettyDay(e.expense_date)}</Td>
                     <Td><Badge tone="ok">{e.firm}</Badge></Td>
