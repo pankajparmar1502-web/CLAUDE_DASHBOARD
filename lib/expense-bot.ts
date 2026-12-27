@@ -235,7 +235,8 @@ export async function expenseText(member: string, chat: string, text: string): P
   // Several lines, several expenses. Someone catching up at the end of a day
   // writes them as a list, and splitting that into separate messages is work
   // the phone should be doing, not the person.
-  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const lines = text.split(/[\n\r]+/).map((l) => l.trim()).filter(Boolean);
+  console.log(`telegram expense: ${lines.length} line(s), ${text.length} chars`);
   if (lines.length > 1) {
     for (const line of lines) {
       await oneExpense(member, chat, draft.firm, line);
@@ -311,6 +312,16 @@ async function oneExpense(member: string, chat: string, firm: string, text: stri
 
   await commit(member, chat, firm, category.name, subCategory, amount,
     subCategory ? "" : paidTo, mode.name);
+
+  // A second amount inside what was meant to be one entry: almost always two
+  // expenses typed on one line, and the second has just been filed as part of
+  // the first one's description.
+  if (!subCategory && /(^|\s)\d[\d.,]*\s+\D/.test(paidTo)) {
+    await sendMessage(chat,
+      "⚠️ There is another amount inside that one.\n\n" +
+      "If that was a second expense, press <b>Wrong — remove it</b> above and send them " +
+      "<b>one per line</b> — press Enter between them, or send two messages.");
+  }
 }
 
 /**
