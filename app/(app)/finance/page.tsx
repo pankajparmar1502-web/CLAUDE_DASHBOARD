@@ -9,6 +9,7 @@ import {
 } from "@/lib/pricing";
 import { resolveRange, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
 import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow, type PayoutSummaryRow } from "./finance-view";
+import type { Transfer } from "@/lib/transfers";
 
 export const dynamic = "force-dynamic";
 
@@ -579,6 +580,14 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   // How far the payment files go, whatever range is on screen. The two
   // marketplaces pay on different days, so one date for both would be wrong
   // for at least one of them.
+  // Every transfer, not just the ones in range: a debt from last month is
+  // still owed today, and a balance that changes with the date picker is not
+  // a balance.
+  const { data: transfersRaw } = await supabase.from("firm_transfers")
+    .select("id,transfer_date,from_firm,to_firm,amount,note,payment_mode,status,entered_by")
+    .order("transfer_date", { ascending: false }).limit(1000);
+  const transfers = (transfersRaw ?? []) as unknown as Transfer[];
+
   const syncedTill: { platform: string; date: string }[] = [];
   for (const platform of ["Flipkart", "Meesho"]) {
     const { data } = await supabase.from("settlement_lines")
@@ -592,6 +601,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   return (
     <FinanceView
       syncedTill={syncedTill}
+      transfers={transfers}
       rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "expenses"}
       expenses={expenses}
       files={files}

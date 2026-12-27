@@ -12,7 +12,7 @@
  */
 import { db } from "./db-facade";
 import { esc, sendMessage } from "./telegram";
-import { firmsOwnedBy } from "./firms";
+import { ALL_FIRMS, firmsOwnedBy } from "./firms";
 import { subCategoriesFor } from "./expenses";
 import { istToday } from "./ist";
 import { rupees } from "./utils";
@@ -101,19 +101,19 @@ const HELP = [
 ].join("\n");
 
 type Draft = {
-  member: string; firm: string | null; step: string | null;
+  member: string; firm: string | null; step: string | null; kind: string | null;
   amount: number | null; paid_to: string | null;
 };
 
 const draftOf = async (member: string): Promise<Draft | null> => {
   const { data } = await db().from("expense_drafts")
-    .select<Draft>("member,firm,step,amount,paid_to").eq("member", member).maybeSingle();
+    .select<Draft>("member,firm,step,kind,amount,paid_to").eq("member", member).maybeSingle();
   return data ?? null;
 };
 
 const put = (member: string, firm: string | null) =>
   db().from("expense_drafts").upsert({
-    member, firm, step: "line", updated_at: new Date().toISOString(),
+    member, firm, step: "line", kind: "expense", updated_at: new Date().toISOString(),
   });
 
 export const clearDraft = (member: string) =>
@@ -190,9 +190,27 @@ export async function expenseButton(member: string, chat: string, data: string):
   if (kind === "xfirm") {
     const firm = firmsOwnedBy(member)[Number(rest)];
     if (!firm) return "Not your firm.";
-    await put(member, firm);
-    await sendMessage(chat, `${HELP}\n\nBooking to <b>${esc(firm)}</b>.`);
+    const existing = await draftOf(member);
+    const forTransfer = existing?.kind === "transfer";
+    await db().from("expense_drafts").upsert({
+      member, firm, step: "line", kind: forTransfer ? "transfer" : "expense",
+      updated_at: new Date().toISOString(),
+    });
+    await sendMessage(chat, forTransfer
+      ? `${TRANSFER_HELP}\n\nYour firm: <b>${esc(firm)}</b>.`
+      : `${HELP}\n\nBooking to <b>${esc(firm)}</b>.`);
     return "Now send the line.";
+  }
+
+  if (kind === "xtundo") {
+    const { data: row } = await db().from("firm_transfers")
+      .select<{ id: string; status: string; entered_by: string | null }>("id,status,entered_by")
+      .eq("id", rest).maybeSingle();
+    if (!row || row.entered_by !== member) return "Not yours.";
+    if (row.status !== "Pending") return "Already decided — ask the owner.";
+    await db().from("firm_transfers").delete().eq("id", rest);
+    await sendMessage(chat, "Removed. Send /transfer to enter it again.");
+    return "Removed.";
   }
 
   return "";
@@ -207,6 +225,10 @@ export async function expenseText(member: string, chat: string, text: string): P
   if (!draft) return false;
   if (!draft.firm) {
     await sendMessage(chat, "Pick the firm first, with the buttons above.");
+    return true;
+  }
+  if (draft.kind === "transfer") {
+    await transferText(member, chat, draft.firm, text);
     return true;
   }
 
@@ -297,4 +319,101 @@ async function commit(
     "Send /expense for another.",
   ].filter(Boolean).join("\n"),
     saved?.id ? [[{ text: "↩️ Wrong — remove it", callback_data: `xundo:${saved.id}` }]] : undefined);
+}
+
+
+/* ------------------------------------------------------------------ *
+ * Money between the firms
+ *
+ * Kept here beside the expense flow because it starts the same way — a
+ * person, a phone, an amount — and differs only in where it lands.
+ * ------------------------------------------------------------------ */
+
+const TRANSFER_HELP = [
+  "<b>Between the firms</b> — send it in one line:",
+  "",
+  "<code>amount, from or to, firm, what for</code>",
+  "",
+  "Like:",
+  "<code>119200, from, Baghban, pot payment</code>",
+  "<code>50000, to, Vrikshaa, returned</code>",
+  "",
+  "<i>from</i> means that firm paid in for yours. <i>to</i> means yours paid in for theirs.",
+].join("\n");
+
+export async function startTransfer(member: string, chat: string): Promise<void> {
+  const firms = firmsOwnedBy(member);
+  if (!firms.length) {
+    await sendMessage(chat, "No firm is assigned to you, so transfers cannot be recorded from here.");
+    return;
+  }
+  await db().from("expense_drafts").upsert({
+    member, kind: "transfer", step: "line",
+    firm: firms.length === 1 ? firms[0] : null,
+    updated_at: new Date().toISOString(),
+  });
+
+  if (firms.length === 1) {
+    await sendMessage(chat, `${TRANSFER_HELP}\n\nYour firm: <b>${esc(firms[0])}</b>.`);
+    return;
+  }
+  await sendMessage(chat, "<b>Between the firms</b>\n\nWhich of your firms is this about?",
+    firms.map((f, i) => [{ text: f, callback_data: `xfirm:${i}` }]));
+}
+
+/** The one line for a transfer. */
+async function transferText(member: string, chat: string, firm: string, text: string): Promise<void> {
+  const parts = splitLine(text);
+  const amount = Number((parts[0] ?? "").replace(/[^0-9.]/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    await sendMessage(chat, `That did not start with an amount.\n\n${TRANSFER_HELP}`);
+    return;
+  }
+
+  const word = (parts[1] ?? "").toLowerCase();
+  const incoming = word.startsWith("from") || word.startsWith("rec") || word.startsWith("in");
+  const outgoing = word.startsWith("to") || word.startsWith("sent") || word.startsWith("paid") || word.startsWith("out");
+  if (!incoming && !outgoing) {
+    await sendMessage(chat, `Say <b>from</b> or <b>to</b> after the amount.\n\n${TRANSFER_HELP}`);
+    return;
+  }
+
+  // The other firm, by any part of its name — nobody types the shop's full
+  // registered name on a phone.
+  const typed = (parts[2] ?? "").trim().toLowerCase();
+  const other = ALL_FIRMS.find((f) => f.toLowerCase() === typed)
+    ?? ALL_FIRMS.find((f) => typed && f.toLowerCase().includes(typed));
+  if (!other || other === firm) {
+    await sendMessage(chat, typed
+      ? `I could not tell which firm <b>${esc(parts[2] ?? "")}</b> is.\n\nOne of: <b>${esc(ALL_FIRMS.filter((f) => f !== firm).join(", "))}</b>`
+      : `Which firm?\n\n${TRANSFER_HELP}`);
+    return;
+  }
+
+  const { data: saved, error } = await db().from("firm_transfers").insert({
+    transfer_date: istToday(),
+    from_firm: incoming ? other : firm,
+    to_firm: incoming ? firm : other,
+    amount,
+    note: (parts[3] ?? "").trim(),
+    status: "Pending", entered_by: member, source: "telegram",
+  }).select("id").maybeSingle<{ id: string }>();
+
+  await clearDraft(member);
+
+  if (error) {
+    await sendMessage(chat, `Could not save that: ${esc(error.message)}`);
+    return;
+  }
+
+  await sendMessage(chat, [
+    "✅ <b>Recorded — waiting for approval</b>",
+    "",
+    `<b>${rupees(amount)}</b>`,
+    incoming ? `${esc(other)} → ${esc(firm)}` : `${esc(firm)} → ${esc(other)}`,
+    (parts[3] ?? "").trim() ? `For: ${esc(parts[3])}` : null,
+    "",
+    "This is not an expense. If the money was then paid out, record that with /expense.",
+  ].filter(Boolean).join("\n"),
+    saved?.id ? [[{ text: "↩️ Wrong — remove it", callback_data: `xtundo:${saved.id}` }]] : undefined);
 }

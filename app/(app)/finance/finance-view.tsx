@@ -19,6 +19,8 @@ import { cn, count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
 import { istToday, prettyDay, type RangeKey } from "@/lib/ist";
 import { ALL_FIRMS } from "@/lib/firms";
+import { TransfersCard } from "./transfers-card";
+import type { Transfer } from "@/lib/transfers";
 import { applyCategoryMargin, decideExpense, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
@@ -274,6 +276,8 @@ export function FinanceView(props: {
   categories: string[]; margins: { category: string; margin: number; mapping: number }[];
   /** The last payment date held for each marketplace. */
   syncedTill?: { platform: string; date: string }[];
+  /** Money moved between the firms, every row regardless of date. */
+  transfers?: Transfer[];
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -698,6 +702,8 @@ export function FinanceView(props: {
               </CardBody>
             </Card>
           ) : null}
+
+          <TransfersCard transfers={props.transfers ?? []} />
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" onClick={() => setAdding(!adding)}>

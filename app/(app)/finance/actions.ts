@@ -148,3 +148,64 @@ export async function decideExpense(id: string, approve: boolean): Promise<{ ok:
   revalidatePath("/finance");
   return { ok: true, message: approve ? "Approved." : "Turned down." };
 }
+
+/* ------------------------------------------------------------------ *
+ * Money between the firms
+ * ------------------------------------------------------------------ */
+
+export async function saveTransfer(form: FormData): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+
+  const from_firm = String(form.get("from_firm") ?? "");
+  const to_firm = String(form.get("to_firm") ?? "");
+  const amount = Number(form.get("amount") ?? 0);
+  const transfer_date = String(form.get("transfer_date") ?? "");
+
+  if (!FIRMS.includes(from_firm)) return { ok: false, message: "Choose which firm paid." };
+  if (!FIRMS.includes(to_firm)) return { ok: false, message: "Choose which firm received it." };
+  if (from_firm === to_firm) return { ok: false, message: "Those are the same firm." };
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, message: "Enter an amount above zero." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(transfer_date)) return { ok: false, message: "Choose a date." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("firm_transfers").insert(payload({
+    transfer_date, from_firm, to_firm, amount,
+    note: String(form.get("note") ?? "").trim(),
+    payment_mode: String(form.get("payment_mode") ?? "NEFT"),
+    // Entered on this screen by the person who approves anyway.
+    status: "Approved", approved_at: new Date().toISOString(), source: "dashboard",
+  }));
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/finance");
+  return { ok: true, message: "Recorded." };
+}
+
+export async function decideTransfer(id: string, approve: boolean): Promise<{ ok: boolean; message: string }> {
+  const staff = await requireStaff();
+  const supabase = await createClient();
+
+  const { data } = await supabase.from("firm_transfers").select("status").eq("id", id).maybeSingle();
+  const row = data as { status: string } | null;
+  if (!row) return { ok: false, message: "That transfer is gone." };
+  if (row.status !== "Pending") return { ok: false, message: "That one has already been decided." };
+
+  const { error } = await supabase.from("firm_transfers").update(payload({
+    status: approve ? "Approved" : "Rejected",
+    approved_by: staff.email,
+    approved_at: new Date().toISOString(),
+  })).eq("id", id);
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/finance");
+  return { ok: true, message: approve ? "Approved." : "Turned down." };
+}
+
+export async function deleteTransfer(id: string): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.from("firm_transfers").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/finance");
+  return { ok: true, message: "Removed." };
+}
