@@ -94,17 +94,24 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
    *
    * Photos filed under COMMON are shared, so they count for every account.
    */
+  /**
+   * Which accounts have a photo of their own for this SKU.
+   *
+   * A picture in the shared folder is one anybody may use; it is not a listing
+   * in anybody's catalogue. Each account still has to carry its own main
+   * image, so a shared shot does not stand in for one — counting it did, and
+   * a SKU showed as ready while two accounts had nothing at all.
+   */
   const photoFirms = new Map<string, Set<string>>();
   for (const img of images) {
+    if (!img.firm || img.firm === SHARED_PHOTO_FOLDER) continue;
     const set = photoFirms.get(img.sku) ?? new Set<string>();
-    if (img.firm === SHARED_PHOTO_FOLDER) for (const f of LISTING_FIRMS) set.add(f.folder);
-    else if (img.firm) set.add(img.firm);
+    set.add(img.firm);
     photoFirms.set(img.sku, set);
   }
 
   const missingPhotoAccounts = (sku: string) => {
-    const have = photoFirms.get(sku);
-    if (!have?.size) return [];
+    const have = photoFirms.get(sku) ?? new Set<string>();
     return LISTING_FIRMS.filter((f) => !have.has(f.folder)).map((f) => f.name);
   };
 
