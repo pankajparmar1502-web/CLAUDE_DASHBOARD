@@ -6,6 +6,7 @@ import {
 } from "@/lib/telegram";
 import { SHOP, distanceM } from "@/lib/attendance";
 import { SHARED, SHARED_LABEL } from "@/lib/team";
+import { clearDraft, expenseButton, expenseText, startExpense } from "@/lib/expense-bot";
 import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } from "@/lib/ticket-notify";
 import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
@@ -154,6 +155,12 @@ export async function POST(request: Request) {
     const [action, rowId] = cb.data.split(":");
     const d = db();
 
+    if (action.startsWith("x")) {
+      const toast = await expenseButton(member.name, chatId, cb.data);
+      await answerCallback(cb.id, toast || "Done");
+      return ok();
+    }
+
     if (action === "rrisk") {
       await d.from("team_members").update({
         telegram_pending_ticket: rowId, telegram_pending_ticket_mode: "risk",
@@ -251,7 +258,7 @@ export async function POST(request: Request) {
     }
     const name = await linkChat(chatId, code);
     await sendMessage(chatId, name
-      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /punch to punch in or out, /duty for responsibilities, /tasks for tasks, /tickets for open tickets, /note for today\u2019s note.`
+      ? `Connected — hello ${esc(name)}.\n\nTasks will come here. Press <b>Done</b> to close one, <b>Update</b> to write what happened. Send /punch to punch in or out, /expense to record a spend, /duty for responsibilities, /tasks for tasks, /tickets for open tickets, /note for today\u2019s note.`
       : "That code is not right — it was probably replaced by a newer one. Ask for the current link and tap it again.");
     return ok();
   }
@@ -266,6 +273,21 @@ export async function POST(request: Request) {
     await sendLocationButton(chatId,
       "Press the button below to punch — Telegram will send your location.",
       "📍 Punch");
+    return ok();
+  }
+
+  if (text === "/expense") {
+    await startExpense(member.name, chatId);
+    return ok();
+  }
+
+  if (text === "/cancel") {
+    await clearDraft(member.name);
+    await d.from("team_members").update({
+      telegram_pending_task: null, telegram_pending_note: null,
+      telegram_pending_ticket: null, telegram_pending_ticket_mode: null,
+    }).eq("name", member.name);
+    await sendMessage(chatId, "Cancelled. Nothing was saved.");
     return ok();
   }
 
@@ -319,6 +341,10 @@ export async function POST(request: Request) {
     for (const t of list) await sendMessage(chatId, taskLines(t), taskButtons(t.id));
     return ok();
   }
+
+  // An expense being filled in takes the next message: the bot asked for the
+  // amount a second ago, and nothing else can be meant by a bare number.
+  if (await expenseText(member.name, chatId, text)) return ok();
 
   // A ticket number or a note, if one was asked for. This comes first: it is
   // always the answer to a question the bot just asked.
@@ -392,7 +418,7 @@ export async function POST(request: Request) {
     await d.from("team_members").update({ telegram_pending_note: null }).eq("name", member.name);
   }
 
-  await sendMessage(chatId, "Send /tasks to see what is open, or press <b>Update</b> on a task first.");
+  await sendMessage(chatId, "Send /expense to record a spend, /tasks to see what is open, or /punch to punch in or out.");
   return ok();
 }
 

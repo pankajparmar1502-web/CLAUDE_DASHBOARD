@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Minus, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
+import { Check, ChevronRight, Clock3, Minus, Pencil, Plus, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
@@ -19,7 +19,7 @@ import { cn, count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
 import { istToday, prettyDay, type RangeKey } from "@/lib/ist";
 import { ALL_FIRMS } from "@/lib/firms";
-import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
+import { applyCategoryMargin, decideExpense, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
 import { OrderLookup } from "./order-lookup";
@@ -54,6 +54,8 @@ export type ExpenseRow = {
   id: string; expense_date: string; firm: string; category: string; amount: number;
   payment_mode: string; paid_to: string; bill_number: string; remark: string;
   sub_category: string | null;
+  /** Rows written before approval existed have none of these. */
+  status?: string | null; entered_by?: string | null; source?: string | null;
 };
 /** Only what the per-account line-count chart needs; the file listing itself was dropped. */
 export type SettlementFileRow = { platform: string; firm: string; line_count: number };
@@ -308,7 +310,11 @@ export function FinanceView(props: {
   // Every expense in the chosen date range. The category picker and the search
   // box are gone, and the search box they shared belongs to the SKU settlement
   // tab, so filtering here would hide rows with nothing on screen to explain it.
-  const expenses = props.expenses;
+  // A pending expense is a claim, not a cost: it stays out of every total
+  // until the owner has said yes. Rows from before approval existed carry no
+  // status, and those were all entered by the owner on this screen.
+  const pendingExpenses = props.expenses.filter((e) => e.status === "Pending");
+  const expenses = props.expenses.filter((e) => (e.status ?? "Approved") === "Approved");
 
   const expenseTotal = expenses.reduce((a, e) => a + Number(e.amount), 0);
   const byCategory = useMemo(() => {
@@ -639,6 +645,59 @@ export function FinanceView(props: {
             <StatCard label="Entries" value={count(expenses.length)} />
             <StatCard label="Daily average" value={rupees(expenses.length ? expenseTotal / Math.max(1, new Set(expenses.map((e) => e.expense_date)).size) : 0)} />
           </div>
+
+          {/* Claims from the phones, waiting to be allowed. Above the form
+              because deciding on what is already spent comes before adding
+              more. */}
+          {pendingExpenses.length ? (
+            <Card className="mb-4 border-warn">
+              <CardHeader>
+                <div className="min-w-0">
+                  <CardTitle>
+                    <Clock3 className="mr-1.5 inline h-4 w-4 text-warn" strokeWidth={1.75} /> Waiting for approval
+                  </CardTitle>
+                  <p className="mt-1 text-[12px] text-ink-500">
+                    {pendingExpenses.length} recorded on Telegram · {rupees(pendingExpenses.reduce((a, e) => a + Number(e.amount), 0))} · not counted in any total yet
+                  </p>
+                </div>
+              </CardHeader>
+              <CardBody className="p-0">
+                <TableWrap>
+                  <Table>
+                    <thead><tr><Th>Date</Th><Th>Entered by</Th><Th>Paid by</Th><Th>Category</Th><Th>Paid to</Th><Th>Mode</Th><Th className="text-right">Amount</Th><Th /></tr></thead>
+                    <tbody>
+                      {pendingExpenses.map((e) => (
+                        <Tr key={e.id}>
+                          <Td className="whitespace-nowrap">{prettyDay(e.expense_date)}</Td>
+                          <Td><Badge tone="brand">{e.entered_by ?? "—"}</Badge></Td>
+                          <Td className="text-ink-600">{e.firm}</Td>
+                          <Td className="text-ink-600">
+                            {e.category}{e.sub_category ? ` · ${e.sub_category}` : ""}
+                          </Td>
+                          <Td className="text-ink-600">{e.paid_to || "—"}</Td>
+                          <Td className="text-ink-600">{e.payment_mode}</Td>
+                          <Td className="tabular text-right font-medium">{rupees(Number(e.amount))}</Td>
+                          <Td className="whitespace-nowrap text-right">
+                            <Button size="sm" variant="primary" title="Approve — count it"
+                              onClick={() => startTransition(async () => after(await decideExpense(e.id, true)))}>
+                              <Check className="h-4 w-4" strokeWidth={2} />
+                            </Button>
+                            <Button size="sm" variant="ghost" title="Turn it down"
+                              onClick={() => {
+                                if (!window.confirm(`Turn down ${rupees(Number(e.amount))} from ${e.entered_by ?? "this entry"}?`)) return;
+                                startTransition(async () => after(await decideExpense(e.id, false)));
+                              }}>
+                              <X className="h-4 w-4 text-danger" strokeWidth={2} />
+                            </Button>
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              </CardBody>
+            </Card>
+          ) : null}
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" onClick={() => setAdding(!adding)}>

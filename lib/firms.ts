@@ -92,3 +92,27 @@ export const LISTING_FIRMS = [
 
 /** Photos filed here belong to every account. */
 export const SHARED_PHOTO_FOLDER = "COMMON";
+
+/**
+ * Who answers for each firm's money.
+ *
+ * An owner may carry more than one firm, and a firm has exactly one owner —
+ * so an expense always has someone to approve it, and nobody can book a spend
+ * against a firm that is not theirs. Pankaj is the exception: the shop's own
+ * firm is his, and anything without an owner falls to him too.
+ */
+export const FIRM_OWNERS: Record<string, string> = {
+  "Krishivanta": "Naitry",
+  "Vanyora": "Naitry",
+  "Baghban Mart": "Badal",
+  "Vrikshaaa": "Meghana",
+  "Evergreen Agro And Gardening Mall": "Pankaj",
+  "Greeniverse": "Pankaj",
+};
+
+/** The firms a person may book an expense against. */
+export function firmsOwnedBy(member: string): string[] {
+  const own = ALL_FIRMS.filter((f) => FIRM_OWNERS[f] === member);
+  // Pankaj approves everything, so he can also enter against anything.
+  return member === "Pankaj" ? [...ALL_FIRMS] : own;
+}

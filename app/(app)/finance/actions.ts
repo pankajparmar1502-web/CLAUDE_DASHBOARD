@@ -119,3 +119,32 @@ export async function savePricing(input: {
   revalidatePath("/skus");
   return { ok: true, message: "Pricing saved." };
 }
+
+/**
+ * Approving, or turning down, an expense someone recorded on their phone.
+ *
+ * Only the firm's owner may decide — and Pankaj, who answers for all of them.
+ * An expense stays in the table either way: a rejected one is a question that
+ * was asked and answered, and deleting it loses that.
+ */
+export async function decideExpense(id: string, approve: boolean): Promise<{ ok: boolean; message: string }> {
+  const staff = await requireStaff();
+
+  const supabase = await createClient();
+  // The generated row type does not carry the columns added later, so the
+  // three this needs are named here.
+  const { data } = await supabase.from("expenses").select("firm,status,amount").eq("id", id).maybeSingle();
+  const row = data as { firm: string; status: string; amount: number } | null;
+  if (!row) return { ok: false, message: "That expense is gone." };
+  if (row.status !== "Pending") return { ok: false, message: "That one has already been decided." };
+
+  const { error } = await supabase.from("expenses").update(payload({
+    status: approve ? "Approved" : "Rejected",
+    approved_by: staff.email,
+    approved_at: new Date().toISOString(),
+  })).eq("id", id);
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/finance");
+  return { ok: true, message: approve ? "Approved." : "Turned down." };
+}

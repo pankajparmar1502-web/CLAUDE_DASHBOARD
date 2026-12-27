@@ -95,7 +95,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const [expenses, files, lines, returnCharged, masters, mappings, flipkartListed, pricingRows, marginRows, materials, recipesRaw, orders, active] =
     await Promise.all([
       readAll<ExpenseRow>((a, b) =>
-        supabase.from("expenses").select("id,expense_date,firm,category,sub_category,amount,payment_mode,paid_to,bill_number,remark")
+        supabase.from("expenses").select("id,expense_date,firm,category,sub_category,amount,payment_mode,paid_to,bill_number,remark,status,entered_by,source")
           .gte("expense_date", from).lte("expense_date", to).order("expense_date", { ascending: false }).range(a, b)),
       readAll<SettlementFileRow>((a, b) =>
         supabase.from("settlement_files").select("platform,firm,line_count").order("drive_file_id").range(a, b)),
