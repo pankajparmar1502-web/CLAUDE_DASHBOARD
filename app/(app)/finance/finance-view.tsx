@@ -113,6 +113,7 @@ const EXPENSE_FIRMS = [
   "Evergreen Agro And Gardening Mall",
   ...ALL_FIRMS.filter((f) => f !== "Evergreen Agro And Gardening Mall"),
 ];
+const NO_NAME = "Not named";
 const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
 const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque", "Other"];
 type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
@@ -318,6 +319,7 @@ export function FinanceView(props: {
   // until the owner has said yes. Rows from before approval existed carry no
   // status, and those were all entered by the owner on this screen.
   const [expenseSlice, setExpenseSlice] = useState<"all" | "business" | "purchase" | "personal">("all");
+  const [personalWho, setPersonalWho] = useState<string | null>(null);
   const pendingExpenses = props.expenses.filter((e) => e.status === "Pending");
   const expenses = props.expenses.filter((e) => (e.status ?? "Approved") === "Approved");
 
@@ -338,9 +340,24 @@ export function FinanceView(props: {
   const inSlice = (e: ExpenseRow) =>
     slice === "purchase" ? e.category === "Purchase"
     : slice === "personal" ? isPersonal(e.category)
+        && (!personalWho || (e.sub_category ?? NO_NAME) === personalWho)
     : slice === "business" ? e.category !== "Purchase" && !isPersonal(e.category)
     : true;
   const shownExpenses = expenses.filter(inSlice);
+
+  // Whose personal money it was. Older rows carry no name at all, and they
+  // are worth seeing rather than quietly dropping — that pile is the one that
+  // most needs sorting out.
+  const personalByWho = useMemo(() => {
+    const m = new Map<string, { total: number; count: number }>();
+    for (const e of expenses) {
+      if (!isPersonal(e.category)) continue;
+      const who = e.sub_category ?? NO_NAME;
+      const seen = m.get(who) ?? { total: 0, count: 0 };
+      m.set(who, { total: seen.total + Number(e.amount), count: seen.count + 1 });
+    }
+    return [...m.entries()].sort((a, b) => b[1].total - a[1].total);
+  }, [expenses]);
 
   const purchaseTotal = sumOf((e) => e.category === "Purchase");
   const personalTotal = sumOf((e) => isPersonal(e.category));
@@ -690,7 +707,10 @@ export function FinanceView(props: {
             <StatCard label="Personal" value={rupees(personalTotal)}
               caption={`${count(expenses.filter((e) => isPersonal(e.category)).length)} entries · personal and repayment`}
               selected={slice === "personal"}
-              onClick={() => setExpenseSlice(slice === "personal" ? "all" : "personal")} />
+              onClick={() => {
+                setPersonalWho(null);
+                setExpenseSlice(slice === "personal" ? "all" : "personal");
+              }} />
             <StatCard label="Everything together" value={rupees(expenseTotal)}
               caption={`${count(expenses.length)} entries`}
               selected={slice === "all"}
@@ -701,6 +721,33 @@ export function FinanceView(props: {
               selected={slice === "business"}
               onClick={() => setExpenseSlice(slice === "business" ? "all" : "business")} />
           </div>
+
+          {slice === "personal" && personalByWho.length ? (
+            <div className="mb-4 rounded-card border border-ink-200 bg-ink-50 p-2.5">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">
+                Whose personal spend
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {personalByWho.map(([who, v]) => {
+                  const on = personalWho === who;
+                  return (
+                    <button
+                      key={who}
+                      type="button"
+                      onClick={() => setPersonalWho(on ? null : who)}
+                      className={on
+                        ? "rounded-card border border-brand-600 bg-brand-600 px-3 py-1.5 text-left text-white"
+                        : "rounded-card border border-ink-200 bg-white px-3 py-1.5 text-left hover:border-ink-300"}
+                    >
+                      <span className="block text-[12px] opacity-80">{who}</span>
+                      <span className="tabular block text-[14px] font-semibold">{rupees(v.total)}</span>
+                      <span className="block text-[11px] opacity-70">{count(v.count)} entries</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
 
           {/* Claims from the phones, waiting to be allowed. Above the form
               because deciding on what is already spent comes before adding
@@ -825,10 +872,13 @@ export function FinanceView(props: {
             <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-600">
               <span>
                 Showing <strong className="text-ink-900">
-                  {slice === "purchase" ? "Purchase" : slice === "personal" ? "Personal" : "Business expenses"}
+                  {slice === "purchase" ? "Purchase"
+                    : slice === "personal" ? `Personal${personalWho ? ` · ${personalWho}` : ""}`
+                    : "Business expenses"}
                 </strong> — {count(shownExpenses.length)} of {count(expenses.length)} entries
               </span>
-              <Button size="sm" variant="ghost" onClick={() => setExpenseSlice("all")}>
+              <Button size="sm" variant="ghost"
+                onClick={() => { setPersonalWho(null); setExpenseSlice("all"); }}>
                 <X className="h-4 w-4" strokeWidth={2} /> Show all
               </Button>
             </div>
