@@ -288,7 +288,12 @@ async function oneExpense(member: string, chat: string, firm: string, text: stri
   let subCategory: string | null = null;
   const subs = subCategoriesFor(category.name);
   if (subs.length) {
-    const found = subs.find((s) => s.toLowerCase() === paidTo.toLowerCase());
+    // Unnamed, a personal spend is the spender's own. Naming someone else
+    // still works, which is how a spend for the house or for another partner
+    // gets filed where it belongs.
+    const found = paidTo
+      ? subs.find((s) => s.toLowerCase() === paidTo.toLowerCase())
+      : subs.find((s) => s.toLowerCase() === member.toLowerCase());
     if (!found) {
       await sendMessage(chat,
         `For <b>${esc(category.name)}</b>, the third part must be one of: <b>${esc(subs.join(", "))}</b>.\n\n` +

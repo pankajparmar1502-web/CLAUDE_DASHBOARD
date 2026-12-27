@@ -322,14 +322,19 @@ export function FinanceView(props: {
 
   const expenseTotal = expenses.reduce((a, e) => a + Number(e.amount), 0);
 
-  // Stock bought for resale is not running cost — it is money turned into
-  // goods, and it swamps everything beside it. Kept apart so the figure that
-  // says what the business costs to run is readable on its own.
-  const purchaseTotal = expenses
-    .filter((e) => e.category === "Purchase")
-    .reduce((a, e) => a + Number(e.amount), 0);
-  const runningTotal = expenseTotal - purchaseTotal;
-  const runningEntries = expenses.filter((e) => e.category !== "Purchase");
+  // Two things sit inside the expense table that are not the cost of running
+  // the shop, and each swamps what is left when it is mixed in.
+  //
+  // Purchase is money turned into goods, not spent. Personal is a partner's
+  // own money going out through the business account — it has to be recorded,
+  // and it has to be kept out of what the business is said to cost.
+  const sumOf = (keep: (e: ExpenseRow) => boolean) =>
+    expenses.filter(keep).reduce((a, e) => a + Number(e.amount), 0);
+
+  const purchaseTotal = sumOf((e) => e.category === "Purchase");
+  const personalTotal = sumOf((e) => e.category === "Personal");
+  const runningEntries = expenses.filter((e) => e.category !== "Purchase" && e.category !== "Personal");
+  const runningTotal = expenseTotal - purchaseTotal - personalTotal;
   const byCategory = useMemo(() => {
     const m = new Map<string, number>();
     // Personal is split by whom it was for; everything else stands as itself.
@@ -619,8 +624,9 @@ export function FinanceView(props: {
     return { title: "Expenses", name: "expenses",
       summary: [
         ["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`],
-        ["Running expenses", Number(runningTotal.toFixed(2))],
+        ["Business expenses", Number(runningTotal.toFixed(2))],
         ["Purchase", Number(purchaseTotal.toFixed(2))],
+        ["Personal", Number(personalTotal.toFixed(2))],
         ["Everything together", Number(expenseTotal.toFixed(2))],
         ["Entries", expenses.length],
       ],
@@ -659,16 +665,18 @@ export function FinanceView(props: {
 
       {tab === "expenses" && (
         <>
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label="Running expenses" value={rupees(runningTotal)}
-              caption={`${count(runningEntries.length)} entries · purchase not counted`} />
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <StatCard label="Business expenses" value={rupees(runningTotal)}
+              caption={`${count(runningEntries.length)} entries · what the shop costs to run`} />
             <StatCard label="Purchase" value={rupees(purchaseTotal)}
-              caption={`${count(expenses.length - runningEntries.length)} entries · stock bought`} />
+              caption={`${count(expenses.filter((e) => e.category === "Purchase").length)} entries · stock bought`} />
+            <StatCard label="Personal" value={rupees(personalTotal)}
+              caption={`${count(expenses.filter((e) => e.category === "Personal").length)} entries · not a business cost`} />
             <StatCard label="Everything together" value={rupees(expenseTotal)}
               caption={`${count(expenses.length)} entries`} />
             <StatCard label="Daily average" value={rupees(runningEntries.length
               ? runningTotal / Math.max(1, new Set(runningEntries.map((e) => e.expense_date)).size) : 0)}
-              caption="running expenses only" />
+              caption="business expenses only" />
           </div>
 
           {/* Claims from the phones, waiting to be allowed. Above the form
