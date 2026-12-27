@@ -17,7 +17,7 @@ import { TableWrap, Table, Th, Td, Tr, Empty } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { cn, count, inr, rupees } from "@/lib/utils";
 import { FIXED_COST } from "@/lib/pricing";
-import { prettyDay, type RangeKey } from "@/lib/ist";
+import { istToday, prettyDay, type RangeKey } from "@/lib/ist";
 import { applyCategoryMargin, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
 import { useSaveNote } from "@/components/ui/save-note";
@@ -263,9 +263,12 @@ export function FinanceView(props: {
   payoutSummary: Record<string, PayoutSummaryRow[]>;
   delivered: { firms: DeliveredRow[]; platforms: DeliveredRow[] };
   categories: string[]; margins: { category: string; margin: number; mapping: number }[];
+  /** The last payment date held for each marketplace. */
+  syncedTill?: { platform: string; date: string }[];
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
+  const syncedTill = props.syncedTill ?? [];
   const [tab, setTab] = useState<Tab>((["expenses", "settlements", "skusettlement", "pricing"].includes(props.initialTab) ? props.initialTab : "expenses") as Tab);
   const [note, setNote, flash] = useSaveNote();
   const [adding, setAdding] = useState(false);
@@ -788,6 +791,27 @@ export function FinanceView(props: {
               caption={splitCaption((p) => p.compensation)}
               selected={payPart === "compensation"} onClick={() => setPayPart(payPart === "compensation" ? null : "compensation")} />
           </div>
+
+          {/* How far the files actually go. Without it a quiet week and a
+              folder nobody has synced look exactly the same on this screen. */}
+          {syncedTill.length ? (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-card border border-ink-200 bg-ink-50 px-3 py-2 text-[12.5px]">
+              <span className="font-semibold uppercase tracking-[0.07em] text-ink-500">Synced till</span>
+              {syncedTill.map((s) => {
+                // Payouts run a few days behind, so a week is the point at
+                // which the folder, not the marketplace, is the likely reason.
+                const days = Math.round(
+                  (Date.parse(`${istToday()}T00:00:00+05:30`) - Date.parse(`${s.date}T00:00:00+05:30`)) / 86400000);
+                return (
+                  <span key={s.platform} className="flex items-center gap-1.5">
+                    <span className="text-ink-600">{s.platform}</span>
+                    <strong className="text-ink-900">{prettyDay(s.date)}</strong>
+                    {days > 7 ? <Badge tone="warn">{days} days old</Badge> : null}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
 
           <p className="mb-4 text-[13px] text-ink-600">
             Payment date wise · <strong className="tabular text-ink-900">{count(payoutTotal.lines)}</strong> order lines

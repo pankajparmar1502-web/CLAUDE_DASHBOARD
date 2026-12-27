@@ -576,8 +576,22 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   }
   skuSettlement.sort((a, b) => b.total - a.total);
 
+  // How far the payment files go, whatever range is on screen. The two
+  // marketplaces pay on different days, so one date for both would be wrong
+  // for at least one of them.
+  const syncedTill: { platform: string; date: string }[] = [];
+  for (const platform of ["Flipkart", "Meesho"]) {
+    const { data } = await supabase.from("settlement_lines")
+      .select("payment_date").eq("platform", platform)
+      .not("payment_date", "is", null)
+      .order("payment_date", { ascending: false }).limit(1);
+    const date = (data?.[0] as { payment_date?: string } | undefined)?.payment_date;
+    if (date) syncedTill.push({ platform, date });
+  }
+
   return (
     <FinanceView
+      syncedTill={syncedTill}
       rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "expenses"}
       expenses={expenses}
       files={files}
