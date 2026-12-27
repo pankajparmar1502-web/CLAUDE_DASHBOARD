@@ -85,16 +85,6 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
   for (const img of images) photoCount.set(img.sku, (photoCount.get(img.sku) ?? 0) + 1);
 
   /**
-   * Which seller accounts hold a photo of each SKU.
-   *
-   * The accounts are the ones the business lists under, not the folders that
-   * happen to exist in Drive: an account nobody has uploaded for yet would
-   * otherwise be skipped, and the SKU called complete while that account had
-   * nothing to list with.
-   *
-   * Photos filed under COMMON are shared, so they count for every account.
-   */
-  /**
    * Which accounts have a photo of their own for this SKU.
    *
    * A picture in the shared folder is one anybody may use; it is not a listing

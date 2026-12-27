@@ -20,6 +20,7 @@ import { FIXED_COST } from "@/lib/pricing";
 import { istToday, prettyDay, type RangeKey } from "@/lib/ist";
 import { ALL_FIRMS } from "@/lib/firms";
 import { TransfersCard } from "./transfers-card";
+import { PurchaseDialog, type PurchaseSku } from "./purchase-dialog";
 import type { Transfer } from "@/lib/transfers";
 import { applyCategoryMargin, decideExpense, deleteExpense, saveExpense, savePricing } from "./actions";
 import { BarList, DivergingBars, StackBar, FIN, type BarItem } from "./finance-charts";
@@ -279,6 +280,8 @@ export function FinanceView(props: {
   syncedTill?: { platform: string; date: string }[];
   /** Money moved between the firms, every row regardless of date. */
   transfers?: Transfer[];
+  /** Master SKUs a purchase can name, and whether stock is counted for each. */
+  purchaseSkus?: PurchaseSku[];
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -320,6 +323,7 @@ export function FinanceView(props: {
   // status, and those were all entered by the owner on this screen.
   const [expenseSlice, setExpenseSlice] = useState<"all" | "business" | "purchase" | "personal">("all");
   const [personalWho, setPersonalWho] = useState<string | null>(null);
+  const [askingPurchase, setAskingPurchase] = useState<ExpenseRow | null>(null);
   const pendingExpenses = props.expenses.filter((e) => e.status === "Pending");
   const expenses = props.expenses.filter((e) => (e.status ?? "Approved") === "Approved");
 
@@ -693,6 +697,18 @@ export function FinanceView(props: {
         { value: "pricing", label: "SKU pricing breakdown" },
       ]} />
 
+      {askingPurchase ? (
+        <PurchaseDialog
+          expense={{
+            id: askingPurchase.id, amount: Number(askingPurchase.amount),
+            paid_to: askingPurchase.paid_to, entered_by: askingPurchase.entered_by ?? null,
+          }}
+          skus={props.purchaseSkus ?? []}
+          onClose={() => setAskingPurchase(null)}
+          onDone={(message, ok) => after({ ok, message })}
+        />
+      ) : null}
+
       {tab === "expenses" && (
         <>
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -781,8 +797,16 @@ export function FinanceView(props: {
                           <Td className="text-ink-600">{e.payment_mode}</Td>
                           <Td className="tabular text-right font-medium">{rupees(Number(e.amount))}</Td>
                           <Td className="whitespace-nowrap text-right">
-                            <Button size="sm" variant="primary" title="Approve — count it"
-                              onClick={() => startTransition(async () => after(await decideExpense(e.id, true)))}>
+                            <Button size="sm" variant="primary"
+                              title={e.category === "Purchase"
+                                ? "Approve — asks what was bought"
+                                : "Approve — count it"}
+                              onClick={() => {
+                                // A purchase cannot be approved blind: stock and
+                                // cost both hang off answers only the buyer has.
+                                if (e.category === "Purchase") setAskingPurchase(e);
+                                else startTransition(async () => after(await decideExpense(e.id, true)));
+                              }}>
                               <Check className="h-4 w-4" strokeWidth={2} />
                             </Button>
                             <Button size="sm" variant="ghost" title="Turn it down"

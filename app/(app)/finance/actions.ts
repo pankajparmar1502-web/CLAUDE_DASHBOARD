@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { payload } from "@/lib/rows";
 import { subCategoriesFor } from "@/lib/expenses";
 import { ALL_FIRMS } from "@/lib/firms";
+import { applyPurchase } from "@/lib/purchase-apply";
 
 // One list, in lib/firms.ts. This copy had "Vrikshaa" where every row in the
 // database says "Vrikshaaa", so a payment from that firm was refused.
@@ -208,4 +209,57 @@ export async function deleteTransfer(id: string): Promise<{ ok: boolean; message
   if (error) return { ok: false, message: error.message };
   revalidatePath("/finance");
   return { ok: true, message: "Removed." };
+}
+
+/**
+ * Approve a purchase together with what it bought.
+ *
+ * The questions are asked here rather than after the fact: this is the last
+ * moment anyone still knows how many bags came off the tempo.
+ */
+export async function approvePurchase(
+  expenseId: string,
+  lines: { sku: string; qty: number; purchase_price: number | null; transport: number | null; opening_stock: number | null }[],
+): Promise<{ ok: boolean; message: string }> {
+  const staff = await requireStaff();
+  const supabase = await createClient();
+
+  const { data } = await supabase.from("expenses")
+    .select("status,category,expense_date").eq("id", expenseId).maybeSingle();
+  const row = data as { status: string; category: string; expense_date: string } | null;
+  if (!row) return { ok: false, message: "That expense is gone." };
+  if (row.status !== "Pending") return { ok: false, message: "That one has already been decided." };
+
+  const clean = lines.filter((l) => l.sku.trim() && Number(l.qty) > 0);
+  if (!clean.length) return { ok: false, message: "Add at least one SKU with a quantity." };
+
+  // Written first, so an approval that fails halfway leaves the answers behind
+  // rather than asking for them again.
+  await supabase.from("purchase_lines").delete().eq("expense_id", expenseId);
+  const { error: lineError } = await supabase.from("purchase_lines").insert(
+    clean.map((l) => payload({
+      expense_id: expenseId, sku: l.sku.trim(), qty: Number(l.qty),
+      purchase_price: l.purchase_price, transport: l.transport,
+      opening_stock: l.opening_stock,
+    })),
+  );
+  if (lineError) return { ok: false, message: lineError.message };
+
+  const done = await applyPurchase(expenseId, row.expense_date);
+
+  const { error } = await supabase.from("expenses").update(payload({
+    status: "Approved", approved_by: staff.email, approved_at: new Date().toISOString(),
+  })).eq("id", expenseId);
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/finance");
+  revalidatePath("/inventory");
+  return {
+    ok: true,
+    message: [
+      `Approved · ${done.stocked} ${done.stocked === 1 ? "SKU" : "SKUs"} stocked`,
+      done.priced ? `${done.priced} priced` : null,
+      done.started.length ? `tracking started for ${done.started.join(", ")}` : null,
+    ].filter(Boolean).join(" · "),
+  };
 }

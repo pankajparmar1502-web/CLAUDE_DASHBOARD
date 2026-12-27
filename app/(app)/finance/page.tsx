@@ -10,6 +10,7 @@ import {
 import { resolveRange, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
 import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow, type PayoutSummaryRow } from "./finance-view";
 import type { Transfer } from "@/lib/transfers";
+import type { PurchaseSku } from "./purchase-dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -588,6 +589,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     .order("transfer_date", { ascending: false }).limit(1000);
   const transfers = (transfersRaw ?? []) as unknown as Transfer[];
 
+  // Which SKUs a purchase may name, and which of them anyone is counting yet.
+  const { data: trackedLinks } = await supabase.from("inventory_sku_links").select("sku");
+  const tracked = new Set(((trackedLinks ?? []) as { sku: string }[]).map((l) => l.sku));
+  const purchaseSkus: PurchaseSku[] = masters
+    .map((m) => ({ code: m.code, tracked: tracked.has(m.code) }))
+    .sort((a, b) => a.code.localeCompare(b.code));
+
   const syncedTill: { platform: string; date: string }[] = [];
   for (const platform of ["Flipkart", "Meesho"]) {
     const { data } = await supabase.from("settlement_lines")
@@ -602,6 +610,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     <FinanceView
       syncedTill={syncedTill}
       transfers={transfers}
+      purchaseSkus={purchaseSkus}
       rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "expenses"}
       expenses={expenses}
       files={files}
