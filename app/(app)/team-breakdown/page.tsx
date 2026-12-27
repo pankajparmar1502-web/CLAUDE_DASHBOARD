@@ -11,6 +11,7 @@ import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
 import { TicketsCard, type TicketRow, type RaisedTicket } from "./tickets-card";
 import { TasksCard, type TaskRow, type TaskUpdateRow } from "./tasks-card";
 import { NotesCard, type DailyNote } from "./notes-card";
+import { WorkloadCard } from "./workload-card";
 import { riskIssue } from "../dashboard/risk-issue";
 
 export const dynamic = "force-dynamic";
@@ -246,6 +247,7 @@ export default async function TeamBreakdownPage() {
         title="Team Breakdown"
         subtitle="Who is responsible for what, how long one round takes and how often it comes round."
       />
+      <WorkloadCard tickets={live} tasks={tasks} />
       <TasksCard tasks={tasks} updates={taskUpdates} phones={phones} />
       <NotesCard notes={dailyNotes} />
       <TicketsCard rows={live} missed={missed} />
