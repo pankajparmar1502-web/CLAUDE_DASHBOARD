@@ -126,21 +126,6 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
                     <Badge tone="danger">Not a Master SKU — check the spelling</Badge>
                   ) : null}
 
-                  {/* Tracking has to start somewhere. Asked here, because this
-                      is the first time anybody has had a reason to count. */}
-                  {l.sku && known && !tracked ? (
-                    <>
-                      <Badge tone="warn">Stock not tracked yet</Badge>
-                      <span className="text-[12px] text-ink-600">Stock already on the shelf</span>
-                      <Input
-                        className="w-28"
-                        value={l.opening_stock}
-                        inputMode="decimal"
-                        onChange={(e) => set(i, { opening_stock: e.target.value })}
-                        placeholder="0"
-                      />
-                    </>
-                  ) : null}
                   {l.sku && tracked ? <Badge tone="ok">Tracked</Badge> : null}
                   {entry?.group ? (
                     <Badge tone="brand">
@@ -161,6 +146,36 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
                     </Button>
                   ) : null}
                 </div>
+                {/* Counting has to start somewhere, and this is the first time
+                    anybody has had a reason to count. Given its own block
+                    because inline it read as part of the row above. */}
+                {l.sku && known && !tracked ? (
+                  <div className="mt-2 rounded-card border border-warn bg-warn-bg px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone="warn">Stock not counted yet</Badge>
+                      <span className="text-[12.5px] text-ink-700">
+                        How many were already lying in the godown <strong>before</strong> this purchase?
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <div>
+                        <Label>Already on the shelf</Label>
+                        <Input
+                          className="w-32"
+                          value={l.opening_stock}
+                          inputMode="decimal"
+                          onChange={(e) => set(i, { opening_stock: e.target.value })}
+                          placeholder="0"
+                        />
+                      </div>
+                      <span className="pb-2 text-[12px] text-ink-600">
+                        {num(l.opening_stock) || num(l.qty)
+                          ? `Stock becomes ${(num(l.opening_stock) + num(l.qty)).toLocaleString("en-IN")}`
+                          : "Put 0 if there were none, or you do not know"}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             );
           })}
