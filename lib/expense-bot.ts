@@ -50,6 +50,42 @@ const matchOne = <T extends { name: string; words: string[] }>(list: T[], text: 
     ?? null;
 };
 
+/**
+ * Breaking a line into fields, however it was typed.
+ *
+ * People use commas, dashes or nothing at all. The thousands comma in
+ * "1,25,000" is removed first, or the amount splits in half; a dash between
+ * two digits is left alone for the same reason. With no separator at all the
+ * words themselves are the fields, which is how most people write it.
+ */
+function splitLine(text: string): string[] {
+  const clean = text.replace(/(\d)[,](?=\d)/g, "$1").trim();
+  // A dash is a field break too — plenty of people reach for it first — but
+  // never one sitting between two digits, which is a range or part of a code.
+  const BREAK = /[|;/]|,|(?<!\d)-|-(?!\d)/;
+  if (BREAK.test(clean)) {
+    return clean.split(new RegExp(BREAK, "g")).map((p) => p.trim()).filter((p, i, a) => p || i < a.length - 1);
+  }
+
+  // "450 courier Gati Traders cash" — amount, kind, then a name that may run
+  // to several words, with the payment mode last if it is one.
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length <= 2) return words;
+  const last = words[words.length - 1];
+  const hasMode = Boolean(matchOne(MODES, last));
+  const middle = words.slice(2, hasMode ? -1 : undefined).join(" ");
+  return [words[0], words[1], middle, hasMode ? last : ""];
+}
+
+/** Buttons, two to a row, so nine categories stay readable on a phone. */
+function pairs(items: string[], prefix: string) {
+  const rows: { text: string; callback_data: string }[][] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(items.slice(i, i + 2).map((t, j) => ({ text: t, callback_data: `${prefix}:${i + j}` })));
+  }
+  return rows;
+}
+
 const HELP = [
   "<b>New expense</b> — send it in one line:",
   "",
@@ -64,11 +100,14 @@ const HELP = [
   "<i>purchase, packaging, courier, fuel, salary, repair, repayment, capital, personal</i>",
 ].join("\n");
 
-type Draft = { member: string; firm: string | null };
+type Draft = {
+  member: string; firm: string | null; step: string | null;
+  amount: number | null; paid_to: string | null;
+};
 
 const draftOf = async (member: string): Promise<Draft | null> => {
   const { data } = await db().from("expense_drafts")
-    .select<Draft>("member,firm").eq("member", member).maybeSingle();
+    .select<Draft>("member,firm,step,amount,paid_to").eq("member", member).maybeSingle();
   return data ?? null;
 };
 
@@ -115,6 +154,39 @@ export async function expenseButton(member: string, chat: string, data: string):
     return "Removed.";
   }
 
+  if (kind === "xcat") {
+    const draft = await draftOf(member);
+    if (!draft?.firm || draft.amount == null) return "Start again with /expense";
+    const category = CATEGORIES[Number(rest)];
+    if (!category) return "Try again.";
+
+    const subs = subCategoriesFor(category.name);
+    if (subs.length) {
+      await db().from("expense_drafts").upsert({
+        member, firm: draft.firm, step: "sub", amount: draft.amount,
+        category: category.name, updated_at: new Date().toISOString(),
+      });
+      await sendMessage(chat, `<b>${esc(category.name)}</b> — who was it for?`,
+        pairs([...subs], "xsub"));
+      return "Chosen.";
+    }
+
+    await commit(member, chat, draft.firm, category.name, null,
+      draft.amount, draft.paid_to ?? "", MODES[0].name);
+    return "Saved.";
+  }
+
+  if (kind === "xsub") {
+    const draft = await draftOf(member);
+    const { data: full } = await db().from("expense_drafts")
+      .select<{ category: string | null }>("category").eq("member", member).maybeSingle();
+    if (!draft?.firm || draft.amount == null || !full?.category) return "Start again with /expense";
+    const picked = subCategoriesFor(full.category)[Number(rest)];
+    if (!picked) return "Try again.";
+    await commit(member, chat, draft.firm, full.category, picked, draft.amount, "", MODES[0].name);
+    return "Saved.";
+  }
+
   if (kind === "xfirm") {
     const firm = firmsOwnedBy(member)[Number(rest)];
     if (!firm) return "Not your firm.";
@@ -141,11 +213,7 @@ export async function expenseText(member: string, chat: string, text: string): P
   // Commas are easier to type on a phone than pipes, so both work. The
   // thousands comma in "2,500" goes first, or the amount splits in half and
   // the line reads as ₹2.
-  // A comma sitting between two digits is a thousands separator, never a
-  // field break — "1,25,000" is one amount. A real field break always has a
-  // space or a letter after it.
-  const parts = text.replace(/(\d),(?=\d)/g, "$1")
-    .split(/[|,]/).map((p) => p.trim());
+  const parts = splitLine(text);
   const amount = Number((parts[0] ?? "").replace(/[^0-9.]/g, ""));
 
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -155,9 +223,18 @@ export async function expenseText(member: string, chat: string, text: string): P
 
   const category = matchOne(CATEGORIES, parts[1] ?? "");
   if (!category) {
-    await sendMessage(chat, parts[1]
-      ? `I could not tell what <b>${esc(parts[1])}</b> is.\n\n${HELP}`
-      : `What was it for?\n\n${HELP}`);
+    // Repeating the instructions is what traps someone who has already read
+    // them. Keep the amount, and offer the categories as buttons instead.
+    await db().from("expense_drafts").upsert({
+      member, firm: draft.firm, step: "category",
+      amount, paid_to: parts.slice(2).filter(Boolean).join(" ") || null,
+      updated_at: new Date().toISOString(),
+    });
+    await sendMessage(chat,
+      parts[1]
+        ? `<b>${rupees(amount)}</b> — I could not tell what <b>${esc(parts[1])}</b> is. Tap one:`
+        : `<b>${rupees(amount)}</b> — what was it for?`,
+      pairs(CATEGORIES.map((c) => c.name), "xcat"));
     return true;
   }
 
@@ -179,38 +256,45 @@ export async function expenseText(member: string, chat: string, text: string): P
     subCategory = found;
   }
 
+  await commit(member, chat, draft.firm, category.name, subCategory, amount,
+    subCategory ? "" : paidTo, mode.name);
+  return true;
+}
+
+/**
+ * Write the expense and read it back.
+ *
+ * The read-back is not politeness: a word like "service" can match a
+ * category nobody meant, and this is the only moment the person who spent the
+ * money is still looking.
+ */
+async function commit(
+  member: string, chat: string, firm: string,
+  category: string, subCategory: string | null,
+  amount: number, paidTo: string, mode: string,
+): Promise<void> {
   const { data: saved, error } = await db().from("expenses").insert({
     expense_date: istToday(),
-    firm: draft.firm,
-    category: category.name,
-    sub_category: subCategory,
-    amount,
-    payment_mode: mode.name,
-    paid_to: subCategory ? "" : paidTo,
-    status: "Pending",
-    entered_by: member,
-    source: "telegram",
+    firm, category, sub_category: subCategory, amount,
+    payment_mode: mode, paid_to: paidTo,
+    status: "Pending", entered_by: member, source: "telegram",
   }).select("id").maybeSingle<{ id: string }>();
 
   await clearDraft(member);
 
   if (error) {
     await sendMessage(chat, `Could not save that: ${esc(error.message)}`);
-    return true;
+    return;
   }
 
-  // What it understood, read back — the only way to catch a word that matched
-  // the wrong category before the owner sees it.
   await sendMessage(chat, [
     "✅ <b>Recorded — waiting for approval</b>",
     "",
-    `<b>${rupees(amount)}</b> · ${esc(mode.name)}`,
-    `${esc(draft.firm)} · ${esc(category.name)}${subCategory ? ` · ${esc(subCategory)}` : ""}`,
-    paidTo && !subCategory ? `To: ${esc(paidTo)}` : null,
+    `<b>${rupees(amount)}</b> · ${esc(mode)}`,
+    `${esc(firm)} · ${esc(category)}${subCategory ? ` · ${esc(subCategory)}` : ""}`,
+    paidTo ? `To: ${esc(paidTo)}` : null,
     "",
     "Send /expense for another.",
   ].filter(Boolean).join("\n"),
     saved?.id ? [[{ text: "↩️ Wrong — remove it", callback_data: `xundo:${saved.id}` }]] : undefined);
-
-  return true;
 }
