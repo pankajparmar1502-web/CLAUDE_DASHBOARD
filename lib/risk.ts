@@ -8,6 +8,8 @@ export type RiskRules = {
   highQty: number; highQtyThreshold: number;
   duplicateOrder: number; sameAwb: number; multipleAwb: number; sameSkuAddress: number;
   incomplete: number; addressSimilarity: number; windowDays: number;
+  /** Points when one split order sends many units of a product to an address. */
+  splitBulk: number; splitBulkThreshold: number;
 };
 
 export const DEFAULT_RULES: RiskRules = {
@@ -18,6 +20,7 @@ export const DEFAULT_RULES: RiskRules = {
   highQty: 15, highQtyThreshold: 3,
   duplicateOrder: 40, sameAwb: 40, multipleAwb: 45, sameSkuAddress: 15,
   incomplete: 10, addressSimilarity: 0.75, windowDays: 30,
+  splitBulk: 20, splitBulkThreshold: 5,
 };
 
 export const RULE_LABELS: Record<keyof RiskRules, string> = {
@@ -35,6 +38,8 @@ export const RULE_LABELS: Record<keyof RiskRules, string> = {
   sameAwb: "Points: tracking number shared with another order",
   multipleAwb: "Points: one order number sent on several tracking numbers",
   sameSkuAddress: "Points: same product ordered again to the same address",
+  splitBulk: "Points: many units of one product in a single split order",
+  splitBulkThreshold: "Units counted as many, in a split order",
   incomplete: "Points: name or pincode missing from label",
   addressSimilarity: "Address match strictness (0.5-1.0)",
   windowDays: "Days of history to compare",
@@ -160,6 +165,23 @@ export function scoreOrders(orders: ScoreOrder[], rules: RiskRules): { results: 
       s += pts; r.push(`${otherAtAddress + 1} orders to the same/similar address (+${pts})`);
       const sameSku = otherOrders(sa.filter((j) => o.sku && orders[j]!.sku === o.sku), i);
       if (sameSku > 0) { s += rules.sameSkuAddress; r.push(`Same product ordered ${sameSku + 1} times to this address (+${rules.sameSkuAddress})`); }
+
+      /*
+       * Collapsing sub-orders to their parent is right for counting orders —
+       * ten pieces bought at once are one order, not ten. But it also hides
+       * how much actually went out: a single line of one unit and a split
+       * order of ten read the same.
+       *
+       * So the units of a split order are counted here. Only where it really
+       * was split, because one line of ten is already covered by the quantity
+       * rule and should not be charged twice.
+       */
+      const mine = sa.filter((j) => parents[j] === parents[i] && orders[j]!.sku === o.sku);
+      const units = mine.reduce((n, j) => n + (Number(orders[j]!.quantity) || 1), 0);
+      if (mine.length > 1 && units >= rules.splitBulkThreshold) {
+        s += rules.splitBulk;
+        r.push(`${units} units of one product in a single order, sent as ${mine.length} parcels (+${rules.splitBulk})`);
+      }
       if (o.payment === "COD") {
         const cod = otherOrders(sa.filter((j) => orders[j]!.payment === "COD"), i);
         if (cod > 0) { s += rules.codMultiple; r.push(`${cod + 1} COD orders to this address (+${rules.codMultiple})`); }
