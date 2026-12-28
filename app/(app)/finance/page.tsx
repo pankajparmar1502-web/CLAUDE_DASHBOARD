@@ -7,7 +7,7 @@ import {
   calculatePricing, categoryMargin, categoryMargins, effectiveInput, mappingInput, shopPricing,
   settlementVsPrice, mappingSkuKeys, type PricingInput, type Cell,
 } from "@/lib/pricing";
-import { resolveRange, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
+import { resolveRange, sinceDays, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
 import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow, type PayoutSummaryRow } from "./finance-view";
 import type { Transfer } from "@/lib/transfers";
 import type { PurchaseSku } from "./purchase-dialog";
@@ -114,6 +114,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       readAllByKey<{ id: string; platform: string | null; return_charges: number | null }>((after, limit) =>
         supabase.from("settlement_lines").select("id,platform,return_charges")
           .not("return_charges", "is", null).neq("return_charges", 0)
+          // An average does not need years of it, and reading further back
+          // changes the figure by nothing anyone would notice.
+          .gte("payment_date", sinceDays(365))
           .gt("id", after).order("id").limit(limit)),
       readAll<{ code: string; category: string; shop_only: boolean; product_group: string | null }>((a, b) =>
         supabase.from("master_skus").select("code,category,shop_only,product_group").order("code").range(a, b)),

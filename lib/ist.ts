@@ -75,3 +75,19 @@ export function prettyDateTime(ts: string | null | undefined): string {
     hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata",
   }) + " IST";
 }
+
+/**
+ * How far back a fee claim is still worth raising.
+ *
+ * Marketplaces will not reopen a settlement from months ago, so reading those
+ * lines costs bandwidth and changes nothing. Ninety days is deliberately
+ * generous: narrow it once the real window is known.
+ */
+export const CLAIM_WINDOW_DAYS = 90;
+
+/** The earliest payment date still worth reading, as YYYY-MM-DD. */
+export function sinceDays(days: number): string {
+  const d = new Date(`${istToday()}T00:00:00+05:30`);
+  d.setDate(d.getDate() - days);
+  return d.toISOString().slice(0, 10);
+}

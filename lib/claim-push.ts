@@ -6,6 +6,7 @@
  * chases those, and sending both would be the same work asked for twice.
  */
 import { db } from "./db-facade";
+import { CLAIM_WINDOW_DAYS, sinceDays } from "./ist";
 import { buildFeeClaims, type ChargedLine } from "./fee-claims";
 import type { RateSlab } from "./reverse-shipping";
 import { esc, sendMessage, telegramReady } from "./telegram";
@@ -35,6 +36,17 @@ export async function pushFeeClaims(): Promise<number> {
    * 1,000 rows however large a range is asked for, so the page size is that
    * cap rather than a number of our own choosing.
    */
+  async function allSince<T>(table: string, columns: string, from: string): Promise<T[]> {
+    const out: T[] = [];
+    for (let page = 0; ; page += 1000) {
+      const { data } = await d.from(table).select<T[]>(columns)
+        .gte("payment_date", from).order("id").range(page, page + 999);
+      const rows = data ?? [];
+      out.push(...rows);
+      if (rows.length < 1000) return out;
+    }
+  }
+
   async function all<T>(table: string, columns: string, order = "id"): Promise<T[]> {
     const out: T[] = [];
     for (let from = 0; ; from += 1000) {
@@ -47,10 +59,11 @@ export async function pushFeeClaims(): Promise<number> {
   }
 
   const [charged, cards, masters, mappings, raised] = await Promise.all([
-    all<ChargedLine & { id: string }>(
-      "settlement_lines",
+    // Same window as the screen: a claim older than this cannot be raised,
+    // and this runs after every settlement import.
+    allSince("settlement_lines",
       "id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone",
-    ),
+      sinceDays(CLAIM_WINDOW_DAYS)) as Promise<(ChargedLine & { id: string })[]>,
     all<RateSlab>("shipping_rate_cards",
       "platform,sub_category,category,fee_type,percent,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step", "platform"),
     all<{ code: string; category: string }>("master_skus", "code,category", "code"),

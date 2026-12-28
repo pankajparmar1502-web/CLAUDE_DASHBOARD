@@ -4,7 +4,7 @@ import { readAll, readAllByKey } from "@/lib/orders";
 import { buildFeeClaims, type ChargedLine } from "@/lib/fee-claims";
 import { checkCharge, billableWeight, describeSlab, describeBand, valueBandFee, type RateSlab } from "@/lib/reverse-shipping";
 import { rupees } from "@/lib/utils";
-import { prettyDay, dispatchDateFromPath } from "@/lib/ist";
+import { CLAIM_WINDOW_DAYS, prettyDay, dispatchDateFromPath, sinceDays } from "@/lib/ist";
 import { CLAIMABLE_CONDITIONS } from "../reports/mark-options";
 import { PageHeader } from "@/components/page-header";
 import { TeamBreakdownView, type ResponsibilityRow } from "./team-view";
@@ -32,6 +32,10 @@ export default async function TeamBreakdownPage() {
       supabase.from("settlement_lines")
         .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone")
         .eq("kind", "order").gt("sale", 0)
+        // Only as far back as a claim can still be raised. Reading all of
+        // history on every load was most of this project's bandwidth, and the
+        // older lines could not be acted on anyway.
+        .gte("payment_date", sinceDays(CLAIM_WINDOW_DAYS))
         .gt("id", after).order("id").limit(limit)),
     readAll<RateSlab>((a, b) =>
       supabase.from("shipping_rate_cards")
