@@ -13,6 +13,8 @@ export const TEAM = [
   { key: "Meghana", label: "Meghana" },
   { key: "Naitry", label: "Naitry" },
   { key: "Shakil", label: "Shakil bhai" },
+  { key: "Tabassum", label: "Tabassum" },
+  { key: "Tarannum", label: "Tarannum" },
 ] as const;
 
 /**
