@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { DateRangePicker } from "@/components/date-range";
 import { SyncDriveButton } from "@/components/sync-drive-button";
 import { ExportButtons } from "@/components/export-buttons";
+import { SendPackingButton } from "@/components/send-packing-button";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import {
   DailyTrend, FirmBars, Legend, MetricToggle, RankedBars, emptyTotals, PLATFORM_COLOUR,
@@ -733,6 +734,18 @@ export function ReportsView(props: {
                 ] as const).map(([value, label]) => (
                   <Pill key={value} active={packSort === value} onClick={() => setPackSort(value)}>{label}</Pill>
                 ))}
+              </div>
+
+              {/* The list is sent for one day, so the button appears only when
+                  the report is showing one day. A range has no single day to
+                  send, and guessing one would send the wrong list. */}
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] text-ink-500">
+                  {props.from === props.to
+                    ? "Sends each packer their own categories on Telegram."
+                    : "Pick a single day to send this list on Telegram."}
+                </span>
+                {props.from === props.to ? <SendPackingButton day={props.from} /> : null}
               </div>
 
               <p className="mb-3 text-[13px] text-ink-600">
