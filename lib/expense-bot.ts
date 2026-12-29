@@ -290,33 +290,44 @@ async function oneExpense(member: string, chat: string, firm: string, text: stri
   const mode = matchOne(MODES, parts[3] ?? "") ?? MODES[0];
   const paidTo = (parts[2] ?? "").trim();
 
-  // Personal spends are split by whom they were for, and the name has to be
-  // one the dashboard offers — otherwise the entry cannot be filed.
+  // Personal spends are split by whom they were for. People write the name and
+  // what it was for together — "pankaj beard" — so the name is looked for
+  // among the words rather than matched against the whole part, and whatever
+  // is left stands as the note. Demanding the name alone rejected entries that
+  // said exactly who the spend was for.
   let subCategory: string | null = null;
+  let note = paidTo;
   const subs = subCategoriesFor(category.name);
+
   if (subs.length) {
-    // Unnamed, a personal spend is the spender's own. Naming someone else
-    // still works, which is how a spend for the house or for another partner
-    // gets filed where it belongs.
-    const found = paidTo
-      ? subs.find((s) => s.toLowerCase() === paidTo.toLowerCase())
-      : subs.find((s) => s.toLowerCase() === member.toLowerCase());
-    if (!found) {
+    const words = paidTo.split(/\s+/).filter(Boolean);
+    const at = words.findIndex((w) => subs.some((s) => s.toLowerCase() === w.toLowerCase()));
+
+    if (at >= 0) {
+      subCategory = subs.find((s) => s.toLowerCase() === words[at]!.toLowerCase()) ?? null;
+      note = words.filter((_, i) => i !== at).join(" ");
+    } else {
+      // No name among the words: a personal spend with none given is the
+      // spender's own, and the words are what it was for. Filing it that way
+      // beats refusing it — the read-back below shows what was saved, so a
+      // wrong guess is visible and can be removed on the spot.
+      subCategory = subs.find((s) => s.toLowerCase() === member.toLowerCase()) ?? null;
+    }
+
+    if (!subCategory) {
       await sendMessage(chat,
-        `For <b>${esc(category.name)}</b>, the third part must be one of: <b>${esc(subs.join(", "))}</b>.\n\n` +
+        `For <b>${esc(category.name)}</b>, name one of: <b>${esc(subs.join(", "))}</b>.\n\n` +
         `Like <code>${amount}, personal, ${esc(subs[0])}, cash</code>`);
       return;
     }
-    subCategory = found;
   }
 
-  await commit(member, chat, firm, category.name, subCategory, amount,
-    subCategory ? "" : paidTo, mode.name);
+  await commit(member, chat, firm, category.name, subCategory, amount, note, mode.name);
 
   // A second amount inside what was meant to be one entry: almost always two
   // expenses typed on one line, and the second has just been filed as part of
   // the first one's description.
-  if (!subCategory && /(^|\s)\d[\d.,]*\s+\D/.test(paidTo)) {
+  if (/(^|\s)\d[\d.,]*\s+\D/.test(note)) {
     await sendMessage(chat,
       "⚠️ There is another amount inside that one.\n\n" +
       "If that was a second expense, press <b>Wrong — remove it</b> above and send them " +
