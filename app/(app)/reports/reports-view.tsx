@@ -367,16 +367,61 @@ export function ReportsView(props: {
       .map((r) => r.order_number)).size;
   }, [filtered, packCategory, packOrderCount]);
 
+  const packSorter = useMemo(() => ({
+    "units-desc": (a: [string, PackRow], b: [string, PackRow]) => b[1].qty - a[1].qty,
+    "units-asc": (a: [string, PackRow], b: [string, PackRow]) => a[1].qty - b[1].qty,
+    "orders-desc": (a: [string, PackRow], b: [string, PackRow]) => b[1].orders - a[1].orders,
+    "orders-asc": (a: [string, PackRow], b: [string, PackRow]) => a[1].orders - b[1].orders,
+  }[packSort]), [packSort]);
+
   const packing = useMemo(() => {
     const rows = packCategory ? packingAll.filter(([, v]) => v.category === packCategory) : packingAll;
-    const by = {
-      "units-desc": (a: [string, PackRow], b: [string, PackRow]) => b[1].qty - a[1].qty,
-      "units-asc": (a: [string, PackRow], b: [string, PackRow]) => a[1].qty - b[1].qty,
-      "orders-desc": (a: [string, PackRow], b: [string, PackRow]) => b[1].orders - a[1].orders,
-      "orders-asc": (a: [string, PackRow], b: [string, PackRow]) => a[1].orders - b[1].orders,
-    }[packSort];
-    return [...rows].sort(by);
-  }, [packingAll, packCategory, packSort]);
+    return [...rows].sort(packSorter);
+  }, [packingAll, packCategory, packSorter]);
+
+  /**
+   * The same list, split by marketplace.
+   *
+   * A packer works one marketplace at a time: the bag, the label and the
+   * courier all differ, so a single combined list has to be mentally
+   * separated before anything can be picked. Split here instead.
+   *
+   * Flipkart and Meesho lead because those are the two that are packed; any
+   * other marketplace follows, and one with nothing in range is not shown.
+   */
+  const packByPlatform = useMemo(() => {
+    const order = (name: string) =>
+      name === "Flipkart" ? 0 : name === "Meesho" ? 1 : name === "Amazon" ? 2 : 3;
+
+    const map = new Map<string, Map<string, PackRow>>();
+    const orders = new Map<string, Set<string>>();
+
+    for (const r of filtered) {
+      const category = r.category || "Uncategorized";
+      if (packCategory && category !== packCategory) continue;
+      const name = r.platform || "Other";
+
+      const seen = orders.get(name) ?? new Set<string>();
+      seen.add(r.order_number);
+      orders.set(name, seen);
+
+      const key = r.master || r.sku || "Unmapped";
+      const rows = map.get(name) ?? new Map<string, PackRow>();
+      const e = rows.get(key) ?? { qty: 0, orders: 0, category, raws: new Set<string>() };
+      e.qty += r.qty; e.orders++; if (r.sku) e.raws.add(r.sku);
+      rows.set(key, e);
+      map.set(name, rows);
+    }
+
+    return [...map.entries()]
+      .map(([name, rows]) => ({
+        name,
+        rows: [...rows.entries()].sort(packSorter),
+        orders: orders.get(name)?.size ?? 0,
+        units: [...rows.values()].reduce((n, v) => n + v.qty, 0),
+      }))
+      .sort((a, b) => order(a.name) - order(b.name) || a.name.localeCompare(b.name));
+  }, [filtered, packCategory, packSorter]);
 
   const filterSummary = (): (string | number)[][] => [
     ["Range", `${prettyDay(props.from)} to ${prettyDay(props.to)}`],
@@ -394,8 +439,9 @@ export function ReportsView(props: {
     }
     if (tab === "packing") {
       return { title: "Master SKU packing list", name: "master-sku-packing-list", summary: filterSummary(),
-        columns: ["Master SKU", "Category", "Units", "Orders", "Listed SKUs"],
-        rows: packing.map(([m, v]) => [m, v.category, v.qty, v.orders, [...v.raws].join(" | ")]) };
+        columns: ["Marketplace", "Master SKU", "Category", "Units", "Orders", "Listed SKUs"],
+        rows: packByPlatform.flatMap((p) =>
+          p.rows.map(([m, v]) => [p.name, m, v.category, v.qty, v.orders, [...v.raws].join(" | ")])) };
     }
     if (tab === "exceptions") {
       return { title: "Exceptions and cancellations", name: "exceptions-cancelled", summary: filterSummary(),
@@ -699,23 +745,42 @@ export function ReportsView(props: {
                 {"  ·  "}<strong className="tabular text-ink-900">{count(packing.reduce((n, [, v]) => n + v.qty, 0))}</strong> units
               </p>
 
-            <TableWrap>
-              <Table>
-                <thead><tr><Th>Master SKU</Th><Th>Category</Th><Th className="text-right">Units</Th><Th className="text-right">Orders</Th><Th>Listed SKUs</Th></tr></thead>
-                <tbody>
-                  {packing.map(([master, v]) => (
-                    <Tr key={master}>
-                      <Td><span className="sku font-medium">{master}</span></Td>
-                      <Td className="text-ink-600">{v.category}</Td>
-                      <Td className="tabular text-right font-medium">{count(v.qty)}</Td>
-                      <Td className="tabular text-right text-ink-600">{count(v.orders)}</Td>
-                      <Td className="sku text-[11px] text-ink-500">{[...v.raws].join("  ·  ")}</Td>
-                    </Tr>
-                  ))}
-                  {!packing.length ? <Empty colSpan={5} /> : null}
-                </tbody>
-              </Table>
-            </TableWrap>
+            <div className="space-y-4">
+              {packByPlatform.map((p) => (
+                <Card key={p.name}>
+                  <CardHeader>
+                    <CardTitle>{p.name}</CardTitle>
+                    <span className="text-[13px] text-ink-600">
+                      <strong className="tabular text-ink-900">{count(p.orders)}</strong> orders
+                      {"  ·  "}
+                      <strong className="tabular text-ink-900">{count(p.units)}</strong> units
+                      {"  ·  "}
+                      <strong className="tabular text-ink-900">{count(p.rows.length)}</strong> Master SKUs
+                    </span>
+                  </CardHeader>
+                  <TableWrap className="border-0 shadow-none">
+                    <Table>
+                      <thead><tr><Th>Master SKU</Th><Th>Category</Th><Th className="text-right">Units</Th><Th className="text-right">Orders</Th><Th>Listed SKUs</Th></tr></thead>
+                      <tbody>
+                        {p.rows.map(([master, v]) => (
+                          <Tr key={master}>
+                            <Td><span className="sku font-medium">{master}</span></Td>
+                            <Td className="text-ink-600">{v.category}</Td>
+                            <Td className="tabular text-right font-medium">{count(v.qty)}</Td>
+                            <Td className="tabular text-right text-ink-600">{count(v.orders)}</Td>
+                            <Td className="sku text-[11px] text-ink-500">{[...v.raws].join("  ·  ")}</Td>
+                          </Tr>
+                        ))}
+                        {!p.rows.length ? <Empty colSpan={5} /> : null}
+                      </tbody>
+                    </Table>
+                  </TableWrap>
+                </Card>
+              ))}
+              {!packByPlatform.length ? (
+                <Card><CardBody><p className="text-[13px] text-ink-500">Nothing dispatched in this range.</p></CardBody></Card>
+              ) : null}
+            </div>
             </>
           )}
 
