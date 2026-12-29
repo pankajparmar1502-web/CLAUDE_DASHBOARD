@@ -99,6 +99,16 @@ export type ScoreOrder = {
   sku: string | null; quantity: number; seen_count: number; customer_name: string | null;
   /** Distinct tracking numbers recorded against this order number. */
   parcels?: number;
+  /**
+   * Distinct item-and-seller combinations across those parcels.
+   *
+   * More than one means the parcels hold different things: a marketplace order
+   * id covers the whole cart, so one customer buying a 6-inch and an 8-inch pot
+   * gets one order id, two shipments and two labels. That is not a repeat
+   * dispatch, and scoring it as one made a routine two-item order the highest
+   * risk on the screen.
+   */
+  parcelVariants?: number;
 };
 
 export type ScoreResult = {
@@ -195,12 +205,36 @@ export function scoreOrders(orders: ScoreOrder[], rules: RiskRules): { results: 
     if (nmOther) { s += rules.sameNameElsewhere; r.push(`Same full name in ${nmOther} order(s) at other pincodes (+${rules.sameNameElsewhere})`); }
     if (o.payment === "COD") { s += rules.codPoints; r.push(`Cash on delivery (+${rules.codPoints})`); }
     if (o.quantity >= rules.highQtyThreshold) { s += rules.highQty; r.push(`Quantity ${o.quantity} (+${rules.highQty})`); }
-    if (o.seen_count > 1) { s += rules.duplicateOrder; r.push(`Order number appeared in ${o.seen_count} different PDFs (+${rules.duplicateOrder})`); }
+    /*
+     * Both of the next two rules describe the same underlying fact — the order
+     * number turns up more than once — so together they used to add 85 and
+     * carry an order to RED on their own. They are charged only where the
+     * repeat is unexplained: same item, same seller. Where the parcels hold
+     * different items, the reason is still shown, with nothing added, because
+     * the packer should know two parcels are going out.
+     */
+    const splitItems = (o.parcelVariants ?? 1) > 1;
+
+    if (o.seen_count > 1) {
+      if (splitItems) {
+        r.push(`Order number appeared in ${o.seen_count} PDFs — different items, so counted once`);
+      } else {
+        s += rules.duplicateOrder;
+        r.push(`Order number appeared in ${o.seen_count} different PDFs (+${rules.duplicateOrder})`);
+      }
+    }
     if (o.awb && (byAwb.get(o.awb)?.length ?? 0) > 1) { s += rules.sameAwb; r.push(`Tracking number shared with another order (+${rules.sameAwb})`); }
     // The same order number on two different tracking numbers: either the order
-    // was split across parcels, or it went out twice. Both are worth a look
-    // before packing, so it is flagged rather than judged.
-    if ((o.parcels ?? 1) > 1) { s += rules.multipleAwb; r.push(`Order number sent on ${o.parcels} different tracking numbers (+${rules.multipleAwb})`); }
+    // was split across parcels, or it went out twice. Only the second is worth
+    // points, and the items say which it was.
+    if ((o.parcels ?? 1) > 1) {
+      if (splitItems) {
+        r.push(`Sent as ${o.parcels} parcels — a multi-item order, not a repeat dispatch`);
+      } else {
+        s += rules.multipleAwb;
+        r.push(`Order number sent on ${o.parcels} different tracking numbers (+${rules.multipleAwb})`);
+      }
+    }
     if (!o.customer_name || !o.pincode) { s += rules.incomplete; r.push(`Name or pincode missing on label (+${rules.incomplete})`); }
     const level = s >= rules.red ? "RED" : s >= rules.yellow ? "YELLOW" : "GREEN";
     return { id: o.id, order_number: o.order_number, risk_score: s, risk_level: level as ScoreResult["risk_level"], risk_reasons: r, cluster_key: null };

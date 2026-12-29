@@ -261,21 +261,35 @@ export async function rescore(): Promise<{ red: number; yellow: number; green: n
   // two tracking numbers is either a split parcel or a second dispatch, and the
   // scorer flags it either way.
   const parcelCount = new Map<string, Set<string>>();
+  // What those parcels hold. A marketplace order id covers the whole cart, so
+  // two parcels of different items are one order sent in two boxes, while two
+  // parcels of the same item from the same seller are a repeat worth flagging.
+  const parcelVariants = new Map<string, Set<string>>();
+
   for (let from = 0; ; from += 1000) {
     const { data, error } = await d.from("order_parcel_labels")
-      .select<{ order_number: string; awb: string }[]>("order_number, awb")
+      .select<{ order_number: string; awb: string; sku: string | null; firm: string | null }[]>(
+        "order_number, awb, sku, firm")
       .order("order_number").range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const row of data ?? []) {
       const set = parcelCount.get(row.order_number) ?? new Set<string>();
       set.add(row.awb);
       parcelCount.set(row.order_number, set);
+
+      const kinds = parcelVariants.get(row.order_number) ?? new Set<string>();
+      kinds.add(`${(row.sku ?? "").trim().toUpperCase()}|${(row.firm ?? "").trim()}`);
+      parcelVariants.set(row.order_number, kinds);
     }
     if (!data || data.length < 1000) break;
   }
 
   const { results, clusters } = scoreOrders(
-    rows.map((o) => ({ ...o, parcels: parcelCount.get(o.order_number)?.size ?? 1 })),
+    rows.map((o) => ({
+      ...o,
+      parcels: parcelCount.get(o.order_number)?.size ?? 1,
+      parcelVariants: parcelVariants.get(o.order_number)?.size ?? 1,
+    })),
     rules,
   );
   const byId = new Map(results.map((r) => [r.id, r]));
