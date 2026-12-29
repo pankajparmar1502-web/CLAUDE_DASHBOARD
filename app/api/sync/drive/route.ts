@@ -3,6 +3,8 @@ import { getStaff } from "@/lib/auth";
 import { readConnection } from "@/lib/google";
 import { runAnalysis } from "@/lib/pipeline";
 import { pushFlagged } from "@/lib/risk-notify";
+import { pushPackingLists } from "@/lib/packing-notify";
+import { istToday } from "@/lib/ist";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -43,8 +45,23 @@ export async function POST(request: Request) {
   // moment the labels land is the moment to say so. Once the folder is caught
   // up, not on every page of a long sync.
   let flagged = 0;
-  if (!run.driveRemaining && run.orders_new) flagged = await pushFlagged();
+  // The day's packing list goes out with it, for the same reason and at the
+  // same moment: each packer gets their own categories, split by marketplace,
+  // instead of opening the dashboard and reading past four other people's.
+  let packing: Awaited<ReturnType<typeof pushPackingLists>> =
+    { sent: [], noChat: [], unassigned: [] };
+
+  if (!run.driveRemaining && run.orders_new) {
+    flagged = await pushFlagged();
+    packing = await pushPackingLists(istToday());
+  }
+
   if (flagged) parts.push(`${flagged} flagged sent on Telegram`);
+  if (packing.sent.length) parts.push(`packing list sent to ${packing.sent.join(", ")}`);
+  // Said out loud rather than swallowed: a list that reached nobody looks
+  // exactly like a clean run otherwise.
+  if (packing.noChat.length) parts.push(`${packing.noChat.join(", ")} not linked to Telegram`);
+  if (packing.unassigned.length) parts.push(`no packer set for ${packing.unassigned.join(", ")}`);
 
   if (run.files_failed) parts.push(`${run.files_failed} failed`);
   if (run.files_duplicate) parts.push(`${run.files_duplicate} already seen`);
@@ -59,6 +76,7 @@ export async function POST(request: Request) {
     orders: run.orders_new,
     risk: { red: run.red, yellow: run.yellow, green: run.green },
     flaggedSent: flagged,
+    packing,
     errors: run.errors.slice(0, 5),
   });
 }
