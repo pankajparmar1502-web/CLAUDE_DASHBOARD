@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   // same moment: each packer gets their own categories, split by marketplace,
   // instead of opening the dashboard and reading past four other people's.
   let packing: Awaited<ReturnType<typeof pushPackingLists>> =
-    { sent: [], noChat: [], unassigned: [] };
+    { sent: [], noChat: [], unassigned: [], nothingNew: true };
 
   if (!run.driveRemaining && run.orders_new) {
     flagged = await pushFlagged();

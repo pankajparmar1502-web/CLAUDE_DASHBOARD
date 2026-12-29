@@ -6,10 +6,17 @@
  * category and had to open the dashboard, pick the day, pick their category and
  * read past four others. So the same figures are pushed, cut to one person's
  * categories, as soon as the day's orders land.
+ *
+ * Drive is synced twice a day, around 10 and around 12. The second send must
+ * not repeat the first, or a packer reads a list holding work already done and
+ * either wastes time checking or packs it twice. So what has been sent is
+ * recorded, and each send carries only what is new since.
  */
 import { createClient } from "./supabase/server";
 import { readOrdersForReport, readActiveState, readAll } from "./orders";
 import { masterResolver, type Mapping } from "./sku";
+import { payload } from "./rows";
+import { db } from "./db-facade";
 import { dispatchDateFromPath } from "./ist";
 import { chatIdFor } from "./task-notify";
 import { esc, sendMessage } from "./telegram";
@@ -20,7 +27,8 @@ import { esc, sendMessage } from "./telegram";
  * Chemicals and Misc are deliberately absent: nobody has been named for them,
  * and guessing an owner would send one person another person's work. Their
  * lines are reported back to the caller instead, so they are visibly unsent
- * rather than quietly dropped.
+ * rather than quietly dropped — and because nothing is recorded as sent for
+ * them, they go out in full the moment an owner is set.
  */
 export const PACKING_OWNERS: Record<string, string> = {
   Irrigation: "Komal",
@@ -34,10 +42,11 @@ export const PACKING_OWNERS: Record<string, string> = {
 const platformOrder = (name: string) =>
   name === "Flipkart" ? 0 : name === "Meesho" ? 1 : name === "Amazon" ? 2 : 3;
 
-type Line = { category: string; platform: string; master: string; qty: number; orders: number };
+type Parcel = { id: string; category: string; platform: string; master: string; qty: number };
+type Line = { category: string; platform: string; master: string; qty: number };
 
-/** The day's live parcels, as Master SKU totals per category and marketplace. */
-export async function packingLines(day: string): Promise<Line[]> {
+/** The day's live parcels, one entry each, with the order id that carries it. */
+export async function packingParcels(day: string): Promise<Parcel[]> {
   const supabase = await createClient();
   const orders = await readOrdersForReport(day, day);
   if (!orders.length) return [];
@@ -53,30 +62,43 @@ export async function packingLines(day: string): Promise<Line[]> {
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
   const categoryOf = new Map(masters.map((m) => [m.code, (m.category ?? "").trim()]));
 
-  const map = new Map<string, Line>();
+  const out: Parcel[] = [];
   for (const o of orders) {
     // A cancelled or returned order is not packed, so it is not on the list.
     if (active.excluded.has(o.id) || active.returnedOrderIds.has(o.id)) continue;
     // The dispatch date comes from the Drive folder, never from the order row.
     if (dispatchDateFromPath(o.drive_path) !== day) continue;
 
-    const master = toMaster(o.sku) ?? o.sku ?? "Unmapped";
-    const category = categoryOf.get(toMaster(o.sku) ?? "") || "Uncategorized";
-    const platform = o.marketplace ?? "Other";
+    out.push({
+      id: o.id,
+      category: categoryOf.get(toMaster(o.sku) ?? "") || "Uncategorized",
+      platform: o.marketplace ?? "Other",
+      master: toMaster(o.sku) ?? o.sku ?? "Unmapped",
+      qty: Number(o.quantity ?? 0),
+    });
+  }
+  return out;
+}
 
-    const key = `${category}|${platform}|${master}`;
-    const e = map.get(key) ?? { category, platform, master, qty: 0, orders: 0 };
-    e.qty += Number(o.quantity ?? 0);
-    e.orders++;
+/** Parcels folded into one line per Master SKU, per marketplace. */
+function fold(parcels: Parcel[]): Line[] {
+  const map = new Map<string, Line>();
+  for (const p of parcels) {
+    const key = `${p.category}|${p.platform}|${p.master}`;
+    const e = map.get(key) ?? { category: p.category, platform: p.platform, master: p.master, qty: 0 };
+    e.qty += p.qty;
     map.set(key, e);
   }
-
   return [...map.values()];
 }
 
 /** One person's message: their categories, each split by marketplace. */
-export function packingMessage(day: string, lines: Line[]): string {
-  const out: string[] = [`<b>Packing list \u2014 ${esc(day)}</b>`];
+export function packingMessage(day: string, lines: Line[], update: boolean): string {
+  const out: string[] = [
+    update
+      ? `<b>Packing list update \u2014 ${esc(day)}</b>\nNew orders since the last list.`
+      : `<b>Packing list \u2014 ${esc(day)}</b>`,
+  ];
 
   const categories = [...new Set(lines.map((l) => l.category))].sort();
   for (const category of categories) {
@@ -99,34 +121,48 @@ export function packingMessage(day: string, lines: Line[]): string {
 }
 
 /**
- * Send each packer their part of the day's list.
+ * Send each packer whatever of theirs has not been sent yet.
  *
- * Returns what was sent and what could not be, so the sync that calls this can
- * say so instead of reporting a clean run over a list nobody received.
+ * Returns what went and what could not, so the caller can say so instead of
+ * reporting a clean run over a list nobody received.
  */
 export async function pushPackingLists(day: string): Promise<{
-  sent: string[]; noChat: string[]; unassigned: string[];
+  sent: string[]; noChat: string[]; unassigned: string[]; nothingNew: boolean;
 }> {
-  const lines = await packingLines(day);
+  const parcels = await packingParcels(day);
+
+  const { data: already } = await db().from("packing_sent_orders")
+    .select<{ order_id: string }[]>("order_id").eq("day", day);
+  const done = new Set((already ?? []).map((r) => r.order_id));
+
+  const fresh = parcels.filter((p) => !done.has(p.id));
+
   const sent: string[] = [];
   const noChat: string[] = [];
-
-  const unassigned = [...new Set(lines.map((l) => l.category))]
+  const unassigned = [...new Set(fresh.map((p) => p.category))]
     .filter((c) => !PACKING_OWNERS[c]).sort();
 
   const owners = [...new Set(Object.values(PACKING_OWNERS))].sort();
   for (const owner of owners) {
     const categories = Object.keys(PACKING_OWNERS).filter((c) => PACKING_OWNERS[c] === owner);
-    const mine = lines.filter((l) => categories.includes(l.category));
-    // Nothing of theirs went out today: no message, rather than an empty one.
+    const mine = fresh.filter((p) => categories.includes(p.category));
+    // Nothing new of theirs: no message, rather than an empty one.
     if (!mine.length) continue;
 
     const chat = await chatIdFor(owner);
+    // Not linked yet, so nothing is marked sent either — they get the full
+    // list the first time they are reachable.
     if (!chat) { noChat.push(owner); continue; }
 
-    await sendMessage(chat, packingMessage(day, mine));
+    // An update only if something of theirs went out earlier today.
+    const earlier = parcels.some((p) => categories.includes(p.category) && done.has(p.id));
+    await sendMessage(chat, packingMessage(day, fold(mine), earlier));
+
+    await db().from("packing_sent_orders").upsert(payload(
+      mine.map((p) => ({ order_id: p.id, day, member: owner })),
+    ), payload({ onConflict: "order_id" }));
     sent.push(owner);
   }
 
-  return { sent, noChat, unassigned };
+  return { sent, noChat, unassigned, nothingNew: !fresh.length };
 }

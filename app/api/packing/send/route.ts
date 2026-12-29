@@ -29,6 +29,7 @@ export async function POST(request: Request) {
 
   const parts: string[] = [];
   if (result.sent.length) parts.push(`sent to ${result.sent.join(", ")}`);
+  else if (result.nothingNew) parts.push("nothing new since the last list");
   else parts.push("nothing to send");
   if (result.noChat.length) parts.push(`${result.noChat.join(", ")} not linked to Telegram`);
   if (result.unassigned.length) parts.push(`no packer set for ${result.unassigned.join(", ")}`);
