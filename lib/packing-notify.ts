@@ -27,7 +27,7 @@ export const PACKING_OWNERS: Record<string, string> = {
   Tools: "Manasvi",
   Media: "Badal",
   Plants: "Meghana",
-  Seeds: "Manasvi",
+  Seeds: "Naitry",
 };
 
 /** Flipkart and Meesho first, because those are the two that get packed. */
