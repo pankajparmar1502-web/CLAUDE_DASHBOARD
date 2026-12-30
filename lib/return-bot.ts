@@ -11,6 +11,7 @@
  * names the product, one tap says what shape it is in.
  */
 import { db } from "./db-facade";
+import { payload } from "./rows";
 import { esc, sendMessage } from "./telegram";
 
 /** What the shelf cares about. "Damaged" is the only one that holds stock back. */
@@ -32,19 +33,25 @@ const digits = (s: string) => s.replace(/\D/g, "");
 /**
  * Find the return a scan refers to.
  *
- * A USB scanner types the whole barcode, so an exact match is the usual case.
- * A typed-in tail is allowed too, because a scanner that will not read a
- * scuffed label should not stop the work: six digits leave only a handful of
- * clashes across a month and a half of returns, and those are offered as a
- * choice rather than guessed at.
+ * What the barcode holds depends on the marketplace: a Flipkart label carries
+ * the tracking number, a Meesho label the sub-order number. Both are tried,
+ * because the person at the desk should not have to know which is which.
+ *
+ * A typed-in tail is allowed too, since a scanner that will not read a scuffed
+ * label should not stop the work: six digits leave only a handful of clashes
+ * across a month and a half, and those are offered as a choice, not guessed.
  */
 export async function findReturns(scan: string): Promise<ReturnRow[]> {
   const raw = scan.trim();
   const cols = "id,order_number,awb,return_type,condition,received_at,received_by";
 
-  const exact = await db().from("order_returns")
+  const byAwb = await db().from("order_returns")
     .select<ReturnRow[]>(cols).eq("awb", raw).is("restored_at", null).limit(4);
-  if (exact.data?.length) return exact.data;
+  if (byAwb.data?.length) return byAwb.data;
+
+  const byOrder = await db().from("order_returns")
+    .select<ReturnRow[]>(cols).eq("order_number", raw).is("restored_at", null).limit(4);
+  if (byOrder.data?.length) return byOrder.data;
 
   const tail = digits(raw);
   if (tail.length < 4) return [];
@@ -53,6 +60,76 @@ export async function findReturns(scan: string): Promise<ReturnRow[]> {
     .select<ReturnRow[]>(cols).like("awb", `%${tail}`).is("restored_at", null)
     .order("returned_at", { ascending: false }).limit(4);
   return like.data ?? [];
+}
+
+type OrderRow = {
+  id: string; order_number: string; awb: string | null;
+  sku: string | null; firm: string | null; marketplace: string | null;
+};
+
+/**
+ * The order behind a scan that has no return row yet.
+ *
+ * A parcel often reaches the godown before the marketplace file that declares
+ * it returned. Refusing it would mean the pile waits on a sync, so the order
+ * is looked up instead and the return is created from the desk.
+ */
+export async function findOrder(scan: string): Promise<OrderRow[]> {
+  const raw = scan.trim();
+  const cols = "id,order_number,awb,sku,firm,marketplace";
+
+  const byOrder = await db().from("orders")
+    .select<OrderRow[]>(cols).eq("order_number", raw).limit(4);
+  if (byOrder.data?.length) return byOrder.data;
+
+  const byAwb = await db().from("orders")
+    .select<OrderRow[]>(cols).eq("awb", raw).limit(4);
+  if (byAwb.data?.length) return byAwb.data;
+
+  const tail = digits(raw);
+  if (tail.length < 6) return [];
+
+  const like = await db().from("orders")
+    .select<OrderRow[]>(cols).like("awb", `%${tail}`).limit(4);
+  return like.data ?? [];
+}
+
+export function typeButtons(orderId: string) {
+  return [[
+    { text: "\ud83d\udce6 RTO", callback_data: `rn:RTO:${orderId}` },
+    { text: "\ud83d\udc64 Customer return", callback_data: `rn:CUSTOMER_RETURN:${orderId}` },
+  ]];
+}
+
+/** Create the return a scan proved, then ask what shape the parcel is in. */
+export async function openReturn(orderId: string, type: string, member: string, chat: string): Promise<void> {
+  const { data } = await db().from("orders")
+    .select<OrderRow[]>("id,order_number,awb,sku,firm,marketplace").eq("id", orderId).limit(1);
+  const o = data?.[0];
+  if (!o) { await sendMessage(chat, "That order is no longer in the dashboard."); return; }
+
+  const existing = await db().from("order_returns")
+    .select<{ id: string }[]>("id").eq("order_id", orderId).is("restored_at", null).limit(1);
+  let id = existing.data?.[0]?.id;
+
+  if (!id) {
+    const { data: made, error } = await db().from("order_returns").insert(payload({
+      order_id: o.id, order_number: o.order_number, awb: o.awb,
+      return_type: type, reason: "Received at godown", condition: null,
+      remark: null, returned_at: new Date().toISOString(),
+      marked_by: null, marked_by_email: null,
+      received_at: new Date().toISOString(), received_by: member,
+    })).select<{ id: string }[]>("id");
+    if (error) { await sendMessage(chat, `Could not save: ${esc(error.message)}`); return; }
+    id = made?.[0]?.id;
+  }
+  if (!id) { await sendMessage(chat, "Could not save that return."); return; }
+
+  const detail = [o.sku, o.firm, o.marketplace].filter(Boolean).join(" \u00b7 ");
+  await sendMessage(chat,
+    `<b>Received</b>\n<code>${esc(o.awb ?? o.order_number)}</code>\n` +
+    `${esc(typeLabel(type))}${detail ? ` \u00b7 ${esc(detail)}` : ""}\n\nWhat shape is it in?`,
+    conditionButtons(id));
 }
 
 /** The product behind a return, for the reply. */
@@ -90,9 +167,30 @@ export async function receive(scan: string, member: string, chat: string): Promi
   const found = await findReturns(scan);
 
   if (!found.length) {
+    /*
+     * No return row, but the order may well be here: the parcel usually beats
+     * the marketplace's returns file home. Offer to open the return now rather
+     * than send the parcel back to the pile to wait for a sync.
+     */
+    const orders = await findOrder(scan);
+    if (orders.length === 1) {
+      const o = orders[0]!;
+      const detail = [o.sku, o.firm, o.marketplace].filter(Boolean).join(" \u00b7 ");
+      await sendMessage(chat,
+        `<b>Not marked returned yet.</b>\n<code>${esc(o.awb ?? o.order_number)}</code>\n` +
+        `${detail ? `${esc(detail)}\n` : ""}\nWhich kind of return is it?`,
+        typeButtons(o.id));
+      return;
+    }
+    if (orders.length > 1) {
+      await sendMessage(chat,
+        `<b>${orders.length} orders match those digits.</b> Scan the full barcode.`);
+      return;
+    }
+
     await sendMessage(chat,
-      `No return found for <code>${esc(scan.trim())}</code>.\n\n` +
-      `It may not be in the dashboard yet, or the parcel was never marked returned by the marketplace. ` +
+      `No order found for <code>${esc(scan.trim())}</code>.\n\n` +
+      `The label may be from a firm whose orders are not in the dashboard. ` +
       `Set it aside and tell Pankaj.`);
     return;
   }

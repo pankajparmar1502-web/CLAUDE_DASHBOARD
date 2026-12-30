@@ -11,7 +11,7 @@ import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } fro
 import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
-import { receive, setCondition } from "@/lib/return-bot";
+import { receive, setCondition, openReturn } from "@/lib/return-bot";
 import { istToday, prettyDay } from "@/lib/ist";
 
 export const dynamic = "force-dynamic";
@@ -157,8 +157,18 @@ export async function POST(request: Request) {
     const [action, rowId] = cb.data.split(":");
     const d = db();
 
-    if (action.startsWith("rc:")) {
-      const [, key, id] = action.split(":");
+    // cb.data, not action: action holds only the part before the first colon,
+    // and these carry two.
+    if (cb.data.startsWith("rn:")) {
+      const [, type, orderId] = cb.data.split(":");
+      if (type && orderId) {
+        await openReturn(orderId, type, member.name, String(cb.message?.chat.id ?? ""));
+      }
+      return ok();
+    }
+
+    if (cb.data.startsWith("rc:")) {
+      const [, key, id] = cb.data.split(":");
       if (key && id) await setCondition(id, key, String(cb.message?.chat.id ?? ""));
       return ok();
     }
