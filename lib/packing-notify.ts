@@ -43,7 +43,11 @@ const platformOrder = (name: string) =>
   name === "Flipkart" ? 0 : name === "Meesho" ? 1 : name === "Amazon" ? 2 : 3;
 
 type Parcel = { id: string; category: string; platform: string; master: string; qty: number };
-type Line = { category: string; platform: string; master: string; qty: number };
+type Line = {
+  category: string; platform: string; master: string; qty: number;
+  /** How many parcels hold 1 unit, how many hold 2, and so on. */
+  packs: Map<number, number>;
+};
 
 /** The day's live parcels, one entry each, with the order id that carries it. */
 export async function packingParcels(day: string): Promise<Parcel[]> {
@@ -85,8 +89,11 @@ function fold(parcels: Parcel[]): Line[] {
   const map = new Map<string, Line>();
   for (const p of parcels) {
     const key = `${p.category}|${p.platform}|${p.master}`;
-    const e = map.get(key) ?? { category: p.category, platform: p.platform, master: p.master, qty: 0 };
+    const e = map.get(key)
+      ?? { category: p.category, platform: p.platform, master: p.master, qty: 0, packs: new Map<number, number>() };
     e.qty += p.qty;
+    const n = Math.max(1, Math.round(p.qty));
+    e.packs.set(n, (e.packs.get(n) ?? 0) + 1);
     map.set(key, e);
   }
   return [...map.values()];
@@ -113,7 +120,26 @@ export function packingMessage(day: string, lines: Line[], update: boolean): str
       const rows = mine.filter((l) => l.platform === platform)
         .sort((a, b) => b.qty - a.qty || a.master.localeCompare(b.master));
       out.push("", `<i>${esc(platform)}</i>`);
-      for (const r of rows) out.push(`${esc(r.master)} \u2014 <b>${r.qty}</b>`);
+      for (const r of rows) {
+        out.push(`${esc(r.master)} \u2014 <b>${r.qty}</b>`);
+
+        /*
+         * A unit total alone misleads whoever is picking: 97 units of a pot
+         * reads as 97 parcels, but three of those parcels hold two pots each,
+         * so only 94 bags are needed and three must be packed differently.
+         * The split is spelled out — but only where there is one, since on
+         * most lines every parcel holds a single unit and the extra line
+         * would be noise.
+         */
+        if ([...r.packs.keys()].some((q) => q > 1)) {
+          const parcels = [...r.packs.values()].reduce((a, b) => a + b, 0);
+          const split = [...r.packs.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([q, n]) => `${n} \u00d7 ${q}`)
+            .join(", ");
+          out.push(`<i>${parcels} parcels: ${split}</i>`);
+        }
+      }
     }
   }
 
