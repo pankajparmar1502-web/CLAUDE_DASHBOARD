@@ -12,6 +12,7 @@ import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-noti
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
 import { receive, setCondition, openReturn, modeButtons } from "@/lib/return-bot";
+import { cancelScan, undoCancel } from "@/lib/cancel-bot";
 import { istToday, prettyDay } from "@/lib/ist";
 
 export const dynamic = "force-dynamic";
@@ -159,6 +160,12 @@ export async function POST(request: Request) {
 
     // cb.data, not action: action holds only the part before the first colon,
     // and these carry two.
+    if (cb.data.startsWith("xc:")) {
+      const id = cb.data.split(":")[1];
+      if (id) await undoCancel(id, chatId);
+      return ok();
+    }
+
     if (cb.data.startsWith("rm:")) {
       const mode = cb.data.split(":")[1] ?? "ASK";
       await d.from("team_members").update({ telegram_pending_return: mode }).eq("name", member.name);
@@ -313,6 +320,8 @@ export async function POST(request: Request) {
           expense: "expense", expenses: "expense", expence: "expense",
           expences: "expense", expencises: "expense", expens: "expense",
           spend: "expense", kharch: "expense",
+          cancelled: "cancelled", canceled: "cancelled", cancelorder: "cancelled",
+          cancelorders: "cancelled", pulled: "cancelled",
           return: "return", returns: "return", rto: "return",
           scan: "return", wapas: "return", parcel: "return",
           transfer: "transfer", transfers: "transfer",
@@ -351,6 +360,15 @@ export async function POST(request: Request) {
       "<b>Which pile are you doing?</b>\n\nPick once, then just scan \u2014 every parcel is taken in as intact. " +
       "Tap the button under a parcel only when that one is damaged.",
       modeButtons());
+    return ok();
+  }
+
+  if (command === "cancelled") {
+    await d.from("team_members").update({ telegram_pending_return: "CANCEL" }).eq("name", member.name);
+    await sendMessage(chatId,
+      "<b>Cancellation scanning on.</b>\n\nScan the label of every order you are pulling. " +
+      "Each one is marked cancelled straight away \u2014 tap Undo under a line if a label went through by mistake." +
+      "\n\nSend /cancel when the pile is done.");
     return ok();
   }
 
@@ -425,6 +443,7 @@ export async function POST(request: Request) {
       "",
       "/expense — record a spend",
       "/return — receive returned parcels by barcode",
+      "/cancelled — mark pulled orders cancelled by barcode",
       "/transfer — money between the firms",
       "/punch — punch in or out",
       "/duty — your responsibilities",
@@ -442,7 +461,11 @@ export async function POST(request: Request) {
    * This sits ahead of those so a scan is never filed as something else.
    */
   if (member.telegram_pending_return && /^[A-Za-z0-9 _-]{4,40}$/.test(text.trim())) {
-    await receive(text, member.name, chatId, member.telegram_pending_return);
+    if (member.telegram_pending_return === "CANCEL") {
+      await cancelScan(text, member.name, chatId);
+    } else {
+      await receive(text, member.name, chatId, member.telegram_pending_return);
+    }
     return ok();
   }
 
