@@ -61,8 +61,8 @@ export function InventoryView({ rows, masterCodes, today }: {
 
   const exportTable = () => ({
     title: "Inventory", name: "inventory",
-    columns: ["Item", "Unit", "Tracking from", "Added", "Dispatched", "Returned", "Damaged", "Adjusted", "Current stock", "Bags / boxes", "Rate / unit", "Stock value", "Linked SKUs"],
-    rows: filtered.map((r) => [r.name, r.unit, r.trackingFrom, r.added, r.dispatched, r.returned, r.damaged, r.adjusted, r.current, r.bags ?? "",
+    columns: ["Item", "Unit", "Tracking from", "Added", "Dispatched", "Returned", "Damaged", "Adjusted", "Current stock", "Rate / unit", "Code", "Linked SKUs"],
+    rows: filtered.map((r) => [r.name, r.unit, r.trackingFrom, r.added, r.dispatched, r.returned, r.damaged, r.adjusted, r.current,
       r.unitValue == null ? "" : Math.round(r.unitValue * 100) / 100,
       valueOf(r) == null ? "" : Math.round(valueOf(r)!), r.linkedSkus.join(" | ")]),
   });
@@ -83,7 +83,7 @@ export function InventoryView({ rows, masterCodes, today }: {
       ) : null}
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Stock value" value={`\u20b9${inr(Math.round(totalValue), 0)}`}
+        <StatCard label="Code" value={`\u20b9${inr(Math.round(totalValue), 0)}`}
           caption={unpriced ? `${count(unpriced)} item${unpriced === 1 ? "" : "s"} without a rate` : "Purchase + transport, with GST"}
           tone={unpriced ? "warn" : "default"} />
         <StatCard label="Items tracked" value={count(rows.length)} />
@@ -108,9 +108,9 @@ export function InventoryView({ rows, masterCodes, today }: {
             <Th>Item</Th><Th>Tracking from</Th>
             <Th className="text-right">Added</Th><Th className="text-right">Dispatched</Th>
             <Th className="text-right">Returned</Th><Th className="text-right">Damaged</Th>
-            <Th className="text-right">Current stock</Th><Th className="text-right">Bags / boxes</Th>
+            <Th className="text-right">Current stock</Th>
             <Th className="text-right">Rate / unit</Th>
-            <Th className="text-right">Stock value</Th>
+            <Th className="text-right">Code</Th>
             <Th className="text-right">Linked SKUs</Th><Th />
           </tr></thead>
           <tbody>
@@ -138,7 +138,6 @@ export function InventoryView({ rows, masterCodes, today }: {
                   <Td className="tabular text-right text-ink-600">{qty(r.returned, r.unit)}</Td>
                   <Td className="tabular text-right text-ink-600">{qty(r.damaged, r.unit)}</Td>
                   <Td className={isLow ? "tabular text-right font-semibold text-danger" : "tabular text-right font-semibold"}>{qty(r.current, r.unit)}</Td>
-                  <Td className="tabular text-right text-ink-600">{r.bags == null ? "—" : inr(r.bags, 1)}</Td>
                   <Td className="tabular text-right text-ink-600">
                     {r.unitValue == null ? "—" : `₹${inr(r.unitValue, r.unitValue < 10 ? 2 : 0)}`}
                   </Td>

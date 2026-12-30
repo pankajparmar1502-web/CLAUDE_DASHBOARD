@@ -11,6 +11,7 @@ import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } fro
 import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
+import { courierButtons, courierMissing, kindButtons, parcelsLeftBehind } from "@/lib/handoff-bot";
 import { receive, setCondition, openReturn, modeButtons } from "@/lib/return-bot";
 import { cancelScan, undoCancel } from "@/lib/cancel-bot";
 import { istToday, prettyDay } from "@/lib/ist";
@@ -45,14 +46,14 @@ type Member = {
   name: string; telegram_chat_id: string | null;
   telegram_pending_task: string | null; telegram_pending_note: string | null;
   telegram_pending_ticket: string | null; telegram_pending_ticket_mode: string | null;
-  telegram_pending_return: string | null;
+  telegram_pending_return: string | null; telegram_pending_handoff: string | null;
 };
 
 const ok = () => NextResponse.json({ ok: true });
 
 async function memberByChat(chatId: string): Promise<Member | null> {
   const { data } = await db().from("team_members")
-    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode,telegram_pending_return")
+    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode,telegram_pending_return,telegram_pending_handoff")
     .eq("telegram_chat_id", chatId)
     .maybeSingle<Member>();
   return data ?? null;
@@ -166,6 +167,28 @@ export async function POST(request: Request) {
       return ok();
     }
 
+    if (cb.data.startsWith("hk:")) {
+      const kind = cb.data.slice(3);
+      if (kind === "none") {
+        await answerCallback(cb.id, "Which courier?");
+        await sendMessage(chatId, "Which courier boy did not come?", courierButtons());
+      } else {
+        await d.from("team_members")
+          .update({ telegram_pending_handoff: "LBH" }).eq("name", member.name);
+        await answerCallback(cb.id, "Send the order numbers.");
+        await sendMessage(chatId,
+          "📦 Send the order numbers of the parcels left behind \u2014 "
+          + "one message, separated by spaces or commas.");
+      }
+      return ok();
+    }
+
+    if (cb.data.startsWith("hn:")) {
+      await answerCallback(cb.id, "Sending.");
+      await courierMissing(cb.data.slice(3), member.name, chatId);
+      return ok();
+    }
+
     if (cb.data.startsWith("rm:")) {
       const mode = cb.data.split(":")[1] ?? "ASK";
       await d.from("team_members").update({ telegram_pending_return: mode }).eq("name", member.name);
@@ -224,7 +247,7 @@ export async function POST(request: Request) {
         telegram_pending_ticket: rowId,
         telegram_pending_ticket_mode: action === "tid" ? "id" : "note",
       }).eq("name", member.name);
-      await answerCallback(cb.id, action === "tid" ? "Number likhiye." : "Note likhiye.");
+      await answerCallback(cb.id, action === "tid" ? "Send the number." : "Write the note.");
       await sendMessage(chatId, action === "tid"
         ? `🎫 <b>${esc(t.issue ?? "Ticket")}</b>\n\nSend the ticket number the marketplace gave you.`
         : `📝 <b>${esc(t.issue ?? "Ticket")}</b>\n\nWrite what happened.`);
@@ -331,6 +354,8 @@ export async function POST(request: Request) {
           ticket: "tickets", tickets: "tickets",
           duty: "duty", duties: "duty", responsibility: "duty",
           flagged: "flagged", risk: "flagged",
+          courier: "courier", couriour: "courier", couroir: "courier",
+          pickup: "courier", lbh: "courier", handover: "courier",
           stop: "cancel", cancel: "cancel", band: "cancel", khatam: "cancel",
           start: "start", help: "help",
         };
@@ -377,7 +402,7 @@ export async function POST(request: Request) {
     await d.from("team_members").update({
       telegram_pending_task: null, telegram_pending_note: null,
       telegram_pending_ticket: null, telegram_pending_ticket_mode: null,
-      telegram_pending_return: null,
+      telegram_pending_return: null, telegram_pending_handoff: null,
     }).eq("name", member.name);
     await sendMessage(chatId, "Stopped. Scanning is off and nothing half-finished was saved.");
     return ok();
@@ -426,6 +451,12 @@ export async function POST(request: Request) {
     return ok();
   }
 
+  if (command === "courier") {
+    await sendMessage(chatId,
+      "What happened at pickup? The ticket goes to whoever raises it.", kindButtons());
+    return ok();
+  }
+
   if (command === "tasks") {
     const list = await openTasks(member.name);
     if (!list.length) { await sendMessage(chatId, "Nothing open. 🎉"); return ok(); }
@@ -449,6 +480,7 @@ export async function POST(request: Request) {
       "/duty — your responsibilities",
       "/tasks — what is open for you",
       "/tickets — tickets needing a number",
+      "/courier — courier boy did not come, or left parcels behind",
       "/note — today\u2019s note",
       "/stop — end scanning, or drop whatever is half-finished",
     ].join("\n"));
@@ -460,6 +492,16 @@ export async function POST(request: Request) {
    * receiving is on, a message is a parcel — not a note, not a ticket number.
    * This sits ahead of those so a scan is never filed as something else.
    */
+  // Order numbers for parcels the courier boy left behind. This sits with the
+  // scanning check rather than with notes, for the same reason: what is typed
+  // next is the answer to a question the bot just asked, not a note.
+  if (member.telegram_pending_handoff === "LBH") {
+    await d.from("team_members")
+      .update({ telegram_pending_handoff: null }).eq("name", member.name);
+    await parcelsLeftBehind(text, member.name, chatId);
+    return ok();
+  }
+
   if (member.telegram_pending_return && /^[A-Za-z0-9 _-]{4,40}$/.test(text.trim())) {
     if (member.telegram_pending_return === "CANCEL") {
       await cancelScan(text, member.name, chatId);
