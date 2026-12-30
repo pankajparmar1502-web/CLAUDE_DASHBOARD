@@ -241,6 +241,25 @@ export type ActiveState = {
  * screen showing one day was pulling every exclusion and every return ever
  * recorded, which is several round trips for a few rows that matter.
  */
+/**
+ * Returns by the day they came back, whatever day they went out.
+ *
+ * A parcel is almost never returned in the same range it was dispatched in,
+ * so reading returns through the orders of the range hid every one of them:
+ * pick the dispatch week and the return is too late, pick the return week and
+ * the order is not there. The returns are read on their own dates instead.
+ */
+export async function readReturnsInRange(from: string, to: string): Promise<ActiveState["returns"]> {
+  const supabase = await createClient();
+  return readAll<ActiveState["returns"][number]>((a, b) =>
+    supabase.from("order_returns")
+      .select("order_id,awb,restored_at,return_type,returned_at,condition")
+      .is("restored_at", null)
+      .gte("returned_at", `${from}T00:00:00+05:30`)
+      .lte("returned_at", `${to}T23:59:59+05:30`)
+      .order("id").range(a, b));
+}
+
 export async function readActiveState(orderIds?: string[]): Promise<ActiveState> {
   const supabase = await createClient();
 

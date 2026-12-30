@@ -1,6 +1,6 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { readOrdersForReport, readActiveState, readParcelLabelsInRange, readAll, readOrdersByIds } from "@/lib/orders";
+import { readOrdersForReport, readActiveState, readParcelLabelsInRange, readAll, readOrdersByIds, readReturnsInRange } from "@/lib/orders";
 import { parcelAwbMap, expandParcels, normAwb } from "@/lib/parcels";
 import { masterResolver, type Mapping } from "@/lib/sku";
 import { resolveRange, type RangeKey, dispatchDateFromPath, istDate, prettyDateTime } from "@/lib/ist";
@@ -91,10 +91,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   const byId = new Map(orders.map((o) => [o.id, o]));
 
-  const returnsInRange = active.returns.filter((r) => {
-    const day = r.returned_at?.slice(0, 10);
-    return !!day && day >= from && day <= to;
-  });
+  // Read on their own dates, not through the orders of this range: the two
+  // almost never fall in the same week.
+  const returnsInRange = await readReturnsInRange(from, to);
 
   // A parcel received back this week was very often dispatched before the range
   // being looked at, so its order is not in `orders`. Those orders are fetched
