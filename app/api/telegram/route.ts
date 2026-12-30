@@ -11,7 +11,7 @@ import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } fro
 import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
-import { receive, setCondition, openReturn } from "@/lib/return-bot";
+import { receive, setCondition, openReturn, modeButtons } from "@/lib/return-bot";
 import { istToday, prettyDay } from "@/lib/ist";
 
 export const dynamic = "force-dynamic";
@@ -159,6 +159,16 @@ export async function POST(request: Request) {
 
     // cb.data, not action: action holds only the part before the first colon,
     // and these carry two.
+    if (cb.data.startsWith("rm:")) {
+      const mode = cb.data.split(":")[1] ?? "ASK";
+      await d.from("team_members").update({ telegram_pending_return: mode }).eq("name", member.name);
+      await answerCallback(cb.id, "Scanning on");
+      await sendMessage(chatId,
+        `<b>Scanning on</b> \u2014 ${mode === "RTO" ? "RTO pile" : mode === "CUSTOMER_RETURN" ? "customer returns" : "mixed"}.\n\n` +
+        "Scan one parcel after another. Send /cancel when the pile is done.");
+      return ok();
+    }
+
     if (cb.data.startsWith("rn:")) {
       const [, type, orderId] = cb.data.split(":");
       if (type && orderId) {
@@ -337,10 +347,10 @@ export async function POST(request: Request) {
   }
 
   if (command === "return") {
-    await d.from("team_members").update({ telegram_pending_return: istToday() }).eq("name", member.name);
     await sendMessage(chatId,
-      "<b>Return scanning on.</b>\n\nScan a parcel barcode, or send the tracking number. " +
-      "I will name the product, then tap what shape it is in.\n\nSend /cancel when the pile is done.");
+      "<b>Which pile are you doing?</b>\n\nPick once, then just scan \u2014 every parcel is taken in as intact. " +
+      "Tap the button under a parcel only when that one is damaged.",
+      modeButtons());
     return ok();
   }
 
@@ -432,7 +442,7 @@ export async function POST(request: Request) {
    * This sits ahead of those so a scan is never filed as something else.
    */
   if (member.telegram_pending_return && /^[A-Za-z0-9 _-]{4,40}$/.test(text.trim())) {
-    await receive(text, member.name, chatId);
+    await receive(text, member.name, chatId, member.telegram_pending_return);
     return ok();
   }
 

@@ -94,6 +94,16 @@ export async function findOrder(scan: string): Promise<OrderRow[]> {
   return like.data ?? [];
 }
 
+/** Picked once, before the pile is scanned. */
+export function modeButtons() {
+  return [[
+    { text: "\ud83d\udce6 RTO pile", callback_data: "rm:RTO" },
+    { text: "\ud83d\udc64 Customer returns", callback_data: "rm:CUSTOMER_RETURN" },
+  ], [
+    { text: "\ud83d\udd00 Mixed \u2014 ask me each time", callback_data: "rm:ASK" },
+  ]];
+}
+
 export function typeButtons(orderId: string) {
   return [[
     { text: "\ud83d\udce6 RTO", callback_data: `rn:RTO:${orderId}` },
@@ -115,7 +125,7 @@ export async function openReturn(orderId: string, type: string, member: string, 
   if (!id) {
     const { data: made, error } = await db().from("order_returns").insert(payload({
       order_id: o.id, order_number: o.order_number, awb: o.awb,
-      return_type: type, reason: "Received at godown", condition: null,
+      return_type: type, reason: "Received at godown", condition: CONDITIONS[0].label,
       remark: null, returned_at: new Date().toISOString(),
       marked_by: null, marked_by_email: null,
       received_at: new Date().toISOString(), received_by: member,
@@ -126,10 +136,10 @@ export async function openReturn(orderId: string, type: string, member: string, 
   if (!id) { await sendMessage(chat, "Could not save that return."); return; }
 
   const detail = [o.sku, o.firm, o.marketplace].filter(Boolean).join(" \u00b7 ");
+  const n = await countToday(member);
   await sendMessage(chat,
-    `<b>Received</b>\n<code>${esc(o.awb ?? o.order_number)}</code>\n` +
-    `${esc(typeLabel(type))}${detail ? ` \u00b7 ${esc(detail)}` : ""}\n\nWhat shape is it in?`,
-    conditionButtons(id));
+    `\u2705 <b>${n}</b> \u00b7 ${esc(typeLabel(type))}${detail ? ` \u00b7 ${esc(detail)}` : ""} \u00b7 <i>opened</i>`,
+    [[{ text: "\ud83d\udca5 This one is damaged", callback_data: `rc:dmg:${id}` }]]);
 }
 
 /** The product behind a return, for the reply. */
@@ -163,7 +173,7 @@ export function conditionButtons(id: string) {
  * scanned and then left without a tap has still reached the godown, and that
  * is worth knowing even when nobody said what state it was in.
  */
-export async function receive(scan: string, member: string, chat: string): Promise<void> {
+export async function receive(scan: string, member: string, chat: string, mode: string): Promise<void> {
   const found = await findReturns(scan);
 
   if (!found.length) {
@@ -175,6 +185,9 @@ export async function receive(scan: string, member: string, chat: string): Promi
     const orders = await findOrder(scan);
     if (orders.length === 1) {
       const o = orders[0]!;
+      // The kind was settled when scanning began, so this one goes through
+      // without a question too.
+      if (mode !== "ASK") { await openReturn(o.id, mode, member, chat); return; }
       const detail = [o.sku, o.firm, o.marketplace].filter(Boolean).join(" \u00b7 ");
       await sendMessage(chat,
         `<b>Not marked returned yet.</b>\n<code>${esc(o.awb ?? o.order_number)}</code>\n` +
@@ -208,23 +221,35 @@ export async function receive(scan: string, member: string, chat: string): Promi
   const detail = await returnDetail(r);
   const already = Boolean(r.received_at);
 
-  if (!already) {
-    await db().from("order_returns").update({
-      received_at: new Date().toISOString(), received_by: member,
-    }).eq("id", r.id);
-  }
+  /*
+   * One scan finishes the entry. Sorting the pile by kind happens before the
+   * scanning starts, so the kind is already known, and nearly every parcel is
+   * intact — so that is written straight away and the damaged one is a single
+   * tap on its own line. Asking twice per parcel, across thirty-odd a day,
+   * is what made the old flow unusable.
+   */
+  const patch: Record<string, unknown> = {
+    received_at: already ? r.received_at : new Date().toISOString(),
+    received_by: member,
+  };
+  if (!r.condition || r.condition === "None") patch.condition = CONDITIONS[0].label;
+  if (mode !== "ASK" && !r.return_type) patch.return_type = mode;
+  await db().from("order_returns").update(payload(patch)).eq("id", r.id);
 
-  const head = already
-    ? `<b>Already received</b> \u2014 scanned again`
-    : `<b>Received</b>`;
-
+  const n = await countToday(member);
   await sendMessage(chat,
-    `${head}\n<code>${esc(r.awb ?? "")}</code>\n` +
-    `${esc(typeLabel(r.return_type))}${detail ? ` \u00b7 ${esc(detail)}` : ""}\n\n` +
-    (r.condition && r.condition !== "None"
-      ? `Condition: <b>${esc(r.condition)}</b>`
-      : `What shape is it in?`),
-    conditionButtons(r.id));
+    `\u2705 <b>${n}</b> \u00b7 ${esc(typeLabel(r.return_type ?? mode))}` +
+    `${detail ? ` \u00b7 ${esc(detail)}` : ""}` +
+    `${already ? " \u00b7 <i>scanned again</i>" : ""}`,
+    [[{ text: "\ud83d\udca5 This one is damaged", callback_data: `rc:dmg:${r.id}` }]]);
+}
+
+/** How many parcels this person has taken in today, for the running count. */
+export async function countToday(member: string): Promise<number> {
+  const since = new Date(Date.now() - 16 * 60 * 60 * 1000).toISOString();
+  const { data } = await db().from("order_returns")
+    .select<{ id: string }[]>("id").eq("received_by", member).gte("received_at", since);
+  return data?.length ?? 0;
 }
 
 /** One tap sets the condition, which is what decides whether stock counts. */
