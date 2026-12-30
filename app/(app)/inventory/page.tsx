@@ -25,6 +25,31 @@ export default async function InventoryPage() {
     readActiveState(),
   ]);
 
+  /*
+   * What a unit of each item cost to put on the shelf: the purchase price plus
+   * the transport to get it here, with GST on top, since that is what was paid
+   * out. A SKU's price is for the pack it sells, so it is divided by how much
+   * of the item that pack holds. Where an item feeds several SKUs their rates
+   * are averaged, and a SKU with no price recorded is left out rather than
+   * counted as free.
+   */
+  const pricing = await readAll<{
+    sku: string; purchase_cost: number | null; transport_cost: number | null; gst_percent: number | null;
+  }>((a, b) => supabase.from("sku_pricing")
+    .select("sku,purchase_cost,transport_cost,gst_percent").order("sku").range(a, b));
+
+  const priceOf = new Map(pricing.map((p) => [p.sku, p]));
+  const perUnit = new Map<string, { rate: number; priced: number }>();
+  for (const l of links) {
+    const p = priceOf.get(l.sku);
+    const per = Number(l.qty_per_unit);
+    const buy = Number(p?.purchase_cost ?? 0);
+    if (!p || !per || buy <= 0) continue;
+    const landed = (buy + Number(p.transport_cost ?? 0)) * (1 + Number(p.gst_percent ?? 0) / 100) / per;
+    const seen = perUnit.get(l.item_id) ?? { rate: 0, priced: 0 };
+    perUnit.set(l.item_id, { rate: seen.rate + landed, priced: seen.priced + 1 });
+  }
+
   // Stock needs the whole dispatch history, not a date range — walked by key,
   // because paging 26,885 rows by offset is a full scan for every page, and
   // read down to the four columns a dispatch actually needs: the rest of the
@@ -60,6 +85,8 @@ export default async function InventoryPage() {
     added: s.added, adjusted: s.adjusted, damaged: s.damaged,
     dispatched: s.dispatched, returned: s.returned,
     current: s.current, bags: s.bags, linkedSkus: s.linkedSkus,
+    unitValue: perUnit.has(s.item.id)
+      ? perUnit.get(s.item.id)!.rate / perUnit.get(s.item.id)!.priced : null,
     // The movements behind the total, newest first — the only way to see that
     // a figure is wrong because something was entered twice.
     history: movements

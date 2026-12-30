@@ -20,6 +20,8 @@ export type StockRow = {
   added: number; adjusted: number; damaged: number;
   dispatched: number; returned: number; current: number;
   bags: number | null; linkedSkus: string[];
+  /** Landed cost of one unit: purchase + transport, with GST. Null when no linked SKU has a price. */
+  unitValue: number | null;
   history: { id: string; date: string; qty: number; kind: "purchase" | "adjust" | "damage"; note: string | null }[];
 };
 
@@ -48,12 +50,21 @@ export function InventoryView({ rows, masterCodes, today }: {
   }, [rows, query]);
 
   const low = rows.filter((r) => r.current <= r.lowStock).length;
+
+  // Stock is worth what it cost to get here, so a below-zero count is left out
+  // rather than subtracted: it is a counting error, not money on the shelf.
+  const valueOf = (r: StockRow) =>
+    r.unitValue == null || r.current <= 0 ? null : r.current * r.unitValue;
+  const totalValue = rows.reduce((n, r) => n + (valueOf(r) ?? 0), 0);
+  const unpriced = rows.filter((r) => r.unitValue == null).length;
   const unlinked = rows.filter((r) => r.linkedSkus.length === 0).length;
 
   const exportTable = () => ({
     title: "Inventory", name: "inventory",
-    columns: ["Item", "Unit", "Tracking from", "Added", "Dispatched", "Returned", "Damaged", "Adjusted", "Current stock", "Bags / boxes", "Linked SKUs"],
-    rows: filtered.map((r) => [r.name, r.unit, r.trackingFrom, r.added, r.dispatched, r.returned, r.damaged, r.adjusted, r.current, r.bags ?? "", r.linkedSkus.join(" | ")]),
+    columns: ["Item", "Unit", "Tracking from", "Added", "Dispatched", "Returned", "Damaged", "Adjusted", "Current stock", "Bags / boxes", "Rate / unit", "Stock value", "Linked SKUs"],
+    rows: filtered.map((r) => [r.name, r.unit, r.trackingFrom, r.added, r.dispatched, r.returned, r.damaged, r.adjusted, r.current, r.bags ?? "",
+      r.unitValue == null ? "" : Math.round(r.unitValue * 100) / 100,
+      valueOf(r) == null ? "" : Math.round(valueOf(r)!), r.linkedSkus.join(" | ")]),
   });
 
   return (
@@ -72,6 +83,9 @@ export function InventoryView({ rows, masterCodes, today }: {
       ) : null}
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Stock value" value={`\u20b9${inr(Math.round(totalValue), 0)}`}
+          caption={unpriced ? `${count(unpriced)} item${unpriced === 1 ? "" : "s"} without a rate` : "Purchase + transport, with GST"}
+          tone={unpriced ? "warn" : "default"} />
         <StatCard label="Items tracked" value={count(rows.length)} />
         <StatCard label="Low stock" value={count(low)} tone={low ? "warn" : "default"} caption="At or below the alert level" />
         <StatCard label="Not linked" value={count(unlinked)} tone={unlinked ? "warn" : "default"} caption="No Master SKU attached yet" />
@@ -95,6 +109,8 @@ export function InventoryView({ rows, masterCodes, today }: {
             <Th className="text-right">Added</Th><Th className="text-right">Dispatched</Th>
             <Th className="text-right">Returned</Th><Th className="text-right">Damaged</Th>
             <Th className="text-right">Current stock</Th><Th className="text-right">Bags / boxes</Th>
+            <Th className="text-right">Rate / unit</Th>
+            <Th className="text-right">Stock value</Th>
             <Th className="text-right">Linked SKUs</Th><Th />
           </tr></thead>
           <tbody>
@@ -123,6 +139,12 @@ export function InventoryView({ rows, masterCodes, today }: {
                   <Td className="tabular text-right text-ink-600">{qty(r.damaged, r.unit)}</Td>
                   <Td className={isLow ? "tabular text-right font-semibold text-danger" : "tabular text-right font-semibold"}>{qty(r.current, r.unit)}</Td>
                   <Td className="tabular text-right text-ink-600">{r.bags == null ? "—" : inr(r.bags, 1)}</Td>
+                  <Td className="tabular text-right text-ink-600">
+                    {r.unitValue == null ? "—" : `₹${inr(r.unitValue, r.unitValue < 10 ? 2 : 0)}`}
+                  </Td>
+                  <Td className="tabular text-right font-medium">
+                    {valueOf(r) == null ? "—" : `₹${inr(Math.round(valueOf(r)!), 0)}`}
+                  </Td>
                   <Td className="tabular text-right text-ink-600">{r.linkedSkus.length}</Td>
                   <Td>
                     <div className="flex items-center justify-end gap-1">
