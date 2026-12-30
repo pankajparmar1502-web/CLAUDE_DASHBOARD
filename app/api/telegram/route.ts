@@ -172,7 +172,7 @@ export async function POST(request: Request) {
       await answerCallback(cb.id, "Scanning on");
       await sendMessage(chatId,
         `<b>Scanning on</b> \u2014 ${mode === "RTO" ? "RTO pile" : mode === "CUSTOMER_RETURN" ? "customer returns" : "mixed"}.\n\n` +
-        "Scan one parcel after another. Send /cancel when the pile is done.");
+        "Scan one parcel after another. Send /stop when the pile is done.");
       return ok();
     }
 
@@ -331,7 +331,7 @@ export async function POST(request: Request) {
           ticket: "tickets", tickets: "tickets",
           duty: "duty", duties: "duty", responsibility: "duty",
           flagged: "flagged", risk: "flagged",
-          cancel: "cancel", stop: "cancel",
+          stop: "cancel", cancel: "cancel", band: "cancel", khatam: "cancel",
           start: "start", help: "help",
         };
         return of[word] ?? "unknown";
@@ -368,7 +368,7 @@ export async function POST(request: Request) {
     await sendMessage(chatId,
       "<b>Cancellation scanning on.</b>\n\nScan the label of every order you are pulling. " +
       "Each one is marked cancelled straight away \u2014 tap Undo under a line if a label went through by mistake." +
-      "\n\nSend /cancel when the pile is done.");
+      "\n\nSend /stop when the pile is done.");
     return ok();
   }
 
@@ -379,7 +379,7 @@ export async function POST(request: Request) {
       telegram_pending_ticket: null, telegram_pending_ticket_mode: null,
       telegram_pending_return: null,
     }).eq("name", member.name);
-    await sendMessage(chatId, "Cancelled. Nothing was saved.");
+    await sendMessage(chatId, "Stopped. Scanning is off and nothing half-finished was saved.");
     return ok();
   }
 
@@ -450,7 +450,7 @@ export async function POST(request: Request) {
       "/tasks — what is open for you",
       "/tickets — tickets needing a number",
       "/note — today\u2019s note",
-      "/cancel — drop whatever is half-finished",
+      "/stop — end scanning, or drop whatever is half-finished",
     ].join("\n"));
     return ok();
   }
