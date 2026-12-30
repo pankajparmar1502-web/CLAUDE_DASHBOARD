@@ -11,6 +11,7 @@ import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } fro
 import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
+import { receive, setCondition } from "@/lib/return-bot";
 import { istToday, prettyDay } from "@/lib/ist";
 
 export const dynamic = "force-dynamic";
@@ -43,13 +44,14 @@ type Member = {
   name: string; telegram_chat_id: string | null;
   telegram_pending_task: string | null; telegram_pending_note: string | null;
   telegram_pending_ticket: string | null; telegram_pending_ticket_mode: string | null;
+  telegram_pending_return: string | null;
 };
 
 const ok = () => NextResponse.json({ ok: true });
 
 async function memberByChat(chatId: string): Promise<Member | null> {
   const { data } = await db().from("team_members")
-    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode")
+    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode,telegram_pending_return")
     .eq("telegram_chat_id", chatId)
     .maybeSingle<Member>();
   return data ?? null;
@@ -154,6 +156,12 @@ export async function POST(request: Request) {
 
     const [action, rowId] = cb.data.split(":");
     const d = db();
+
+    if (action.startsWith("rc:")) {
+      const [, key, id] = action.split(":");
+      if (key && id) await setCondition(id, key, String(cb.message?.chat.id ?? ""));
+      return ok();
+    }
 
     if (action.startsWith("x")) {
       const toast = await expenseButton(member.name, chatId, cb.data);
@@ -285,6 +293,7 @@ export async function POST(request: Request) {
           expense: "expense", expenses: "expense", expence: "expense",
           expences: "expense", expencises: "expense", expens: "expense",
           spend: "expense", kharch: "expense",
+          returns: "return", rto: "return", scan: "return", wapas: "return",
           transfer: "transfer", transfers: "transfer",
           punch: "punch", punchin: "punch", punchout: "punch", attendance: "punch",
           note: "note", notes: "note",
@@ -316,11 +325,20 @@ export async function POST(request: Request) {
     return ok();
   }
 
+  if (command === "return") {
+    await d.from("team_members").update({ telegram_pending_return: istToday() }).eq("name", member.name);
+    await sendMessage(chatId,
+      "<b>Return scanning on.</b>\n\nScan a parcel barcode, or send the tracking number. " +
+      "I will name the product, then tap what shape it is in.\n\nSend /cancel when the pile is done.");
+    return ok();
+  }
+
   if (command === "cancel") {
     await clearDraft(member.name);
     await d.from("team_members").update({
       telegram_pending_task: null, telegram_pending_note: null,
       telegram_pending_ticket: null, telegram_pending_ticket_mode: null,
+      telegram_pending_return: null,
     }).eq("name", member.name);
     await sendMessage(chatId, "Cancelled. Nothing was saved.");
     return ok();
@@ -385,6 +403,7 @@ export async function POST(request: Request) {
       "<b>What I can do</b>",
       "",
       "/expense — record a spend",
+      "/return — receive returned parcels by barcode",
       "/transfer — money between the firms",
       "/punch — punch in or out",
       "/duty — your responsibilities",
@@ -393,6 +412,16 @@ export async function POST(request: Request) {
       "/note — today\u2019s note",
       "/cancel — drop whatever is half-finished",
     ].join("\n"));
+    return ok();
+  }
+
+  /*
+   * A barcode scanner types the whole label and presses Enter, so while
+   * receiving is on, a message is a parcel — not a note, not a ticket number.
+   * This sits ahead of those so a scan is never filed as something else.
+   */
+  if (member.telegram_pending_return && /^[A-Za-z0-9 _-]{4,40}$/.test(text.trim())) {
+    await receive(text, member.name, chatId);
     return ok();
   }
 
