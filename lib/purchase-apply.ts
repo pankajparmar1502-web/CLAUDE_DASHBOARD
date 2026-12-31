@@ -8,6 +8,7 @@
  */
 import { db } from "./db-facade";
 import { comparableSize } from "./product-groups";
+import { seedPackKg } from "./seed-packs";
 
 export type PurchaseLine = {
   sku: string;
@@ -26,10 +27,27 @@ type Item = { id: string; name: string };
  * Several SKUs can share an item — a size that comes out of the same sack —
  * so an existing link is always preferred to a new item.
  */
+/**
+ * Seed is weighed out of a sack, so its shelf is kept in kilos and each sold
+ * packet takes off its own share. Everything else is counted in whole pieces.
+ */
+async function seedPack(sku: string): Promise<number | null> {
+  const d = db();
+  const { data: master } = await d.from("master_skus")
+    .select("category").eq("code", sku).maybeSingle<{ category: string }>();
+  if (master?.category !== "Seeds") return null;
+
+  const { data: price } = await d.from("sku_pricing")
+    .select("purchase_rate_per_kg").eq("sku", sku)
+    .maybeSingle<{ purchase_rate_per_kg: number | null }>();
+  return seedPackKg(price?.purchase_rate_per_kg);
+}
+
 async function itemFor(
   sku: string, members: { code: string }[], openingStock: number | null, day: string,
 ): Promise<string | null> {
   const d = db();
+  const packKg = await seedPack(sku);
 
   // A group is not itself a linked SKU: its stock hangs off whichever item its
   // sizes already draw on, and that item carries the shop's own name for it
@@ -47,7 +65,7 @@ async function itemFor(
   let itemId = named?.id ?? null;
   if (!itemId) {
     const { data: made, error } = await d.from("inventory_items")
-      .insert({ name: sku, unit: "pcs", tracking_from: day })
+      .insert({ name: sku, unit: packKg ? "kg" : "pcs", tracking_from: day })
       .select("id").maybeSingle<{ id: string }>();
     if (error || !made) return null;
     itemId = made.id;
@@ -64,7 +82,7 @@ async function itemFor(
   }
 
   await d.from("inventory_sku_links")
-    .upsert({ sku, item_id: itemId, qty_per_unit: 1 }, { onConflict: "sku,item_id" });
+    .upsert({ sku, item_id: itemId, qty_per_unit: packKg ?? 1 }, { onConflict: "sku,item_id" });
   return itemId;
 }
 

@@ -34,9 +34,15 @@ export default async function InventoryPage() {
    * counted as free.
    */
   const pricing = await readAll<{
-    sku: string; purchase_cost: number | null; transport_cost: number | null; gst_percent: number | null;
+    sku: string; purchase_cost: number | null; transport_cost: number | null;
+    gst_percent: number | null; purchase_rate_per_kg: number | null;
   }>((a, b) => supabase.from("sku_pricing")
-    .select("sku,purchase_cost,transport_cost,gst_percent").order("sku").range(a, b));
+    .select("sku,purchase_cost,transport_cost,gst_percent,purchase_rate_per_kg").order("sku").range(a, b));
+
+  // Seed and other loose goods are bought by weight and sold in packets, so
+  // their own per-kg rate is the honest figure — dividing a packet's price by
+  // a fraction of a kilo only magnifies whatever that packet price got wrong.
+  const unitOf = new Map(items.map((i) => [i.id, i.unit]));
 
   const priceOf = new Map(pricing.map((p) => [p.sku, p]));
   const perUnit = new Map<string, { rate: number; priced: number }>();
@@ -44,8 +50,11 @@ export default async function InventoryPage() {
     const p = priceOf.get(l.sku);
     const per = Number(l.qty_per_unit);
     const buy = Number(p?.purchase_cost ?? 0);
-    if (!p || !per || buy <= 0) continue;
-    const landed = (buy + Number(p.transport_cost ?? 0)) * (1 + Number(p.gst_percent ?? 0) / 100) / per;
+    const byWeight = unitOf.get(l.item_id) === "kg" ? Number(p?.purchase_rate_per_kg ?? 0) : 0;
+    if (!p || (byWeight <= 0 && (!per || buy <= 0))) continue;
+    const landed = byWeight > 0
+      ? byWeight * (1 + Number(p.gst_percent ?? 0) / 100)
+      : (buy + Number(p.transport_cost ?? 0)) * (1 + Number(p.gst_percent ?? 0) / 100) / per;
     const seen = perUnit.get(l.item_id) ?? { rate: 0, priced: 0 };
     perUnit.set(l.item_id, { rate: seen.rate + landed, priced: seen.priced + 1 });
   }
