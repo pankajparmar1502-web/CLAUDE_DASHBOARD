@@ -10,12 +10,13 @@ import { db } from "./db-facade";
 import { istToday } from "./ist";
 import { announceTask } from "./task-notify";
 import { esc, sendMessage } from "./telegram";
+import { findOrder } from "./return-bot";
 import { payload } from "./rows";
 
 /** Who raises the ticket for each kind of pickup trouble. */
 export const HANDOFF_OWNERS = {
   none: { owner: "Badal", label: "Courier boy did not come" },
-  lbh: { owner: "Komal ben", label: "Parcels left behind" },
+  lbh: { owner: "Komal", label: "Parcels left behind" },
 } as const;
 
 export type HandoffKind = keyof typeof HANDOFF_OWNERS;
@@ -45,7 +46,7 @@ async function handOver(
   const { owner } = HANDOFF_OWNERS[kind];
   const { data } = await db().from("tasks")
     .insert(payload({
-      title, assigned_to: owner, priority: "High",
+      title, assigned_to: owner, priority: "Urgent",
       status: "Open", due_date: istToday(), notes,
     }))
     .select("id,title,assigned_to,priority,due_date,notes")
@@ -91,9 +92,36 @@ export async function parcelsLeftBehind(
     return;
   }
 
+  /*
+   * Each parcel is written down as well as described, so it shows on the
+   * dashboard beside the flagged orders. A task alone is read once and
+   * closed; these need to be visible until they actually leave.
+   */
+  const unknown: string[] = [];
+  for (const num of list) {
+    // Exactly one match is a parcel; several mean the number is ambiguous, so
+    // it is kept as typed rather than pinned to the wrong order.
+    const hits = await findOrder(num);
+    const order = hits.length === 1 ? hits[0] : null;
+    if (!order) unknown.push(num);
+    await db().from("order_not_picked").insert(payload({
+      order_id: order?.id ?? null,
+      order_number: order?.order_number ?? num,
+      reported_by: reporter,
+    }));
+  }
+
   await handOver("lbh",
     `Raise a ticket — ${list.length} parcel${list.length === 1 ? "" : "s"} left behind`,
     [`The courier boy did not take these parcels. Reported by ${reporter}.`, "",
-      ...list.map((o) => `• ${o}`)].join("\n"),
+      ...list.map((o) => `• ${o}`),
+      unknown.length ? `\nNot found in today\u2019s orders: ${unknown.join(", ")}` : ""]
+      .filter(Boolean).join("\n"),
     reporter, chat);
+
+  if (unknown.length) {
+    await sendMessage(chat,
+      `⚠️ ${esc(unknown.join(", "))} \u2014 no order found, so ${unknown.length === 1 ? "it is" : "they are"} `
+      + "listed by the number you sent. Check the number if that looks wrong.");
+  }
 }

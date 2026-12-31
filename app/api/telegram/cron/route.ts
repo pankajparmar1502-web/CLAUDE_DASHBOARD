@@ -18,12 +18,21 @@ type Duty = { member: string; title: string; frequency: string };
  * Daily work every day; weekly work on Monday; monthly on the first. Naming
  * all of it every morning is how a list stops being read.
  */
-function dueToday(frequency: string, day: Date): boolean {
-  if (frequency === "Daily") return true;
-  if (frequency === "Weekly") return day.getUTCDay() === 1;
-  if (frequency === "Monthly") return day.getUTCDate() === 1;
+function dueThisWeek(frequency: string, day: Date): boolean {
+  if (frequency === "Daily" || frequency === "Weekly") return true;
+  if (frequency !== "Monthly") return false;
+  // A month turns over somewhere inside the coming week, so the monthly work
+  // is named now: Monday is the only day this list is sent, and waiting for
+  // the 1st would mean it is never named at all.
+  for (let i = 0; i < 7; i += 1) {
+    const ahead = new Date(day);
+    ahead.setUTCDate(day.getUTCDate() + i);
+    if (ahead.getUTCDate() === 1) return true;
+  }
   return false;
 }
+
+const isMonday = (day: Date) => day.getUTCDay() === 1;
 
 /**
  * The morning round: everyone with open work hears about it once.
@@ -64,9 +73,6 @@ export async function GET(request: Request) {
   const openTickets = await readOpenTickets();
   const ticketsFor = byOwner(openTickets);
 
-  const { data: duties } = await d.from("team_responsibilities")
-    .select<Duty[]>("member,title,frequency").order("member").order("sort_order");
-
   const chats = new Map((members ?? [])
     .filter((m) => m.telegram_chat_id)
     .map((m) => [m.name, m.telegram_chat_id as string]));
@@ -76,8 +82,6 @@ export async function GET(request: Request) {
   // the bot.
   const live = (tasks ?? []).filter((t) =>
     t.due_date && t.due_date <= today && t.reminded_on !== today);
-
-  const day = new Date(`${today}T00:00:00Z`);
 
   // Who has already punched in, so the button is not pushed at someone who
   // is standing in the shop and has done it.
@@ -92,24 +96,6 @@ export async function GET(request: Request) {
       await sendLocationButton(chat,
         "<b>Good morning</b>\n\nPress the button below once you reach the shop.",
         "📍 Punch");
-    }
-
-    // The standing work first: it is what the day is actually made of, and
-    // the special tasks sit on top of it.
-    const standing = (duties ?? []).filter((r) =>
-      r.member === member && dueToday(r.frequency, day));
-    // Shared work goes to everyone, under its own heading — it is not theirs
-    // alone, and reading it as if it were makes the list feel longer than it is.
-    const shared = (duties ?? []).filter((r) =>
-      r.member === SHARED && dueToday(r.frequency, day));
-
-    if (standing.length || shared.length) {
-      await sendMessage(chat, [
-        standing.length ? `<b>Today\u2019s responsibilities</b>` : null,
-        ...standing.map((r, i) => `${i + 1}. ${esc(r.title)}`),
-        shared.length ? `${standing.length ? "\n" : ""}<b>${SHARED_LABEL}</b>` : null,
-        ...shared.map((r) => `• ${esc(r.title)}`),
-      ].filter(Boolean).join("\n"));
     }
 
     // Tickets, before the tasks: a ticket with no number is work that has
@@ -181,9 +167,38 @@ async function evening(d: ReturnType<typeof db>, today: string) {
     .eq("work_date", today);
   const owing = new Set((punched ?? []).filter((r) => r.in_at && !r.out_at).map((r) => r.staff_name));
 
+  /*
+   * Responsibilities once a week, not every morning.
+   *
+   * The same list read out daily stops being read. Sent on Monday with the
+   * note, it is read once and covers the week, and the morning message is
+   * left for what has actually changed.
+   */
+  const day = new Date(`${today}T00:00:00Z`);
+  const { data: duties } = isMonday(day)
+    ? await d.from("team_responsibilities")
+      .select<Duty[]>("member,title,frequency").order("member").order("sort_order")
+    : { data: [] as Duty[] };
+
   const linked = (members ?? []).filter((m) => m.telegram_chat_id);
   let asked = 0;
   for (const m of linked) {
+    const standing = (duties ?? []).filter((r) =>
+      r.member === m.name && dueThisWeek(r.frequency, day));
+    // Shared work goes to everyone, under its own heading — it is not theirs
+    // alone, and reading it as if it were makes the list feel longer than it is.
+    const shared = (duties ?? []).filter((r) =>
+      r.member === SHARED && dueThisWeek(r.frequency, day));
+
+    if (standing.length || shared.length) {
+      await sendMessage(m.telegram_chat_id as string, [
+        standing.length ? "<b>This week\u2019s responsibilities</b>" : null,
+        ...standing.map((r, i) => `${i + 1}. ${esc(r.title)}`),
+        shared.length ? `${standing.length ? "\n" : ""}<b>${SHARED_LABEL}</b>` : null,
+        ...shared.map((r) => `• ${esc(r.title)}`),
+      ].filter(Boolean).join("\n"));
+    }
+
     if (owing.has(m.name)) {
       await sendLocationButton(m.telegram_chat_id as string,
         "Punch out before you leave.", "📍 Punch");
