@@ -11,7 +11,10 @@ import { byOwner, needsNumber, readOpenTickets, ticketButtons, ticketLines } fro
 import { flaggedButtons, flaggedLines, unreportedFlagged } from "@/lib/risk-notify";
 import { riskIssue } from "@/app/(app)/dashboard/risk-issue";
 import { taskButtons, taskLines, type NotifyTask } from "@/lib/task-notify";
-import { courierButtons, courierMissing, kindButtons, parcelsLeftBehind } from "@/lib/handoff-bot";
+import {
+  courierButtons, courierMissing, kindButtons, marketButtons,
+  parcelsLeftBehind, partnerButtons, partnerLeftBehind,
+} from "@/lib/handoff-bot";
 import { receive, setCondition, openReturn, modeButtons } from "@/lib/return-bot";
 import { cancelScan, undoCancel } from "@/lib/cancel-bot";
 import { istToday, prettyDay } from "@/lib/ist";
@@ -172,6 +175,10 @@ export async function POST(request: Request) {
       if (kind === "none") {
         await answerCallback(cb.id, "Which courier?");
         await sendMessage(chatId, "Which courier boy did not come?", courierButtons());
+      } else if (kind === "lbhpick") {
+        await answerCallback(cb.id, "Which marketplace?");
+        await sendMessage(chatId,
+          "Was a whole courier\u2019s load left behind, or only some parcels?", marketButtons());
       } else {
         await d.from("team_members")
           .update({ telegram_pending_handoff: "LBH" }).eq("name", member.name);
@@ -180,6 +187,19 @@ export async function POST(request: Request) {
           "📦 Send the order numbers of the parcels left behind \u2014 "
           + "one message, separated by spaces or commas.");
       }
+      return ok();
+    }
+
+    if (cb.data.startsWith("hm:")) {
+      await answerCallback(cb.id, "Which courier?");
+      await sendMessage(chatId, "Which courier partner did not pick up?",
+        partnerButtons(cb.data.slice(3)));
+      return ok();
+    }
+
+    if (cb.data.startsWith("hp:")) {
+      await answerCallback(cb.id, "Sending.");
+      await partnerLeftBehind(cb.data.slice(3), member.name, chatId);
       return ok();
     }
 

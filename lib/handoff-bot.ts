@@ -19,14 +19,75 @@ export const HANDOFF_OWNERS = {
   lbh: { owner: "Komal", label: "Parcels left behind" },
 } as const;
 
+/** Today's parcels for one courier partner, counted as they were reported. */
+async function countFor(partner: Partner, day: string): Promise<number> {
+  const folderDay = day.split("-").reverse().join("-");
+  const { data } = await db().from("orders")
+    .select<{ marketplace: string | null; courier: string | null; route_code: string | null }[]>(
+      "marketplace,courier,route_code")
+    .eq("marketplace", partner.market)
+    .like("drive_path", `%${folderDay}%`);
+  return (data ?? []).filter((r) => belongsTo(partner, r)).length;
+}
+
 export type HandoffKind = keyof typeof HANDOFF_OWNERS;
 
 /** The marketplaces whose couriers come to the godown. */
 const COURIERS = ["Flipkart", "Meesho", "Amazon"] as const;
 
+/*
+ * The courier partners that actually turn up, and the words their labels use.
+ *
+ * One partner prints its name several ways across marketplaces and months
+ * ("Valmo", "ValmoPlus", "VALMO"), so each is matched on the words below
+ * rather than on an exact name.
+ */
+export type Partner = {
+  key: string; label: string; market: string;
+  /** Words the label prints for this partner, lowercased. */
+  match: string[];
+  /** Flipkart only: large parcels carry SAT in the route code, the rest do not. */
+  large?: boolean;
+};
+
+export const PARTNERS: Partner[] = [
+  { key: "valmo", label: "Valmo", market: "Meesho", match: ["valmo"] },
+  { key: "mdel", label: "Delhivery", market: "Meesho", match: ["delhivery"] },
+  { key: "shadowfax", label: "Shadowfax", market: "Meesho", match: ["shadowfax"] },
+  { key: "xpressbees", label: "Xpress Bees", market: "Meesho", match: ["xpressbees", "xpress bees"] },
+  { key: "ekartl", label: "Ekart Large", market: "Flipkart", match: ["ekart", "e-kart"], large: true },
+  { key: "ekartn", label: "Ekart Non-Large", market: "Flipkart", match: ["ekart", "e-kart"], large: false },
+  { key: "fdel", label: "Delhivery", market: "Flipkart", match: ["delhivery"] },
+];
+
+/** Whether one order belongs to a partner, by what its own label printed. */
+export function belongsTo(
+  partner: Partner, order: { marketplace: string | null; courier: string | null; route_code: string | null },
+): boolean {
+  if (order.marketplace !== partner.market) return false;
+  const courier = (order.courier ?? "").toLowerCase();
+  if (!partner.match.some((w) => courier.includes(w))) return false;
+  if (partner.large === undefined) return true;
+  // A large parcel is routed through the SAT hub, and nothing else on the
+  // label says large — so the route code is what tells them apart.
+  const isLarge = /sat/i.test(order.route_code ?? "");
+  return isLarge === partner.large;
+}
+
+export const partnerButtons = (market: string) => {
+  const rows = PARTNERS.filter((p) => p.market === market)
+    .map((p) => [{ text: p.label, callback_data: `hp:${p.key}` }]);
+  return [...rows, [{ text: "↩️ Order numbers instead", callback_data: "hk:lbh" }]];
+};
+
+export const marketButtons = () => [
+  [{ text: "Meesho", callback_data: "hm:Meesho" }, { text: "Flipkart", callback_data: "hm:Flipkart" }],
+  [{ text: "Only some parcels — I will send order numbers", callback_data: "hk:lbh" }],
+];
+
 export const kindButtons = () => [
   [{ text: "🚚 Courier boy did not come", callback_data: "hk:none" }],
-  [{ text: "📦 Parcels left behind", callback_data: "hk:lbh" }],
+  [{ text: "📦 Parcels left behind", callback_data: "hk:lbhpick" }],
 ];
 
 export const courierButtons = () => [
@@ -74,6 +135,34 @@ export async function courierMissing(
       ? "Raise a ticket — no courier boy came for pickup"
       : `Raise a ticket — ${courier} courier boy did not come`,
     `${who} came for pickup today. Reported by ${reporter}.`,
+    reporter, chat);
+}
+
+/**
+ * A whole courier's load was left behind.
+ *
+ * The order numbers are not asked for: there can be hundreds, and what Komal
+ * needs on the ticket is the partner and the day, not a list to retype.
+ */
+export async function partnerLeftBehind(
+  key: string, reporter: string, chat: string,
+): Promise<void> {
+  const partner = PARTNERS.find((p) => p.key === key);
+  if (!partner) { await sendMessage(chat, "That courier is not on the list."); return; }
+
+  const day = istToday();
+  const parcels = await countFor(partner, day);
+
+  await db().from("order_not_picked").insert(payload({
+    courier: partner.label, marketplace: partner.market,
+    order_count: parcels, dispatch_day: day, reported_by: reporter,
+  }));
+
+  await handOver("lbh",
+    `Raise a ticket — ${partner.market} ${partner.label} did not pick up`,
+    [`${partner.label} did not collect today\u2019s ${partner.market} parcels.`,
+      parcels ? `About ${parcels} parcel${parcels === 1 ? "" : "s"} are waiting.` : null,
+      `Reported by ${reporter}.`].filter(Boolean).join("\n"),
     reporter, chat);
 }
 
