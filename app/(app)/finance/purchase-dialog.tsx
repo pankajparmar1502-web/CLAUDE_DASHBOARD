@@ -50,6 +50,16 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
   const counted = lines.reduce((a, l) => a + num(l.qty) * num(l.purchase_price), 0);
   const gap = Number(expense.amount) - counted;
 
+  // Paying off goods that came in on credit: the stock went on the shelf the
+  // day it arrived, so this approval must not add it a second time.
+  const payOnly = () =>
+    startTransition(async () => {
+      setError(null);
+      const res = await approvePurchase(expense.id, [], true);
+      if (res.ok) { onDone(res.message, true); onClose(); }
+      else setError(res.message);
+    });
+
   const save = () =>
     startTransition(async () => {
       setError(null);
@@ -210,10 +220,14 @@ export function PurchaseDialog({ expense, skus, onClose, onDone }: {
           <Button variant="primary" size="sm" onClick={save} disabled={busy}>
             <Check className="h-4 w-4" strokeWidth={2} /> {busy ? "Saving…" : "Approve and update stock"}
           </Button>
+          <Button variant="ghost" size="sm" onClick={payOnly} disabled={busy}>
+            Stock already added — payment only
+          </Button>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
           <span className="flex-1" />
           <span className="text-[12px] text-ink-500">
             Stock goes up, and the purchase and transport rates are saved against each SKU.
+            Use <strong>payment only</strong> for goods bought on credit and already counted.
           </span>
         </div>
       </div>

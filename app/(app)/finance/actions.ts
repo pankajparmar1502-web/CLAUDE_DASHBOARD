@@ -220,15 +220,33 @@ export async function deleteTransfer(id: string): Promise<{ ok: boolean; message
 export async function approvePurchase(
   expenseId: string,
   lines: { sku: string; qty: number; purchase_price: number | null; transport: number | null; opening_stock: number | null }[],
+  /*
+   * Stock already counted, this is only the money. Goods bought on credit are
+   * put on the shelf the day they arrive; the payment follows weeks later.
+   * Stocking them again on the day of payment would double the count, so this
+   * approves the spend and leaves the shelf alone.
+   */
+  paymentOnly = false,
 ): Promise<{ ok: boolean; message: string }> {
   const staff = await requireStaff();
   const supabase = await createClient();
 
   const { data } = await supabase.from("expenses")
-    .select("status,category,expense_date").eq("id", expenseId).maybeSingle();
-  const row = data as { status: string; category: string; expense_date: string } | null;
+    .select("status,category,expense_date,remark").eq("id", expenseId).maybeSingle();
+  const row = data as { status: string; category: string; expense_date: string; remark: string | null } | null;
   if (!row) return { ok: false, message: "That expense is gone." };
   if (row.status !== "Pending") return { ok: false, message: "That one has already been decided." };
+
+  if (paymentOnly) {
+    const note = "Payment for stock already received — stock not counted again.";
+    const { error: payError } = await supabase.from("expenses").update(payload({
+      status: "Approved", approved_by: staff.email, approved_at: new Date().toISOString(),
+      remark: row.remark ? `${row.remark} · ${note}` : note,
+    })).eq("id", expenseId);
+    if (payError) return { ok: false, message: payError.message };
+    revalidatePath("/finance");
+    return { ok: true, message: "Approved · paid for earlier stock, nothing added" };
+  }
 
   const clean = lines.filter((l) => l.sku.trim() && Number(l.qty) > 0);
   if (!clean.length) return { ok: false, message: "Add at least one SKU with a quantity." };
