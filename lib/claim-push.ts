@@ -62,7 +62,7 @@ export async function pushFeeClaims(): Promise<number> {
     // Same window as the screen: a claim older than this cannot be raised,
     // and this runs after every settlement import.
     allSince("settlement_lines",
-      "id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone",
+      "id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone,quantity",
       sinceDays(CLAIM_WINDOW_DAYS)) as Promise<(ChargedLine & { id: string })[]>,
     all<RateSlab>("shipping_rate_cards",
       "platform,sub_category,category,fee_type,percent,weight_from,weight_to,value_from,value_to,zone,base_rate,extra_rate,extra_step", "platform"),

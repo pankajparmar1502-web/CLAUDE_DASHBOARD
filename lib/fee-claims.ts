@@ -18,6 +18,8 @@ export type ChargedLine = {
   commission: number | null; fixed_fee: number | null; return_type: string | null;
   sub_category: string | null; order_id: string | null;
   dead_weight: number | null; volumetric_weight: number | null; shipping_zone: string | null;
+  /** Units on this settlement line. Flipkart charges its card per unit. */
+  quantity: number | null;
 };
 
 export function buildFeeClaims(input: {
@@ -151,19 +153,32 @@ export function buildFeeClaims(input: {
     // guess dressed as a finding.
     if (returned) continue;
 
+    /*
+     * Both cards are published per item, and the marketplace charges them per
+     * unit: two of something is two fixed fees. Reading the band off the whole
+     * line's value and comparing one card rate against the total made every
+     * multi-quantity order look overcharged, and a few hundred tickets were
+     * raised on orders that were billed correctly.
+     */
+    const units = Math.max(1, Math.round(Number(l.quantity ?? 1) || 1));
+    const unitValue = value / units;
+    const times = (n: number) => Math.round(n * units * 100) / 100;
+
     const fixed = Math.abs(Number(l.fixed_fee ?? 0));
-    const fixedCard = valueBandFee(slabsOf("fixed_fee"), value);
-    if (fixed && fixedCard && fixed - fixedCard.expected > 1) {
-      const excess = Math.round((fixed - fixedCard.expected) * 100) / 100;
+    const fixedCard = valueBandFee(slabsOf("fixed_fee"), unitValue);
+    const fixedDue = fixedCard ? times(fixedCard.expected) : 0;
+    if (fixed && fixedCard && fixed - fixedDue > 1) {
+      const excess = Math.round((fixed - fixedDue) * 100) / 100;
       tickets.push({
         ...common, key: `${l.id}|fixed`, fee: "Fixed fee", claimKey: "fixed_fee", ticket: null,
         weight: 0, zone: "",
-        charged: fixed, expected: fixedCard.expected, excess,
+        charged: fixed, expected: fixedDue, excess,
         slab: describeBand(fixedCard.slab),
         title: `Fixed fee overcharged on order ${formId} — ${rupees(excess)} above the ${l.sub_category} rate card`,
         body: [
           ...head,
-          `Published fixed fee for ${describeBand(fixedCard.slab)}: ${rupees(fixedCard.expected)}`,
+          `Published fixed fee for ${describeBand(fixedCard.slab)}: ${rupees(fixedCard.expected)}`
+            + (units > 1 ? ` per unit \u00d7 ${units} units = ${rupees(fixedDue)}` : ""),
           `Fixed fee charged: ${rupees(fixed)}`,
           `Difference: ${rupees(excess)}`,
           "",
@@ -175,18 +190,20 @@ export function buildFeeClaims(input: {
     }
 
     const comm = Math.abs(Number(l.commission ?? 0));
-    const commCard = valueBandFee(slabsOf("commission"), value);
-    if (comm && commCard && comm - commCard.expected > 1) {
-      const excess = Math.round((comm - commCard.expected) * 100) / 100;
+    const commCard = valueBandFee(slabsOf("commission"), unitValue);
+    const commDue = commCard ? times(commCard.expected) : 0;
+    if (comm && commCard && comm - commDue > 1) {
+      const excess = Math.round((comm - commDue) * 100) / 100;
       tickets.push({
         ...common, key: `${l.id}|comm`, fee: "Commission", claimKey: "commission", ticket: null,
         weight: 0, zone: "",
-        charged: comm, expected: commCard.expected, excess,
+        charged: comm, expected: commDue, excess,
         slab: describeBand(commCard.slab),
         title: `Commission overcharged on order ${formId} — ${rupees(excess)} above the ${l.sub_category} rate card`,
         body: [
           ...head,
-          `Published commission for ${describeBand(commCard.slab)}: ${rupees(commCard.expected)}`,
+          `Published commission for ${describeBand(commCard.slab)}: ${rupees(commCard.expected)}`
+            + (units > 1 ? ` per unit \u00d7 ${units} units = ${rupees(commDue)}` : ""),
           `Commission charged: ${rupees(comm)}`,
           `Difference: ${rupees(excess)}`,
           "",

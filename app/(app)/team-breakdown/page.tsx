@@ -30,7 +30,7 @@ export default async function TeamBreakdownPage() {
     // that alone was most of the wait on this screen.
     readAllByKey<ChargedLine & { id: string }>((after, limit) =>
       supabase.from("settlement_lines")
-        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone")
+        .select("id,platform,firm,ref,sku,payment_date,return_charges,sale,commission,fixed_fee,return_type,sub_category,order_id,dead_weight,volumetric_weight,shipping_zone,quantity")
         .eq("kind", "order").gt("sale", 0)
         // Only as far back as a claim can still be raised. Reading all of
         // history on every load was most of this project's bandwidth, and the
