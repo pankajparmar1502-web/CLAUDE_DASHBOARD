@@ -8,6 +8,8 @@ import { ExportButtons } from "@/components/export-buttons";
 import { SyncSettlementButton } from "@/components/sync-settlement-button";
 import { Card, CardBody, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { UnderlineTabs } from "@/components/ui/tabs";
+import { OverviewTab } from "./overview-view";
+import type { Overview } from "@/lib/finance-overview";
 import { useProductGroups, ProductName, PerSize } from "@/components/ui/product-group";
 import { suggestSizePrices } from "@/lib/product-groups";
 import { SkuPicker } from "@/components/ui/sku-picker";
@@ -117,7 +119,7 @@ const EXPENSE_FIRMS = [
 const NO_NAME = "Not named";
 const CATEGORIES = ["One Time Capital Cost", "Fuel", "Packaging Material", "Staff Salary & Expenses", "Purchase", "Repayment", "Courier / Freight Charges", "Maintenance & Repairs", "Personal"];
 const MODES = ["NEFT", "Credit Card", "GPay", "Cash", "UPI / GPay / PhonePe", "Net Banking (NEFT/RTGS/IMPS)", "Debit/Credit Card", "Cheque", "Other"];
-type Tab = "expenses" | "settlements" | "skusettlement" | "pricing";
+type Tab = "overview" | "expenses" | "settlements" | "skusettlement" | "pricing";
 
 /** Deductions arrive negative from the marketplace, so red follows the sign. */
 /** A compact plus/minus toggle: the total, what it covers, and whether it is on. */
@@ -282,11 +284,13 @@ export function FinanceView(props: {
   transfers?: Transfer[];
   /** Master SKUs a purchase can name, and whether stock is counted for each. */
   purchaseSkus?: PurchaseSku[];
+  /** Everything the overview draws, summed in the database. */
+  overview?: Overview | null;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const syncedTill = props.syncedTill ?? [];
-  const [tab, setTab] = useState<Tab>((["expenses", "settlements", "skusettlement", "pricing"].includes(props.initialTab) ? props.initialTab : "expenses") as Tab);
+  const [tab, setTab] = useState<Tab>((["overview", "expenses", "settlements", "skusettlement", "pricing"].includes(props.initialTab) ? props.initialTab : "overview") as Tab);
   const [note, setNote, flash] = useSaveNote();
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
@@ -691,6 +695,7 @@ export function FinanceView(props: {
       ) : null}
 
       <UnderlineTabs className="mb-4" value={tab} onChange={setTab} tabs={[
+        { value: "overview", label: "Overview" },
         { value: "expenses", label: "Manual expenses" },
         { value: "settlements", label: "Marketplace settlements" },
         { value: "skusettlement", label: "SKU wise settlement" },
@@ -708,6 +713,12 @@ export function FinanceView(props: {
           onDone={(message, ok) => after({ ok, message })}
         />
       ) : null}
+
+      {tab === "overview" && (props.overview
+        ? <OverviewTab data={props.overview} />
+        : <Card><CardBody><p className="py-10 text-center text-sm text-ink-500">
+            No settlement data for this range yet.
+          </p></CardBody></Card>)}
 
       {tab === "expenses" && (
         <>

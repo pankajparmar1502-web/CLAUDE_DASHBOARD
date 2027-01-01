@@ -120,3 +120,130 @@ export function StackBar({ segments, total }: { segments: Segment[]; total: numb
     </div>
   );
 }
+
+/* ── Overview charts ──────────────────────────────────────────────────── */
+
+/**
+ * A line small enough to sit inside a card.
+ *
+ * No axes and no labels: its job is the shape of the last few weeks, and the
+ * exact figure is already printed above it.
+ */
+export function Spark({ values, colour = FIN.over, height = 26 }: {
+  values: number[]; colour?: string; height?: number;
+}) {
+  if (values.length < 2) return <div style={{ height }} />;
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const span = hi - lo || 1;
+  const step = 100 / (values.length - 1);
+  const pts = values.map((v, i) => `${(i * step).toFixed(2)},${(100 - ((v - lo) / span) * 100).toFixed(2)}`);
+  return (
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ height }} className="mt-1.5 w-full">
+      <polyline points={pts.join(" ")} fill="none" stroke={colour} strokeWidth={3}
+        vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export type Series = { key: string; label: string; colour: string; kind: "bar" | "line" };
+
+/**
+ * The daily picture: bars for the money that moved, lines for what was taken.
+ *
+ * Bars and lines share one scale on purpose. Deductions against revenue only
+ * mean something side by side, and a second axis invites the reader to see a
+ * crossing where there is none.
+ */
+export function DayChart({ rows, series, on, height = 260 }: {
+  rows: { day: string; [k: string]: number | string }[];
+  series: Series[]; on: string[]; height?: number;
+}) {
+  const live = series.filter((s) => on.includes(s.key));
+  if (!rows.length || !live.length) {
+    return <p className="py-10 text-center text-sm text-ink-500">Nothing to plot for this range.</p>;
+  }
+
+  const top = Math.max(1, ...rows.flatMap((r) => live.map((s) => Number(r[s.key] ?? 0))));
+  const bars = live.filter((s) => s.kind === "bar");
+  const lines = live.filter((s) => s.kind === "line");
+  const slot = 100 / rows.length;
+  const y = (v: number) => 100 - (v / top) * 100;
+
+  return (
+    <div className="relative" style={{ height }}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
+        {[25, 50, 75].map((g) => (
+          <line key={g} x1={0} x2={100} y1={g} y2={g} stroke="#e7e3da" strokeWidth={1}
+            vectorEffect="non-scaling-stroke" />
+        ))}
+        {bars.map((s, si) => rows.map((r, i) => {
+          const v = Number(r[s.key] ?? 0);
+          const w = (slot * 0.62) / bars.length;
+          const x = i * slot + slot * 0.19 + si * w;
+          return <rect key={`${s.key}-${i}`} x={x} y={y(v)} width={w} height={Math.max(0, 100 - y(v))} fill={s.colour} />;
+        }))}
+        {lines.map((s) => (
+          <polyline key={s.key} fill="none" stroke={s.colour} strokeWidth={2}
+            vectorEffect="non-scaling-stroke" strokeLinejoin="round"
+            points={rows.map((r, i) => `${i * slot + slot / 2},${y(Number(r[s.key] ?? 0))}`).join(" ")} />
+        ))}
+      </svg>
+
+      {/* Hover targets sit above the drawing: an SVG scaled on both axes
+          distorts anything you try to put inside it, tooltips included. */}
+      <div className="absolute inset-0 flex">
+        {rows.map((r, i) => (
+          <div key={i} className="group relative flex-1">
+            <div className="absolute inset-0 group-hover:bg-ink-900/5" />
+            <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden w-max -translate-x-1/2 rounded-md border border-ink-200 bg-white px-2.5 py-1.5 text-[11.5px] shadow-lift group-hover:block">
+              <div className="font-semibold text-ink-800">{String(r.day)}</div>
+              {live.map((s) => (
+                <div key={s.key} className="flex items-center gap-1.5 text-ink-600">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: s.colour }} />
+                  {s.label} <span className="tabular font-medium text-ink-800">{rupees(Number(r[s.key] ?? 0))}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Where the deductions went, as a share of the whole. */
+export function Donut({ parts, size = 180 }: {
+  parts: { label: string; value: number; colour: string }[]; size?: number;
+}) {
+  const live = parts.filter((p) => p.value > 0);
+  const sum = live.reduce((a, p) => a + p.value, 0);
+  if (!sum) return <p className="py-8 text-center text-sm text-ink-500">No deductions in this range.</p>;
+
+  const r = 15.9154943092; // a circle of circumference 100, so each share is its own percentage
+  let at = 25; // start at twelve o'clock
+  return (
+    <div className="flex flex-wrap items-center gap-5">
+      <svg viewBox="0 0 42 42" style={{ width: size, height: size }} className="shrink-0">
+        {live.map((p) => {
+          const share = (p.value / sum) * 100;
+          const el = (
+            <circle key={p.label} cx={21} cy={21} r={r} fill="transparent" stroke={p.colour} strokeWidth={5.5}
+              strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={at} />
+          );
+          at -= share;
+          return el;
+        })}
+      </svg>
+      <ul className="min-w-[180px] flex-1 space-y-1">
+        {live.sort((a, b) => b.value - a.value).map((p) => (
+          <li key={p.label} className="flex items-center gap-2 text-[12.5px]">
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.colour }} />
+            <span className="flex-1 truncate text-ink-600">{p.label}</span>
+            <span className="tabular font-medium text-ink-800">{rupees(p.value)}</span>
+            <span className="tabular w-10 text-right text-ink-500">{Math.round((p.value / sum) * 100)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

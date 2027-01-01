@@ -8,6 +8,8 @@ import {
   settlementVsPrice, mappingSkuKeys, type PricingInput, type Cell,
 } from "@/lib/pricing";
 import { resolveRange, sinceDays, type RangeKey, dispatchDateFromPath } from "@/lib/ist";
+import type { Overview } from "@/lib/finance-overview";
+import { db } from "@/lib/db-facade";
 import { FinanceView, type ExpenseRow, type SettlementFileRow, type PricingRow, type SkuSettlementRow, type PayoutSummaryRow } from "./finance-view";
 import type { Transfer } from "@/lib/transfers";
 import type { PurchaseSku } from "./purchase-dialog";
@@ -93,7 +95,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const rangeKey = (sp.range as RangeKey) || "month";
   const { from, to } = resolveRange(rangeKey, sp.from, sp.to);
 
+
   const supabase = await createClient();
+
+  /*
+   * The overview's figures, summed in the database.
+   *
+   * Thirty-odd thousand settlement rows cannot be added up in the browser on
+   * every filter change, and summing them in two places would let the cards
+   * and the tables disagree.
+   */
+  const overview = await db().rpc<Overview>("finance_overview", { p_from: from, p_to: to });
   const [expenses, files, lines, returnCharged, masters, mappings, flipkartListed, pricingRows, marginRows, materials, recipesRaw, orders, active] =
     await Promise.all([
       readAll<ExpenseRow>((a, b) =>
@@ -631,7 +643,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       syncedTill={syncedTill}
       transfers={transfers}
       purchaseSkus={purchaseSkus}
-      rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "expenses"}
+      rangeKey={rangeKey} from={from} to={to} initialTab={sp.tab ?? "overview"}
+      overview={(overview.data ?? null) as Overview | null}
       expenses={expenses}
       files={files}
       payout={payoutGroups}
