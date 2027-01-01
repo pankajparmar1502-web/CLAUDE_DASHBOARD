@@ -28,7 +28,14 @@ export default async function MeeshoCatalogPage() {
   const listedByAccount = new Map<string, Set<string>>();
   for (const it of items) {
     const set = listedByAccount.get(it.firm_name) ?? new Set<string>();
-    // A listing suffix (* for a repeat listing, V for a variation) still points at the same SKU.
+    /*
+     * A listing suffix (* for a repeat listing, V for a variation) still
+     * points at the same SKU, so both forms are held. The SKU as written goes
+     * in first: stripping alone ate the real V off codes like (P) AGLO SILV,
+     * which then never matched their Master SKU and sat in Pending while the
+     * listing was live on the marketplace.
+     */
+    set.add(normSku(it.sku));
     set.add(normSku(stripListingSuffix(it.sku)));
     listedByAccount.set(it.firm_name, set);
   }
