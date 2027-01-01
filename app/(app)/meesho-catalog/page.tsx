@@ -25,21 +25,6 @@ export default async function MeeshoCatalogPage() {
 
   const toMaster = masterResolver(mappings, masters.map((m) => m.code));
   const categoryOf = new Map(masters.map((m) => [m.code, m.category]));
-  const listedByAccount = new Map<string, Set<string>>();
-  for (const it of items) {
-    const set = listedByAccount.get(it.firm_name) ?? new Set<string>();
-    /*
-     * A listing suffix (* for a repeat listing, V for a variation) still
-     * points at the same SKU, so both forms are held. The SKU as written goes
-     * in first: stripping alone ate the real V off codes like (P) AGLO SILV,
-     * which then never matched their Master SKU and sat in Pending while the
-     * listing was live on the marketplace.
-     */
-    set.add(normSku(it.sku));
-    set.add(normSku(stripListingSuffix(it.sku)));
-    listedByAccount.set(it.firm_name, set);
-  }
-
   const rows: CatalogItem[] = items.map((it) => {
     // The listing's own SKU first, its suffix-stripped form second. A mapping
     // saved from this screen is keyed on the SKU as the marketplace writes it,
@@ -55,6 +40,26 @@ export default async function MeeshoCatalogPage() {
       mismatch: !master,
     };
   });
+
+  /*
+   * What each account already has listed.
+   *
+   * Built from the resolved rows, not from the raw listing codes: an account
+   * often sells a SKU under its own name — "(S) Sygonum PNK" for the Master
+   * SKU "(P)SIGNIUMPINK" — and matching on the written code alone ignored the
+   * mapping that ties the two together, so a live listing sat in Pending.
+   * Both written forms are kept too, for listings with no mapping yet, and
+   * the code is kept whole as well as suffix-stripped, because a SKU like
+   * (P) AGLO SILV simply ends in V and is not a variation of anything.
+   */
+  const listedByAccount = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const set = listedByAccount.get(r.account) ?? new Set<string>();
+    set.add(normSku(r.sku));
+    set.add(normSku(stripListingSuffix(r.sku)));
+    if (r.master) set.add(normSku(r.master));
+    listedByAccount.set(r.account, set);
+  }
 
   // Every e-commerce Master SKU with no listing in a given account is Pending there.
   const accounts = [...new Set(items.map((i) => i.firm_name))].sort();
