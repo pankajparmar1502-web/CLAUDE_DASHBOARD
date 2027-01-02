@@ -227,6 +227,9 @@ function TitleField({ value }: { value: string }) {
   );
 }
 
+/** The last name in a browse path, which is what a seller hub searches by. */
+const leafOf = (path: string) => path.split("/").pop()?.trim() ?? "";
+
 export function ListingKitView({
   masters, sku, listing, hsn, gstPercent, priced, meesho, flipkart, categoryPaths,
 }: {
@@ -426,13 +429,22 @@ export function ListingKitView({
                         <input name={field} defaultValue={saved ?? ""}
                           placeholder={fallback || "Not set for this category"}
                           className="min-w-0 flex-1 rounded-input border border-ink-200 bg-white px-2.5 py-1.5 text-[12.5px] text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
-                        <CopyLink value={saved || fallback} label={`the ${market} path`} />
+                        {/*
+                          * The seller hubs search their category tree by the
+                          * last name only — pasting a whole path finds
+                          * nothing — so that is what the copy hands over,
+                          * while the full branch stays on screen to check
+                          * the dropdown against.
+                          */}
+                        <CopyLink value={leafOf(saved || fallback)} label={`the ${market} vertical`} />
                       </label>
                     );
                   })}
                 </div>
                 <p className="mt-1 text-xs text-ink-500">
                   Left empty, this product follows its category&rsquo;s path, shown in grey.
+                  Copy gives the last name only &mdash; that is what the seller hub&rsquo;s
+                  search box matches; the dropdown then shows the whole branch.
                 </p>
               </div>
 
