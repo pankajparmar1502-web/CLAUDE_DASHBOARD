@@ -7,6 +7,7 @@ import { listingGaps, type ListingContent } from "@/lib/listing-kit";
 import { parcelFor } from "@/lib/parcel";
 import type { Material, RecipeItem } from "@/lib/packaging";
 import { resolveRange, type RangeKey } from "@/lib/ist";
+import type { CategoryPath } from "./category-paths";
 import { SkusView, type MasterRow, type MergedRow } from "./skus-view";
 
 export const dynamic = "force-dynamic";
@@ -179,6 +180,9 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
     }))
     .sort((a, b) => b.orders - a.orders || a.sku.localeCompare(b.sku));
 
+  const categoryPaths = await supabase.from("category_paths")
+    .select("category,marketplace,path").order("category");
+
   return (
     <SkusView
       rangeKey={rangeKey} from={from} to={to}
@@ -187,6 +191,7 @@ export default async function SkusPage({ searchParams }: { searchParams: Promise
       merged={mergedRows}
       unmatched={unmatched}
       masterCodes={masters.map((m) => m.code)}
+      categoryPaths={(categoryPaths.data ?? []) as CategoryPath[]}
     />
   );
 }

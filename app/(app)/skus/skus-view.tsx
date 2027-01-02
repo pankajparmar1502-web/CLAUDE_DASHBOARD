@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { SyncPhotosButton } from "@/components/sync-photos-button";
+import { CategoryPaths, type CategoryPath } from "./category-paths";
 import { DateRangePicker } from "@/components/date-range";
 import { ExportButtons } from "@/components/export-buttons";
 import { Donut, ProgressRows, StackedRows } from "@/components/ui/charts";
@@ -173,7 +174,7 @@ function MergeCell({ sku, codes, onDone }: {
 
 export function SkusView(props: {
   rangeKey: RangeKey; from: string; to: string; initialTab: string;
-  masters: MasterRow[]; merged: MergedRow[]; unmatched: Unmatched[]; masterCodes: string[];
+  masters: MasterRow[]; merged: MergedRow[]; unmatched: Unmatched[]; masterCodes: string[]; categoryPaths: CategoryPath[];
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -399,6 +400,11 @@ export function SkusView(props: {
 
       {tab === "masters" && (
         <>
+          <CategoryPaths
+            categories={[...new Set(props.masters.map((m) => m.category).filter(Boolean))].sort()}
+            paths={props.categoryPaths}
+          />
+
           <div className="mb-3 grid gap-3 lg:grid-cols-3">
             <Card>
               <CardHeader><CardTitle>Listing readiness</CardTitle></CardHeader>

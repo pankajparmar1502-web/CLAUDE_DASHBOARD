@@ -145,3 +145,34 @@ export async function mapRawSku(rawSku: string, masterCode: string): Promise<{ o
       : `${rawSku} merged into ${masterCode}.`,
   };
 }
+
+/**
+ * Where a category sits in a marketplace's browse tree.
+ *
+ * Saved per category rather than per SKU: every seed goes in the same branch,
+ * and the branch decides both where shoppers find it and which fee slab it is
+ * charged under, so it is worth having written down in one place.
+ */
+export async function saveCategoryPath(
+  category: string, marketplace: string, path: string,
+): Promise<{ ok: boolean; message: string }> {
+  await requireStaff();
+  const supabase = await createClient();
+
+  const clean = path.trim().replace(/\s*\/\s*/g, " / ");
+  if (!clean) {
+    const { error } = await supabase.from("category_paths")
+      .delete().eq("category", category).eq("marketplace", marketplace);
+    if (error) return { ok: false, message: error.message };
+    revalidatePath("/skus");
+    return { ok: true, message: "Path cleared." };
+  }
+
+  const { error } = await supabase.from("category_paths")
+    .upsert(payload({ category, marketplace, path: clean, updated_at: new Date().toISOString() }),
+      { onConflict: "category,marketplace" });
+  if (error) return { ok: false, message: error.message };
+
+  revalidatePath("/skus");
+  return { ok: true, message: `${marketplace} path saved for ${category}.` };
+}
