@@ -57,7 +57,15 @@ type Group = {
   owner: string | null;
 };
 
-/** How many orders go on one ticket before it gets unwieldy to file. */
+/*
+ * How many orders go on one ticket.
+ *
+ * Fifty is only a default, not a marketplace rule: it keeps the pasted list
+ * short enough to read. With hundreds of identical claims, filing fifty at a
+ * time is its own day's work, so the size can be raised — the cost is a very
+ * long description box, which some marketplace forms cut off.
+ */
+const BATCH_SIZES = [50, 200, 500, 0] as const;
 const BATCH_MAX = 50;
 
 type Batch = { account: string; platform: string; firm: string; rows: TicketRow[]; money: number };
@@ -576,13 +584,14 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [size, setSize] = useState<number>(BATCH_MAX);
 
   const fresh = batch.rows.filter((r) => !r.ticket && (r.kind === "fee" || r.sameDay));
   const waiting = batch.rows.filter((r) => r.ticket && !r.ticket.ticket_id);
   const filed = batch.rows.filter((r) => r.ticket?.ticket_id);
   const stale = batch.rows.filter((r) => !r.ticket && r.kind === "risk" && !r.sameDay);
 
-  const take = fresh.slice(0, BATCH_MAX);
+  const take = size === 0 ? fresh : fresh.slice(0, size);
 
   // The text has to stay reachable after the orders are recorded: that is the
   // moment it is needed, because the ticket is filed on the marketplace next.
@@ -747,10 +756,22 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
         </div>
       ) : null}
 
-      {fresh.length > BATCH_MAX ? (
-        <p className="w-full text-[12px] text-ink-400">
-          {BATCH_MAX} go on this ticket. Raise again for the remaining {fresh.length - BATCH_MAX}.
-        </p>
+      {fresh.length > BATCH_SIZES[0] ? (
+        <div className="flex w-full flex-wrap items-center gap-1.5 text-[12px] text-ink-500">
+          <span>Orders on this ticket:</span>
+          {BATCH_SIZES.map((v) => (
+            <button key={v} type="button" onClick={() => setSize(v)} disabled={busy}
+              className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                size === v ? "bg-brand-700 text-white" : "text-ink-600 hover:bg-ink-100"}`}>
+              {v === 0 ? `All ${fresh.length}` : v}
+            </button>
+          ))}
+          {take.length < fresh.length ? (
+            <span className="text-ink-400">
+              · {fresh.length - take.length} left after this one
+            </span>
+          ) : null}
+        </div>
       ) : null}
       {note ? <p className="w-full text-[12px] text-ok">{note}</p> : null}
       {problem ? <p className="w-full text-[12px] text-danger">{problem}</p> : null}
