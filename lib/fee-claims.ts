@@ -90,6 +90,9 @@ export function buildFeeClaims(input: {
       platform: l.platform ?? "", firm: l.firm ?? "", account,
       ref: formId, itemRef: l.ref ?? "", sku: l.sku ?? "", day,
       category: l.sub_category ?? category, value,
+      // Carried through for the weight-correction sheet, which asks for the
+      // parcel's own weight in grams.
+      deadWeight: l.dead_weight ?? null,
       kind: "fee" as const, score: 0, reasons: [], sameDay: true,
     };
 

@@ -37,6 +37,8 @@ export type TicketRow = {
   claimKey: string;
   weight: number; zone: string; value: number;
   charged: number; expected: number; excess: number;
+  /** The parcel's own weight in kilos, where the settlement recorded it. */
+  deadWeight?: number | null;
   slab: string; category: string;
   /** Risk rows carry why they were flagged instead of a rate to compare. */
   score: number; reasons: string[];
@@ -678,10 +680,13 @@ function downloadIds(rows: TicketRow[]) {
 }
 
 /**
- * The claim itself: every order with what was charged against what the card
- * says, and a link to each photograph proving the parcel's real size.
+ * The marketplace's own correction sheet, filled and handed over.
+ *
+ * It is built on the server because it is their workbook, pictures and all,
+ * with only the rows replaced: rebuilding it here would lose the sample
+ * photographs that tell the warehouse how to shoot each measurement.
  */
-function downloadClaim(rows: TicketRow[], evidence: Evidence[]) {
+async function downloadLbhw(rows: TicketRow[], evidence: Evidence[]) {
   const by = new Map<string, Record<string, string>>();
   for (const e of evidence) {
     const at = by.get(e.sku) ?? {};
@@ -689,18 +694,27 @@ function downloadClaim(rows: TicketRow[], evidence: Evidence[]) {
     by.set(e.sku, at);
   }
 
-  const kinds = ["LENGTH", "WIDTH", "HEIGHT", "WEIGHT", "VIDEO"];
-  const head = ["Order ID", "SKU", "Seller", "Marketplace", "Charged", "Rate card",
-    "Overcharged by", ...kinds.map((k) => `${k[0]}${k.slice(1).toLowerCase()} proof`)];
-
-  const lines = rows.map((r) => {
-    const proof = by.get(r.sku) ?? {};
-    return [r.ref, r.sku, r.account, r.platform,
-      r.charged, r.expected, r.excess,
-      ...kinds.map((k) => proof[k] ?? "MISSING")].map(cell).join(",");
+  const res = await fetch("/api/claims/lbhw", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      rows: rows.map((r) => {
+        const proof = by.get(r.sku) ?? {};
+        return {
+          orderId: r.ref, sku: r.sku,
+          grams: r.deadWeight ? Math.round(r.deadWeight * 1000) : null,
+          length: proof.LENGTH ?? "", width: proof.WIDTH ?? "",
+          height: proof.HEIGHT ?? "", weight: proof.WEIGHT ?? "",
+        };
+      }),
+    }),
   });
+  if (!res.ok) return;
 
-  save("claim sheet.csv", [head.map(cell).join(","), ...lines].join("\r\n") + "\r\n");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = "Reverse Shipment LBHW correction.xlsx"; a.click();
+  URL.revokeObjectURL(url);
 }
 
 function BatchState({ group, batch, evidence }: { group: Group; batch: Batch; evidence: Evidence[] }) {
@@ -883,21 +897,21 @@ function BatchState({ group, batch, evidence }: { group: Group; batch: Batch; ev
         </div>
       ) : null}
 
-      <button type="button" onClick={() => downloadIds(take)}
-        className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50">
-        <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-        Order IDs file
-      </button>
-
-      {/* The marketplace will not look at a weight claim without photographs,
-          so the sheet that carries their links sits beside the ticket. */}
+      {/* A weight claim is refused without photographs, so the marketplace's
+          own correction sheet comes filled in, links and all. */}
       {batch.rows.some((r) => r.fee === "reverse_shipping") ? (
-        <button type="button" onClick={() => downloadClaim(take, evidence)}
+        <button type="button" onClick={() => downloadLbhw(take, evidence)} disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50 disabled:opacity-50">
+          <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+          LBHW sheet
+        </button>
+      ) : (
+        <button type="button" onClick={() => downloadIds(take)}
           className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50">
           <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-          Claim sheet
+          Order IDs file
         </button>
-      ) : null}
+      )}
 
       {fresh.length > BATCH_SIZES[0] ? (
         <div className="flex w-full flex-wrap items-center gap-1.5 text-[12px] text-ink-500">
