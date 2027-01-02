@@ -15,7 +15,7 @@ import {
   courierButtons, courierMissing, kindButtons, marketButtons,
   parcelsLeftBehind, partnerButtons, partnerLeftBehind,
 } from "@/lib/handoff-bot";
-import { receive, setCondition, openReturn, modeButtons } from "@/lib/return-bot";
+import { receive, setCondition, openReturn, modeButtons, resolveQueued, skipQueued } from "@/lib/return-bot";
 import { cancelScan, undoCancel } from "@/lib/cancel-bot";
 import { istToday, prettyDay } from "@/lib/ist";
 
@@ -50,13 +50,14 @@ type Member = {
   telegram_pending_task: string | null; telegram_pending_note: string | null;
   telegram_pending_ticket: string | null; telegram_pending_ticket_mode: string | null;
   telegram_pending_return: string | null; telegram_pending_handoff: string | null;
+  telegram_pending_scan: string | null;
 };
 
 const ok = () => NextResponse.json({ ok: true });
 
 async function memberByChat(chatId: string): Promise<Member | null> {
   const { data } = await db().from("team_members")
-    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode,telegram_pending_return,telegram_pending_handoff")
+    .select("name,telegram_chat_id,telegram_pending_task,telegram_pending_note,telegram_pending_ticket,telegram_pending_ticket_mode,telegram_pending_return,telegram_pending_handoff,telegram_pending_scan")
     .eq("telegram_chat_id", chatId)
     .maybeSingle<Member>();
   return data ?? null;
@@ -377,6 +378,7 @@ export async function POST(request: Request) {
           courier: "courier", couriour: "courier", couroir: "courier",
           pickup: "courier", lbh: "courier", handover: "courier",
           stop: "cancel", cancel: "cancel", band: "cancel", khatam: "cancel",
+          skip: "skip", chodo: "skip",
           start: "start", help: "help",
         };
         return of[word] ?? "unknown";
@@ -423,6 +425,7 @@ export async function POST(request: Request) {
       telegram_pending_task: null, telegram_pending_note: null,
       telegram_pending_ticket: null, telegram_pending_ticket_mode: null,
       telegram_pending_return: null, telegram_pending_handoff: null,
+      telegram_pending_scan: null,
     }).eq("name", member.name);
     await sendMessage(chatId, "Stopped. Scanning is off and nothing half-finished was saved.");
     return ok();
@@ -468,6 +471,11 @@ export async function POST(request: Request) {
           ...sharedDuties.map((r) => `• ${esc(r.title)} <i>(${esc(r.frequency)})</i>`),
         ].filter(Boolean).join("\n")
       : "No responsibilities written down yet.");
+    return ok();
+  }
+
+  if (command === "skip") {
+    await skipQueued(member.name, chatId);
     return ok();
   }
 
@@ -520,6 +528,10 @@ export async function POST(request: Request) {
       .update({ telegram_pending_handoff: null }).eq("name", member.name);
     await parcelsLeftBehind(text, member.name, chatId);
     return ok();
+  }
+
+  if (member.telegram_pending_scan && member.telegram_pending_return) {
+    if (await resolveQueued(text, member.name, chatId, member.telegram_pending_return)) return ok();
   }
 
   if (member.telegram_pending_return) {

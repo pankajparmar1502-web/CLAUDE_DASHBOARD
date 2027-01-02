@@ -49,6 +49,10 @@ export async function findReturns(scan: string): Promise<ReturnRow[]> {
     .select<ReturnRow[]>(cols).eq("awb", raw).is("restored_at", null).limit(4);
   if (byAwb.data?.length) return byAwb.data;
 
+  const byReturnAwb = await db().from("order_returns")
+    .select<ReturnRow[]>(cols).eq("return_awb", raw).is("restored_at", null).limit(4);
+  if (byReturnAwb.data?.length) return byReturnAwb.data;
+
   const byOrder = await db().from("order_returns")
     .select<ReturnRow[]>(cols).eq("order_number", raw).is("restored_at", null).limit(4);
   if (byOrder.data?.length) return byOrder.data;
@@ -112,7 +116,11 @@ export function typeButtons(orderId: string) {
 }
 
 /** Create the return a scan proved, then ask what shape the parcel is in. */
-export async function openReturn(orderId: string, type: string, member: string, chat: string): Promise<void> {
+export async function openReturn(
+  orderId: string, type: string, member: string, chat: string,
+  /** The barcode actually scanned off the return label, when it differs. */
+  returnAwb?: string,
+): Promise<void> {
   const { data } = await db().from("orders")
     .select<OrderRow[]>("id,order_number,awb,sku,firm,marketplace").eq("id", orderId).limit(1);
   const o = data?.[0];
@@ -125,6 +133,7 @@ export async function openReturn(orderId: string, type: string, member: string, 
   if (!id) {
     const { data: made, error } = await db().from("order_returns").insert(payload({
       order_id: o.id, order_number: o.order_number, awb: o.awb,
+      return_awb: returnAwb ?? null,
       return_type: type, reason: "Received at godown", condition: CONDITIONS[0].label,
       remark: null, returned_at: new Date().toISOString(),
       marked_by: null, marked_by_email: null,
@@ -134,6 +143,13 @@ export async function openReturn(orderId: string, type: string, member: string, 
     id = made?.[0]?.id;
   }
   if (!id) { await sendMessage(chat, "Could not save that return."); return; }
+
+  // A return already open keeps its row, but the code it came back under is
+  // worth storing all the same: the next scan of it then finds this parcel.
+  if (returnAwb) {
+    await db().from("order_returns")
+      .update(payload({ return_awb: returnAwb })).eq("id", id).is("return_awb", null);
+  }
 
   const detail = [o.sku, o.firm, o.marketplace].filter(Boolean).join(" \u00b7 ");
   const n = await countToday(member);
@@ -201,10 +217,7 @@ export async function receive(scan: string, member: string, chat: string, mode: 
       return;
     }
 
-    await sendMessage(chat,
-      `No order found for <code>${esc(scan.trim())}</code>.\n\n` +
-      `The label may be from a firm whose orders are not in the dashboard. ` +
-      `Set it aside and tell Pankaj.`);
+    await queueUnmatched(scan, member, chat);
     return;
   }
 
@@ -265,4 +278,96 @@ export async function setCondition(id: string, key: string, chat: string): Promi
 
   await sendMessage(chat, `\u2713 ${esc(note)}`);
   return found.label;
+}
+
+
+/*
+ * A barcode that matches nothing, held until the order number arrives.
+ *
+ * The courier prints a fresh tracking number on the return label, and that
+ * number was never on the outward parcel, so there is nothing here to match.
+ * The order number is printed on the same label, so it is asked for — and
+ * once it is given the scanned code is stored, so the same parcel, and any
+ * future one from that courier run, is recognised straight away.
+ */
+export async function queueUnmatched(scan: string, member: string, chat: string): Promise<void> {
+  const code = scan.trim();
+  const { data } = await db().from("team_members")
+    .select<{ telegram_pending_scan: string | null }[]>("telegram_pending_scan")
+    .eq("name", member).limit(1);
+
+  const queue = (data?.[0]?.telegram_pending_scan ?? "").split(",").filter(Boolean);
+  if (!queue.includes(code)) queue.push(code);
+
+  await db().from("team_members")
+    .update(payload({ telegram_pending_scan: queue.join(",") })).eq("name", member);
+
+  // Only the parcel in hand is asked about; the rest wait their turn, so the
+  // answer can never be filed against the wrong barcode.
+  if (queue[0] === code) {
+    await sendMessage(chat,
+      `\u2753 <code>${esc(code)}</code> is not in the dashboard \u2014 a return label `
+      + `carries its own tracking number.\n\nSend the <b>order number</b> printed on that label.`);
+  } else {
+    await sendMessage(chat,
+      `\u2753 <code>${esc(code)}</code> set aside too. Answer for `
+      + `<code>${esc(queue[0] as string)}</code> first.`);
+  }
+}
+
+/**
+ * The order number for the barcode at the head of the queue.
+ *
+ * Returns false when the text names no order, so the caller can tell the
+ * difference between a wrong number and a parcel that is now filed.
+ */
+export async function resolveQueued(
+  text: string, member: string, chat: string, mode: string,
+): Promise<boolean> {
+  const { data } = await db().from("team_members")
+    .select<{ telegram_pending_scan: string | null }[]>("telegram_pending_scan")
+    .eq("name", member).limit(1);
+
+  const queue = (data?.[0]?.telegram_pending_scan ?? "").split(",").filter(Boolean);
+  const code = queue[0];
+  if (!code) return false;
+
+  const orders = await findOrder(text);
+  if (orders.length !== 1) {
+    await sendMessage(chat, orders.length
+      ? `<b>${orders.length} orders match that.</b> Send the full order number.`
+      : `No order found for <code>${esc(text.trim())}</code>. Check the number on the label, `
+        + `or send /skip to set this parcel aside.`);
+    return true;
+  }
+
+  const o = orders[0]!;
+  await openReturn(o.id, mode === "ASK" ? "RTO" : mode, member, chat, code);
+
+  const rest = queue.slice(1);
+  await db().from("team_members")
+    .update(payload({ telegram_pending_scan: rest.join(",") || null })).eq("name", member);
+
+  if (rest.length) {
+    await sendMessage(chat,
+      `Next: send the <b>order number</b> for <code>${esc(rest[0] as string)}</code>.`);
+  }
+  return true;
+}
+
+/** Give up on the barcode in hand and move to the next one. */
+export async function skipQueued(member: string, chat: string): Promise<void> {
+  const { data } = await db().from("team_members")
+    .select<{ telegram_pending_scan: string | null }[]>("telegram_pending_scan")
+    .eq("name", member).limit(1);
+
+  const queue = (data?.[0]?.telegram_pending_scan ?? "").split(",").filter(Boolean);
+  const dropped = queue.shift();
+  await db().from("team_members")
+    .update(payload({ telegram_pending_scan: queue.join(",") || null })).eq("name", member);
+
+  await sendMessage(chat, dropped
+    ? `Set aside: <code>${esc(dropped)}</code>. Keep it apart and tell Pankaj.`
+      + (queue.length ? `\n\nNext: order number for <code>${esc(queue[0] as string)}</code>.` : "")
+    : "Nothing was waiting.");
 }
