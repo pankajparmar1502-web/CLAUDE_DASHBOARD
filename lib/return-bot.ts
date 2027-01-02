@@ -155,7 +155,7 @@ export async function openReturn(
   const n = await countToday(member);
   await sendMessage(chat,
     `\u2705 <b>${n}</b> \u00b7 ${esc(typeLabel(type))}${detail ? ` \u00b7 ${esc(detail)}` : ""} \u00b7 <i>opened</i>`,
-    [[{ text: "\ud83d\udca5 This one is damaged", callback_data: `rc:dmg:${id}` }]]);
+    faultButtons(id));
 }
 
 /** The product behind a return, for the reply. */
@@ -172,6 +172,21 @@ export async function returnDetail(r: ReturnRow): Promise<string> {
 
 const typeLabel = (t: string | null) =>
   t === "CUSTOMER_RETURN" ? "Customer return" : t === "RTO" ? "RTO" : (t ?? "Return");
+
+/*
+ * What can be wrong with a parcel once it is in hand.
+ *
+ * Every parcel is taken in as intact so the scanning never stops to ask, and
+ * these sit under each one for the few that are not: broken, short of parts,
+ * or somebody else's product altogether.
+ */
+export function faultButtons(id: string) {
+  return [[
+    { text: "\ud83d\udca5 Damaged", callback_data: `rc:dmg:${id}` },
+    { text: "\ud83d\udd27 Incomplete", callback_data: `rc:miss:${id}` },
+    { text: "\u21a9\ufe0f Wrong item", callback_data: `rc:wrong:${id}` },
+  ]];
+}
 
 export function conditionButtons(id: string) {
   return [
@@ -254,7 +269,7 @@ export async function receive(scan: string, member: string, chat: string, mode: 
     `\u2705 <b>${n}</b> \u00b7 ${esc(typeLabel(r.return_type ?? mode))}` +
     `${detail ? ` \u00b7 ${esc(detail)}` : ""}` +
     `${already ? " \u00b7 <i>scanned again</i>" : ""}`,
-    [[{ text: "\ud83d\udca5 This one is damaged", callback_data: `rc:dmg:${r.id}` }]]);
+    faultButtons(r.id));
 }
 
 /** How many parcels this person has taken in today, for the running count. */

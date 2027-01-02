@@ -83,7 +83,13 @@ export default async function InventoryPage() {
       master: toMaster(o?.sku),
       day: r.returned_at?.slice(0, 10) ?? "",
       qty: Number(o?.quantity ?? 0),
-      resellable: !condition.includes("damage"),
+      /*
+       * Only an intact parcel goes back on the shelf. A damaged one, one
+       * short of its parts and one holding the wrong product all need work
+       * before they can be sold again, so counting them as stock would have
+       * the shop promising goods it cannot pack.
+       */
+      resellable: !["damage", "missing", "wrong"].some((w) => condition.includes(w)),
     };
   });
 
