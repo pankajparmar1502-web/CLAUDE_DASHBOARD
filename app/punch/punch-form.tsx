@@ -26,6 +26,14 @@ export function PunchForm() {
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState<"in" | "out" | null>(null);
+  /*
+   * Which punch is waiting to be confirmed.
+   *
+   * A phone in a pocket presses these buttons by itself, and a stray punch-out
+   * at eleven in the morning reads as the person having gone home. One tap no
+   * longer records anything: it asks.
+   */
+  const [asking, setAsking] = useState<"in" | "out" | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -90,16 +98,39 @@ export function PunchForm() {
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <Button variant="primary" className="h-11 justify-center" disabled={!ready || busy !== null} onClick={() => void punch("in")}>
-            <LogIn className="h-4 w-4" strokeWidth={1.75} />
-            {busy === "in" ? "Punching…" : "Punch In"}
-          </Button>
-          <Button className="h-11 justify-center" disabled={!ready || busy !== null} onClick={() => void punch("out")}>
-            <LogOut className="h-4 w-4" strokeWidth={1.75} />
-            {busy === "out" ? "Punching…" : "Punch Out"}
-          </Button>
-        </div>
+        {asking === null ? (
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <Button variant="primary" className="h-11 justify-center" disabled={!ready || busy !== null}
+              onClick={() => setAsking("in")}>
+              <LogIn className="h-4 w-4" strokeWidth={1.75} />
+              {busy === "in" ? "Punching…" : "Punch In"}
+            </Button>
+            <Button className="h-11 justify-center" disabled={!ready || busy !== null}
+              onClick={() => setAsking("out")}>
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+              {busy === "out" ? "Punching…" : "Punch Out"}
+            </Button>
+          </div>
+        ) : (
+          <div className="rounded-card border border-ink-200 bg-ink-50 p-3">
+            <p className="text-center text-[13.5px] font-medium text-ink-800">
+              Punch {asking === "in" ? "in" : "out"} now?
+            </p>
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <Button className="h-11 justify-center" disabled={busy !== null}
+                onClick={() => setAsking(null)}>
+                No, go back
+              </Button>
+              <Button variant="primary" className="h-11 justify-center" disabled={busy !== null}
+                onClick={() => { const a = asking; setAsking(null); void punch(a); }}>
+                {asking === "in"
+                  ? <LogIn className="h-4 w-4" strokeWidth={1.75} />
+                  : <LogOut className="h-4 w-4" strokeWidth={1.75} />}
+                {busy !== null ? "Punching…" : `Yes, punch ${asking === "in" ? "in" : "out"}`}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {done ? (
           <div className="flex items-start gap-2 rounded-card bg-ok-bg px-3 py-2 text-[13px] text-ok">
