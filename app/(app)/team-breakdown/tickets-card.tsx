@@ -686,7 +686,9 @@ function downloadIds(rows: TicketRow[]) {
  * with only the rows replaced: rebuilding it here would lose the sample
  * photographs that tell the warehouse how to shoot each measurement.
  */
-async function downloadLbhw(rows: TicketRow[], evidence: Evidence[]) {
+async function downloadLbhw(
+  rows: TicketRow[], evidence: Evidence[], fail: (m: string) => void,
+) {
   const by = new Map<string, Record<string, string>>();
   for (const e of evidence) {
     const at = by.get(e.sku) ?? {};
@@ -709,7 +711,13 @@ async function downloadLbhw(rows: TicketRow[], evidence: Evidence[]) {
       }),
     }),
   });
-  if (!res.ok) return;
+  if (!res.ok) {
+    // A silent no-op reads as "the button is broken", so say what went wrong.
+    const body = await res.json().catch(() => null);
+    fail((body as { message?: string } | null)?.message
+      ?? `Could not build the sheet (${res.status}).`);
+    return;
+  }
 
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
@@ -900,7 +908,7 @@ function BatchState({ group, batch, evidence }: { group: Group; batch: Batch; ev
       {/* A weight claim is refused without photographs, so the marketplace's
           own correction sheet comes filled in, links and all. */}
       {batch.rows.some((r) => r.fee === "reverse_shipping") ? (
-        <button type="button" onClick={() => downloadLbhw(take, evidence)} disabled={busy}
+        <button type="button" onClick={() => void downloadLbhw(take, evidence, setProblem)} disabled={busy}
           className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50 disabled:opacity-50">
           <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
           LBHW sheet
