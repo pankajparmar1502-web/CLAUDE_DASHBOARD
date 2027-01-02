@@ -251,10 +251,13 @@ export default async function TeamBreakdownPage() {
         title="Team Breakdown"
         subtitle="Who is responsible for what, how long one round takes and how often it comes round."
       />
-      <WorkloadCard tickets={live} tasks={tasks} />
-      <TasksCard tasks={tasks} updates={taskUpdates} phones={phones} />
-      <NotesCard notes={dailyNotes} />
+      {/* Tickets first: they are the money, and they go stale. Then who is
+          carrying what and what was written down today, and the standing
+          responsibilities last, since those change rarely. */}
       <TicketsCard rows={live} missed={missed} />
+      <WorkloadCard tickets={live} tasks={tasks} />
+      <NotesCard notes={dailyNotes} />
+      <TasksCard tasks={tasks} updates={taskUpdates} phones={phones} />
       <TeamBreakdownView rows={rows} />
     </>
   );
