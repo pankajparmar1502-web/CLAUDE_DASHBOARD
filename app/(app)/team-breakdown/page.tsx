@@ -245,6 +245,11 @@ export default async function TeamBreakdownPage() {
   // Overcharges first, by what they cost; flagged orders after, by score.
   live.sort((a, b) => (b.excess - a.excess) || (b.score - a.score));
 
+  // Links to the photographs a weight claim needs, so the sheet can be built
+  // in the browser without another round trip.
+  const { data: evidenceRows } = await supabase.from("lbh_evidence").select("sku,kind,url");
+  const evidence = (evidenceRows ?? []) as { sku: string; kind: string; url: string }[];
+
   return (
     <>
       <PageHeader
@@ -254,7 +259,7 @@ export default async function TeamBreakdownPage() {
       {/* Tickets first: they are the money, and they go stale. Then who is
           carrying what and what was written down today, and the standing
           responsibilities last, since those change rarely. */}
-      <TicketsCard rows={live} missed={missed} />
+      <TicketsCard rows={live} missed={missed} evidence={evidence} />
       <WorkloadCard tickets={live} tasks={tasks} />
       <NotesCard notes={dailyNotes} />
       <TasksCard tasks={tasks} updates={taskUpdates} phones={phones} />

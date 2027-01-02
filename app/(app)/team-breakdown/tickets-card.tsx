@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlarmClock, Check, Copy, Send, Ticket } from "lucide-react";
+import { AlarmClock, Check, Copy, Download, Send, Ticket } from "lucide-react";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { pushOpenTickets } from "./actions";
@@ -332,7 +332,12 @@ function batchBody(group: Group, b: Batch, rows: TicketRow[]): string {
   return out.join("\n");
 }
 
-export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: number }) {
+/** Where each kind of proof for a SKU lives, for the claim sheet. */
+export type Evidence = { sku: string; kind: string; url: string };
+
+export function TicketsCard({ rows, missed, evidence = [] }: {
+  rows: TicketRow[]; missed: number; evidence?: Evidence[];
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
   const [pushed, setPushed] = useState<string | null>(null);
@@ -499,7 +504,7 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                 .filter((b) => b.rows.some((r) => !r.ticket?.ticket_id))
                 .map((b) => (
                 <div key={b.account} className="rounded-card border border-ink-200 bg-white">
-                  <BatchState group={group} batch={b} />
+                  <BatchState group={group} batch={b} evidence={evidence} />
                   <ul className="space-y-2 px-3 pb-3">
                     {b.rows.filter((r) => !r.ticket).slice(0, 100).map((r) => (
                 <li key={r.key} className="rounded-card border border-ink-200 bg-paper">
@@ -653,7 +658,52 @@ function FollowUp({ rows }: { rows: TicketRow[] }) {
   );
 }
 
-function BatchState({ group, batch }: { group: Group; batch: Batch }) {
+/** A file the browser makes and hands over, with no round trip to the server. */
+function save(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** A cell that survives a comma, a quote or a line break inside it. */
+const cell = (v: string | number | null | undefined) => {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+/** Just the order numbers, in the shape the marketplace's upload expects. */
+function downloadIds(rows: TicketRow[]) {
+  save("entities.csv", ["Order ID", ...rows.map((r) => r.ref)].join("\r\n") + "\r\n");
+}
+
+/**
+ * The claim itself: every order with what was charged against what the card
+ * says, and a link to each photograph proving the parcel's real size.
+ */
+function downloadClaim(rows: TicketRow[], evidence: Evidence[]) {
+  const by = new Map<string, Record<string, string>>();
+  for (const e of evidence) {
+    const at = by.get(e.sku) ?? {};
+    at[e.kind] = e.url;
+    by.set(e.sku, at);
+  }
+
+  const kinds = ["LENGTH", "WIDTH", "HEIGHT", "WEIGHT", "VIDEO"];
+  const head = ["Order ID", "SKU", "Seller", "Marketplace", "Charged", "Rate card",
+    "Overcharged by", ...kinds.map((k) => `${k[0]}${k.slice(1).toLowerCase()} proof`)];
+
+  const lines = rows.map((r) => {
+    const proof = by.get(r.sku) ?? {};
+    return [r.ref, r.sku, r.account, r.platform,
+      r.charged, r.expected, r.excess,
+      ...kinds.map((k) => proof[k] ?? "MISSING")].map(cell).join(",");
+  });
+
+  save("claim sheet.csv", [head.map(cell).join(","), ...lines].join("\r\n") + "\r\n");
+}
+
+function BatchState({ group, batch, evidence }: { group: Group; batch: Batch; evidence: Evidence[] }) {
   const router = useRouter();
   const [value, setValue] = useState("");
   const [showing, setShowing] = useState(false);
@@ -831,6 +881,22 @@ function BatchState({ group, batch }: { group: Group; batch: Batch }) {
             </pre>
           </div>
         </div>
+      ) : null}
+
+      <button type="button" onClick={() => downloadIds(take)}
+        className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50">
+        <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+        Order IDs file
+      </button>
+
+      {/* The marketplace will not look at a weight claim without photographs,
+          so the sheet that carries their links sits beside the ticket. */}
+      {batch.rows.some((r) => r.fee === "reverse_shipping") ? (
+        <button type="button" onClick={() => downloadClaim(take, evidence)}
+          className="inline-flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-300 hover:bg-ink-50">
+          <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+          Claim sheet
+        </button>
       ) : null}
 
       {fresh.length > BATCH_SIZES[0] ? (

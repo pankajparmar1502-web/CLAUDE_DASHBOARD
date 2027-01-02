@@ -45,6 +45,9 @@ export const listDriveSheets = (rootName: string) =>
     /\.(xlsx?|csv|zip)$/i.test(f.name.trim()) ||
     f.mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
+/** Everything under a root, whatever kind of file it is. */
+export const listDriveFiles = (rootName: string) => walk(rootName, () => true);
+
 export const listDriveImages = (rootName: string) =>
   walk(rootName, (f) => f.mimeType.startsWith("image/") || /\.(jpe?g|png|webp|gif|avif)$/i.test(f.name));
 
