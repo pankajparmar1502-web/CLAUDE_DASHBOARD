@@ -1,6 +1,7 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/orders";
+import { MEESHO_FIRMS } from "@/lib/firms";
 import { masterResolver, normSku, stripListingSuffix, type Mapping } from "@/lib/sku";
 import { CatalogView, type CatalogItem } from "./catalog-view";
 
@@ -61,8 +62,13 @@ export default async function MeeshoCatalogPage() {
     listedByAccount.set(r.account, set);
   }
 
-  // Every e-commerce Master SKU with no listing in a given account is Pending there.
-  const accounts = [...new Set(items.map((i) => i.firm_name))].sort();
+  /*
+   * Every e-commerce Master SKU with no listing in a given account is Pending
+   * there. The accounts come from the firm list as well as from the file, so
+   * a seller account with nothing uploaded yet still shows — with everything
+   * pending, which is exactly what a new account needs to see.
+   */
+  const accounts = [...new Set([...MEESHO_FIRMS, ...items.map((i) => i.firm_name)])].sort();
   const pending: CatalogItem[] = [];
   for (const account of accounts) {
     const listed = listedByAccount.get(account) ?? new Set<string>();
