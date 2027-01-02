@@ -522,12 +522,29 @@ export async function POST(request: Request) {
     return ok();
   }
 
-  if (member.telegram_pending_return && /^[A-Za-z0-9 _-]{4,40}$/.test(text.trim())) {
-    if (member.telegram_pending_return === "CANCEL") {
-      await cancelScan(text, member.name, chatId);
-    } else {
-      await receive(text, member.name, chatId, member.telegram_pending_return);
+  if (member.telegram_pending_return) {
+    /*
+     * A scanner gun fired at a pile sends several codes in one message, one
+     * per line, because the person does not press send between parcels. Taking
+     * only a whole single-line message meant a four-parcel burst matched
+     * nothing and came back as the help text, with none of them received.
+     */
+    const scans = text.split(/[\s,]+/).map((w) => w.trim())
+      .filter((w) => /^[A-Za-z0-9_-]{4,40}$/.test(w));
+
+    if (scans.length) {
+      for (const scan of scans) {
+        if (member.telegram_pending_return === "CANCEL") {
+          await cancelScan(scan, member.name, chatId);
+        } else {
+          await receive(scan, member.name, chatId, member.telegram_pending_return);
+        }
+      }
+      return ok();
     }
+
+    await sendMessage(chatId,
+      "That does not look like a barcode. Scan the parcel again, or send /stop to finish.");
     return ok();
   }
 
