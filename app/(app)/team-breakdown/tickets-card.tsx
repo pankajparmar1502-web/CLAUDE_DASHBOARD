@@ -490,12 +490,18 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                 className="ml-auto h-8 max-w-72 text-[13px]" />
             </div>
 
+            <FollowUp rows={shown.filter((r) => r.ticket)} />
+
             <div className="space-y-4">
-              {batchesOf(shown).map((b) => (
+              {/* A batch whose every order is raised and numbered has nothing
+                  left to do here: it lives in the follow-up list above. */}
+              {batchesOf(shown)
+                .filter((b) => b.rows.some((r) => !r.ticket?.ticket_id))
+                .map((b) => (
                 <div key={b.account} className="rounded-card border border-ink-200 bg-white">
                   <BatchState group={group} batch={b} />
                   <ul className="space-y-2 px-3 pb-3">
-                    {b.rows.slice(0, 100).map((r) => (
+                    {b.rows.filter((r) => !r.ticket).slice(0, 100).map((r) => (
                 <li key={r.key} className="rounded-card border border-ink-200 bg-paper">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                     <span className="sku text-[13px] font-medium text-ink-900">{r.ref}</span>
@@ -576,6 +582,77 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
  * its orders: raise them together, then record the single number the
  * marketplace gives back against every one of them.
  */
+/**
+ * Tickets already with the marketplace.
+ *
+ * Once a ticket carries an order, nothing more is done to that order here, so
+ * it leaves the working list: what remains to be done is chasing the ticket
+ * itself. Orders are gathered under their ticket number, which is what the
+ * marketplace answers against, and the oldest sits at the top because that is
+ * the one going cold.
+ */
+function FollowUp({ rows }: { rows: TicketRow[] }) {
+  const byTicket = new Map<string, { id: string; ticket: RaisedTicket; rows: TicketRow[] }>();
+  for (const r of rows) {
+    if (!r.ticket) continue;
+    // Orders recorded before a number was saved are held together under the
+    // row that carries them, so they are not lost waiting for a number.
+    const key = r.ticket.ticket_id ?? `pending:${r.ticket.id}`;
+    const at = byTicket.get(key) ?? { id: key, ticket: r.ticket, rows: [] };
+    at.rows.push(r);
+    byTicket.set(key, at);
+  }
+  if (!byTicket.size) return null;
+
+  const tickets = [...byTicket.values()].sort((a, b) =>
+    (a.ticket.ticket_date ?? "").localeCompare(b.ticket.ticket_date ?? ""));
+
+  const today = new Date();
+  const ageOf = (day: string | null) => {
+    if (!day) return null;
+    return Math.round((today.getTime() - new Date(`${day}T00:00:00+05:30`).getTime()) / 86400000);
+  };
+
+  return (
+    <div className="mb-4 rounded-card border border-ink-200 bg-paper">
+      <div className="flex flex-wrap items-center gap-2 border-b border-ink-100 px-3 py-2">
+        <span className="text-[13px] font-medium text-ink-900">Raised — follow up</span>
+        <Badge>{tickets.length} ticket{tickets.length === 1 ? "" : "s"}</Badge>
+        <span className="ml-auto text-[12px] text-ink-500">
+          {rows.length} order{rows.length === 1 ? "" : "s"} on them
+        </span>
+      </div>
+      <ul className="divide-y divide-ink-100">
+        {tickets.map((t) => {
+          const money = t.rows.reduce((a, r) => a + (r.excess || 0), 0);
+          const age = ageOf(t.ticket.ticket_date);
+          const numbered = !!t.ticket.ticket_id;
+          return (
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+              <span className={`sku text-[13px] font-medium ${numbered ? "text-ink-900" : "text-warn"}`}>
+                {t.ticket.ticket_id ?? "No number saved yet"}
+              </span>
+              <span className="text-[12px] text-ink-600">
+                {t.rows.length} order{t.rows.length === 1 ? "" : "s"}
+              </span>
+              {money > 0 ? (
+                <span className="tabular text-[12px] text-ink-700">{rupees(money)}</span>
+              ) : null}
+              <span className="text-[12px] text-ink-500">{t.rows[0]?.account}</span>
+              {age !== null ? (
+                <span className={`ml-auto text-[12px] ${age >= 7 ? "text-warn" : "text-ink-400"}`}>
+                  {age === 0 ? "raised today" : `${age} day${age === 1 ? "" : "s"} old`}
+                  {t.ticket.followup_count > 0 ? ` · chased ${t.ticket.followup_count}×` : ""}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function BatchState({ group, batch }: { group: Group; batch: Batch }) {
   const router = useRouter();
   const [value, setValue] = useState("");
