@@ -25,7 +25,7 @@ export default async function ListingKitPage({ searchParams }: { searchParams: P
     readAll<MasterSku>((a, b) => supabase.from("master_skus").select("code,category,shop_only").order("code").range(a, b)),
     readAll<ListingRow>((a, b) => supabase.from("sku_listings").select(
       "sku,product_title,description,keywords,weight_g,length_cm,width_cm,height_cm," +
-      "meesho_length_cm,meesho_width_cm,meesho_height_cm,flipkart_length_cm,flipkart_width_cm,flipkart_height_cm",
+      "meesho_length_cm,meesho_width_cm,meesho_height_cm,flipkart_length_cm,flipkart_width_cm,flipkart_height_cm,meesho_path,flipkart_path,amazon_path",
     ).order("sku").range(a, b)),
     readAll<PricingRow>((a, b) => supabase.from("sku_pricing").select(
       "sku,purchase_cost,gst_percent,hsn_code,fixed_cost,transport_cost,advertisement_percent,margin_percent,purchase_rate_per_kg",
@@ -89,6 +89,9 @@ export default async function ListingKitPage({ searchParams }: { searchParams: P
     };
   };
 
+  const catPaths = await supabase.from("category_paths")
+    .select("category,marketplace,path");
+
   return (
     <>
       <PageHeader title="Listing Kit" />
@@ -96,6 +99,7 @@ export default async function ListingKitPage({ searchParams }: { searchParams: P
         masters={masters.map((m) => ({ code: m.code, category: m.category, shopOnly: !!m.shop_only }))}
         sku={chosen}
         listing={listing}
+        categoryPaths={(catPaths.data ?? []) as { category: string; marketplace: string; path: string }[]}
         hsn={base?.hsn_code || defaultHsn(master.category)}
         gstPercent={base?.gst_percent ?? null}
         priced={!!saved}

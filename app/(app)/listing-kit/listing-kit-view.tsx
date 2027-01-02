@@ -19,6 +19,7 @@ export type MasterRow = { code: string; category: string; shopOnly: boolean };
 export type ListingRow = {
   sku: string; product_title: string | null; description: string | null; keywords: string | null;
   weight_g: number | null;
+  meesho_path: string | null; flipkart_path: string | null; amazon_path: string | null;
   length_cm: number | null; width_cm: number | null; height_cm: number | null;
   meesho_length_cm: number | null; meesho_width_cm: number | null; meesho_height_cm: number | null;
   flipkart_length_cm: number | null; flipkart_width_cm: number | null; flipkart_height_cm: number | null;
@@ -227,9 +228,11 @@ function TitleField({ value }: { value: string }) {
 }
 
 export function ListingKitView({
-  masters, sku, listing, hsn, gstPercent, priced, meesho, flipkart,
+  masters, sku, listing, hsn, gstPercent, priced, meesho, flipkart, categoryPaths,
 }: {
   masters: MasterRow[]; sku: string; listing: ListingRow | null;
+  /** The branch each category sits in, used when a SKU has none of its own. */
+  categoryPaths: { category: string; marketplace: string; path: string }[];
   hsn: string; gstPercent: number | null; priced: boolean; marginPercent: number;
   meesho: PlatformFacts; flipkart: PlatformFacts;
 }) {
@@ -259,7 +262,8 @@ export function ListingKitView({
   }, [sku]);
 
   const photos = gallery ? gallery.sets.reduce((n, s) => n + s.images.length, 0) + gallery.common.length : 0;
-  const shopOnly = masters.find((m) => m.code === sku)?.shopOnly ?? false;
+  const master = masters.find((m) => m.code === sku);
+  const shopOnly = master?.shopOnly ?? false;
 
   async function sync() {
     setSyncing(true);
@@ -396,6 +400,41 @@ export function ListingKitView({
                   placeholder="The words a buyer would actually search for, separated by commas."
                   className="w-full rounded-input border border-ink-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
               </label>
+
+              {/*
+                * Which branch this product is listed under.
+                *
+                * Most products sit where their category sits, so the category
+                * path is shown as the placeholder and saving nothing keeps it.
+                * A product that belongs somewhere else gets its own path here,
+                * since the branch decides both where it is found and the fee
+                * slab it is charged under.
+                */}
+              <div>
+                <span className="mb-1 block text-xs font-medium text-ink-600">Listing path</span>
+                <div className="space-y-1.5">
+                  {([
+                    ["meesho_path", "Meesho", listing?.meesho_path],
+                    ["flipkart_path", "Flipkart", listing?.flipkart_path],
+                    ["amazon_path", "Amazon", listing?.amazon_path],
+                  ] as const).map(([field, market, saved]) => {
+                    const fallback = categoryPaths
+                      .find((p) => p.category === master?.category && p.marketplace === market)?.path ?? "";
+                    return (
+                      <label key={field} className="flex items-center gap-2">
+                        <span className="w-16 shrink-0 text-xs text-ink-500">{market}</span>
+                        <input name={field} defaultValue={saved ?? ""}
+                          placeholder={fallback || "Not set for this category"}
+                          className="min-w-0 flex-1 rounded-input border border-ink-200 bg-white px-2.5 py-1.5 text-[12.5px] text-ink-900 outline-none placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+                        <CopyLink value={saved || fallback} label={`the ${market} path`} />
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-xs text-ink-500">
+                  Left empty, this product follows its category&rsquo;s path, shown in grey.
+                </p>
+              </div>
 
               <div>
                 <span className="mb-1 block text-xs font-medium text-ink-600">Actual product weight</span>

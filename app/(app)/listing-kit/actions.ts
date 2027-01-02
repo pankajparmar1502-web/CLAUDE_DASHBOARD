@@ -1,4 +1,10 @@
 "use server";
+
+/** A browse path as typed, spaced evenly, or null when nothing was entered. */
+function pathOrNull(v: FormDataEntryValue | null): string | null {
+  const clean = String(v ?? "").trim().replace(/\s*\/\s*/g, " / ");
+  return clean || null;
+}
 import { revalidatePath } from "next/cache";
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -44,6 +50,11 @@ export async function saveListing(form: FormData): Promise<Result> {
     description: String(form.get("description") ?? "").trim(),
     keywords: String(form.get("keywords") ?? "").trim(),
     weight_g: numOrNull(form.get("weight_g")),
+    // Tidied the same way as the category paths, so a pasted branch and a
+    // typed one end up looking alike.
+    meesho_path: pathOrNull(form.get("meesho_path")),
+    flipkart_path: pathOrNull(form.get("flipkart_path")),
+    amazon_path: pathOrNull(form.get("amazon_path")),
     updated_at: new Date().toISOString(),
   };
 
