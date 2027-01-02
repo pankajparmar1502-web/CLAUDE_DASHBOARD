@@ -454,19 +454,19 @@ export function TicketsCard({ rows, missed }: { rows: TicketRow[]; missed: numbe
                   {done ? <> &middot; {done.toLocaleString("en-IN")} done</> : null}
                   {g.chase ? <> &middot; {rupees(g.money)} claimed</> : null}
                 </div>
+                {/* Missed orders are flagged ones whose day has passed, so the
+                    figure belongs to this card rather than standing alone. */}
+                {g.key === "High risk" && missed > 0 ? (
+                  <div className="mt-1.5 flex items-center gap-1.5 border-t border-ink-100 pt-1.5 text-[11px] text-danger">
+                    <AlarmClock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span className="tabular font-semibold">{missed.toLocaleString("en-IN")}</span>
+                    <span className="text-ink-500">missed — past their day</span>
+                  </div>
+                ) : null}
               </button>
             );
           })}
 
-          <div className="rounded-card border border-ink-200 bg-paper p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.07em] text-ink-500">
-              <AlarmClock className="h-3.5 w-3.5" strokeWidth={1.75} />Missed
-            </div>
-            <div className="tabular mt-1 text-[22px] font-semibold leading-none text-danger">
-              {missed.toLocaleString("en-IN")}
-            </div>
-            <div className="mt-1 text-[11px] text-ink-500">flagged orders gone past their day</div>
-          </div>
         </div>
 
         {!mine.length ? (
