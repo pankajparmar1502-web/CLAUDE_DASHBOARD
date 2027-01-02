@@ -85,6 +85,24 @@ export function prettyDateTime(ts: string | null | undefined): string {
  */
 export const CLAIM_WINDOW_DAYS = 90;
 
+/**
+ * How long after the settlement a claim can still be filed, by marketplace.
+ *
+ * Flipkart refuses a claim raised more than thirty days after the settlement
+ * it disputes, so offering those is worse than useless: the work is done and
+ * the claim is dead on arrival. Lines are still read for the wider window
+ * above, because the figures remain worth seeing — only the recommendation
+ * to raise a ticket stops.
+ */
+export const CLAIM_DEADLINE_DAYS: Record<string, number> = { Flipkart: 30 };
+
+/** Whether a settlement of this date can still be claimed on this platform. */
+export function withinClaimDeadline(platform: string | null, paymentDate: string | null): boolean {
+  const days = CLAIM_DEADLINE_DAYS[platform ?? ""];
+  if (!days || !paymentDate) return true;
+  return paymentDate >= sinceDays(days);
+}
+
 /** The earliest payment date still worth reading, as YYYY-MM-DD. */
 export function sinceDays(days: number): string {
   const d = new Date(`${istToday()}T00:00:00+05:30`);

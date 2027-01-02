@@ -8,7 +8,7 @@
 import { checkCharge, billableWeight, describeSlab, describeBand, valueBandFee, type RateSlab } from "./reverse-shipping";
 import { masterResolver } from "./sku";
 import { rupees } from "./utils";
-import { prettyDay } from "./ist";
+import { prettyDay, withinClaimDeadline } from "./ist";
 import type { TicketRow } from "@/app/(app)/team-breakdown/tickets-card";
 
 export type ChargedLine = {
@@ -52,6 +52,15 @@ export function buildFeeClaims(input: {
 
   const tickets: TicketRow[] = [];
   for (const l of charged) {
+    /*
+     * Past the marketplace's own deadline there is nothing to raise.
+     *
+     * Flipkart rejects a claim filed more than thirty days after the
+     * settlement it disputes, so recommending those sends someone to spend a
+     * morning on tickets that are refused on sight.
+     */
+    if (!withinClaimDeadline(l.platform, l.payment_date)) continue;
+
     const master = toMaster(l.sku);
     const category = master ? categoryOf.get(master) ?? "" : "";
     if (!category) continue;
