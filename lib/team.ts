@@ -13,8 +13,11 @@ export const TEAM = [
   { key: "Meghana", label: "Meghana" },
   { key: "Naitry", label: "Naitry" },
   { key: "Shakil", label: "Shakil bhai" },
-  { key: "Tabassum", label: "Tabassum" },
-  { key: "Tarannum", label: "Tarannum" },
+  // One entry, because the two of them share a phone: the bot runs on that
+  // single number, so they punch in and out together and there is no way for
+  // the system to tell one from the other. Splitting them would mean two
+  // cards where only one can ever be answered.
+  { key: "Tabassum", label: "Tabassum & Tarannum" },
 ] as const;
 
 /**
